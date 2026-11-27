@@ -26,6 +26,7 @@
 
 <nav class="sectionnav" aria-label="Sections">
   <a href="#office-sec">Office</a>
+  <a href="#room-sec">Team room</a>
   <a href="#new-sec">New post</a>
   <a href="#review-sec">Review <span class="count" id="navcount">0</span></a>
   <a href="#done-sec">Scheduled</a>
@@ -50,6 +51,38 @@
     <div id="office3d" class="office3d" role="img" aria-label="A 3D office: a desk for each agent, a lounge with a TV, a café bar, a court and a game corner. Idle agents hang out together and walk to their own desks when they get a task. Use the list of agents below to open each agent's card."></div>
     <div id="workflow" class="workflowview" hidden></div>
     <ul class="legend" id="legend" aria-label="The team"></ul>
+  </section>
+
+  <section class="panel teamroom" id="room-sec" aria-labelledby="room-h">
+    <div class="panel-head">
+      <div>
+        <h2 id="room-h">Team room</h2>
+        <p class="hint">The agents talk it through from their own jobs and end with ideas. They only suggest: nothing is made or posted
+          until you pick one.</p>
+      </div>
+      <span class="chip" id="roomengine"></span>
+    </div>
+    <form id="meetform" class="meetform" autocomplete="off">
+      <label class="grow">Your idea <span class="opt">optional: the team discusses it, improves it and says what could go wrong</span>
+        <textarea id="meetpitch" rows="2" maxlength="600" placeholder="e.g. A Roblox story where a noob secretly becomes the best builder on the server"></textarea></label>
+      <label class="topic">Or ask them <span class="opt">optional</span>
+        <input type="text" id="meettopic" maxlength="200" placeholder="What should we make next?"></label>
+      <button class="primary" type="submit" id="meetbtn">Start a meeting</button>
+      <label class="switch"><input type="checkbox" id="meetauto"><span class="track" aria-hidden="true"></span>
+        <span class="sw-text"><b>Morning meeting</b><small>Every day after 8:00 AM</small></span></label>
+    </form>
+    <p class="msg" id="meetmsg" role="status"></p>
+    <div class="roomcols">
+      <div class="meeting">
+        <h3 id="meet-h">The meeting</h3>
+        <p class="when" id="meetwhen"></p>
+        <ol class="talk" id="talk" aria-labelledby="meet-h" aria-live="polite"></ol>
+      </div>
+      <div class="ideasbox">
+        <h3 id="ideas-h">Ideas for you</h3>
+        <div id="ideas" class="ideas" aria-labelledby="ideas-h"></div>
+      </div>
+    </div>
   </section>
 
   <div class="cols">

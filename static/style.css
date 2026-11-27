@@ -332,3 +332,89 @@ button.ghostcopy { flex: none; padding: 5px 12px; }
 .warnline { margin: 6px 0 0; color: var(--amber); font-size: 0.82rem; }
 details.guide .limit { margin: 4px 0 0; padding: 8px 10px; border-left: 3px solid var(--amber); background: rgba(251, 191, 36, 0.06); color: var(--dim);
   font-size: 0.82rem; border-radius: 0 8px 8px 0; }
+
+/* ---- team room ---------------------------------------------------------------------------------------------------- */
+.teamroom { margin-bottom: 20px; }
+.meetform { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.meetform .grow { flex: 1 1 280px; margin: 0; }
+.meetform .switch { margin: 0; }
+.roomcols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; margin-top: 8px; }
+@media (max-width: 900px) { .roomcols { grid-template-columns: 1fr; } }
+.roomcols h3 { margin: 0 0 4px; font-size: 1rem; }
+.talk { list-style: none; margin: 8px 0 0; padding: 4px 6px 4px 0; display: grid; gap: 10px; max-height: 520px; overflow-y: auto; }
+.say { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: start; }
+.say.typing, .say.failed { grid-template-columns: 1fr; padding-left: 40px; }
+.adot { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; flex: none; font-size: 0.8rem; font-weight: 800;
+  color: #0a0f1c; background: var(--agentc, #6b7896); box-shadow: 0 0 0 2px var(--bg); }
+.ideas .adot { width: 20px; height: 20px; font-size: 0.66rem; margin-right: -4px; }
+.bubble { background: var(--bg); border: 1px solid var(--line); border-left: 3px solid var(--agentc, var(--line2)); border-radius: 4px 12px 12px 12px;
+  padding: 8px 12px; }
+.say.open .bubble, .say.close .bubble { background: rgba(124, 92, 255, 0.08); }
+.say.close .bubble { border-color: rgba(124, 92, 255, 0.5); }
+.bubble p { margin: 0; }
+.bubble .who { font-size: 0.8rem; color: var(--dim); margin-bottom: 2px; }
+.bubble .who b { color: var(--agentc, var(--text)); }
+.bubble .to { color: var(--faint); }
+.bubble .text { line-height: 1.5; }
+.say.typing .bubble { border-left-color: var(--line2); color: var(--dim); font-style: italic; }
+.say.failed .bubble { border-left-color: var(--red); color: var(--red); }
+.dots::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: dots 1.2s steps(4, end) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+.ideas { display: grid; gap: 12px; margin-top: 8px; }
+.idea { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px 14px; display: grid; gap: 6px; }
+.idea.used { border-color: rgba(52, 211, 153, 0.4); }
+.idea-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.idea h4 { margin: 0; font-size: 1rem; }
+.idea p { margin: 0; }
+.idea .by { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.8rem; color: var(--dim); }
+.idea .by .backers { margin-left: 4px; }
+.idea .pitch { line-height: 1.5; }
+.idea .why { color: var(--dim); font-size: 0.86rem; line-height: 1.45; }
+.idea .why b { color: var(--text); }
+.idea .steps, .idea .outline ol { margin: 2px 0 0; padding-left: 20px; font-size: 0.86rem; color: var(--dim); display: grid; gap: 3px; }
+.idea .outline summary { cursor: pointer; color: var(--blue); font-size: 0.84rem; font-weight: 600; width: max-content; }
+.idea .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.idea .msg:empty { display: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .dots::after { animation: none; content: "..."; } }
+.say.note .bubble { border-style: dashed; color: var(--dim); font-style: italic; background: transparent; }
+
+/* ---- compact team room, the owner's idea, posted-by-hand ---------------------------------------------------------------- */
+.teamroom .hint { margin-bottom: 0; }
+.meetform { align-items: flex-end; gap: 10px; }
+.meetform .grow { flex: 2 1 320px; }
+.meetform .topic { flex: 1 1 200px; margin: 0; }
+.meetform textarea { min-height: 0; resize: vertical; }
+.roomcols { gap: 14px; margin-top: 4px; }
+.roomcols h3 { font-size: 0.92rem; }
+.talk { max-height: 340px; gap: 6px; margin-top: 4px; }
+.say { grid-template-columns: 24px 1fr; gap: 8px; }
+.say.typing, .say.failed { padding-left: 32px; }
+.adot { width: 22px; height: 22px; font-size: 0.68rem; }
+.bubble { padding: 5px 10px 6px; border-radius: 3px 10px 10px 10px; }
+.bubble .who { font-size: 0.72rem; margin-bottom: 1px; }
+.bubble .text { font-size: 0.86rem; line-height: 1.42; }
+.say.owner .bubble { background: rgba(52, 211, 153, 0.08); border-left-color: var(--green); }
+.say.owner .bubble .who b { color: var(--green); }
+.say.owner .adot { --agentc: var(--green); }
+.ideas { max-height: 372px; overflow-y: auto; gap: 8px; margin-top: 4px; padding-right: 4px; }
+.idea { padding: 9px 12px; gap: 4px; }
+.idea h4 { font-size: 0.92rem; }
+.idea .pitch { font-size: 0.86rem; line-height: 1.42; }
+.idea .by { font-size: 0.74rem; }
+.idea .status { font-size: 0.68rem; padding: 1px 8px; }
+.idea .outline summary { font-size: 0.8rem; }
+.idea .outline .label { margin: 6px 0 0; font-size: 0.76rem; font-weight: 700; color: var(--text); }
+.idea .why { font-size: 0.82rem; margin-top: 6px; }
+.idea .steps { font-size: 0.82rem; }
+.idea .row { margin-top: 2px; }
+.idea .row button.small { padding: 4px 12px; font-size: 0.8rem; }
+.postedform { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px dashed var(--line2); border-radius: var(--radius-sm); }
+.postedform p { margin: 0; }
+.postedform label { margin: 0; font-size: 0.84rem; }
+.deliv a { color: var(--blue); }
+button.linkbtn { background: none; border: none; color: var(--blue); padding: 6px 2px; justify-self: start; }
+button.linkbtn:hover { text-decoration: underline; }
+
+.tzrow { display: grid; gap: 4px; margin-top: 10px; font-size: 0.84rem; font-weight: 600; }
+.tzrow select { margin-top: 0; }

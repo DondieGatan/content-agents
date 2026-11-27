@@ -18,6 +18,8 @@ from .pipeline import Pipeline, WorkflowError, video_files
 from .platforms import PLATFORMS, DryRunVideo, TikTok, WebhookVideo, YouTube, new_oauth_state
 from .poster import DryRunPoster, PostError, WebhookPoster
 from .seo import Scout
+from . import timezones
+from .teamroom import TeamRoom
 from .translator import Translator
 from .voiceover import LANGUAGES, TONES, Echo, VoiceError, kokoro_ready, voice_catalog
 from .store import Store, utcnow
@@ -40,6 +42,7 @@ def create_app(config=None):
         "GENERATE_SEO": None,
         "GENERATE_VOICE": None,
         "GENERATE_TRANSLATE": None,
+        "GENERATE_TEAM": None,
         "VOICE": os.environ.get("VOICE", ""),
         "VOICE_ENGINE": os.environ.get("VOICE_ENGINE", ""),
         "VOICE_SPEED": float(os.environ.get("VOICE_SPEED", "1.1") or 1.1),
@@ -99,9 +102,13 @@ def create_app(config=None):
     translator = Translator(cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_TRANSLATE"])
     samples_dir = os.path.join(cfg["DATA_DIR"], "voice_samples")
     chief = Chief(store, pipeline, board, cfg["CLOCK"])
+    team = TeamRoom(store, board, brand, cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_TEAM"], clock=cfg["CLOCK"],
+                    synchronous=cfg["SYNC"], chief=chief)
+    team.recover()
     oauth_states = {}  # state -> (platform, verifier, created): single use, ten minutes
     app.extensions["hq"] = {"store": store, "board": board, "pipeline": pipeline, "brand": brand, "media_dir": media_dir, "poster": poster,
-                            "chief": chief, "clients": clients, "video_mode": mode}
+                            "chief": chief, "clients": clients, "video_mode": mode,
+                            "team": team}
 
     # ---- access control ----------------------------------------------------------------------------------------
     # With ADMIN_KEY set, every API call needs it in the X-Admin-Key header. Without one, only this computer may call the API.
@@ -177,10 +184,13 @@ def create_app(config=None):
             brand={"name": brand["name"], "handle": brand["handle"], "slots": brand["slots"], "daily_cap": brand["daily_cap"],
                    "max_seconds": brand.get("video", {}).get("max_seconds", 60),
                    "platform_slots": {k: v.get("slots", []) for k, v in brand.get("platforms", {}).items()},
-                   "platform_caps": {k: v.get("daily_cap", brand["daily_cap"]) for k, v in brand.get("platforms", {}).items()}},
+                   "platform_caps": {k: v.get("daily_cap", brand["daily_cap"]) for k, v in brand.get("platforms", {}).items()},
+                   "time_zone": {"name": pipeline.zone_name(), "label": timezones.ZONES[timezones.check(pipeline.zone_name())][0],
+                                 "short": timezones.short_label(pipeline.zone_name()), "offset": timezones.ZONES[pipeline.zone_name()][1]},
+                   "time_zones": timezones.listing()},
             poster=poster.name, video_posting=mode, ai=bool(cfg["GEMINI_API_KEY"] or cfg["GENERATE"]),
             voice=echo.available, voice_engine=echo.engine, agents=agents, counts=counts,
-            needs_you=needs_you, posts=posts, events=store.events(40), platforms=platforms, chief=chief.last,
+            needs_you=needs_you, posts=posts, events=store.events(40), platforms=platforms, chief=chief.last, team=team.state(),
         )
 
     @app.get("/api/media/<int:post_id>/<kind>")
@@ -225,6 +235,44 @@ def create_app(config=None):
         post_id = pipeline.submit_video(request.form.get("title", ""), request.form.get("brief", ""), upload.read(),
                                         request.form.getlist("platforms"), settings)
         return jsonify(id=post_id), 202
+
+    # ---- the team room: meetings where the agents talk, and the ideas they end with -----------------------------------
+    @app.get("/api/team")
+    @guarded
+    def team_state():
+        return jsonify(team.state())
+
+    @app.post("/api/team/meetings")
+    @guarded
+    def team_meeting():
+        body = request.get_json(silent=True) or {}
+        return jsonify(id=team.start(body.get("topic", ""), pitch=body.get("pitch", ""))), 202
+
+    @app.post("/api/settings/time_zone")
+    @guarded
+    def set_time_zone():
+        name = timezones.check(str((request.get_json(silent=True) or {}).get("zone", "")))
+        store.set_setting("time_zone", name)
+        store.log("clock", None, f"Time zone set to {timezones.ZONES[name][0]}")
+        return jsonify(time_zone=name)
+
+    @app.post("/api/team/auto")
+    @guarded
+    def team_auto():
+        team.set_auto(bool((request.get_json(silent=True) or {}).get("on")))
+        return jsonify(team.state())
+
+    @app.post("/api/ideas/<int:idea_id>/<action>")
+    @guarded
+    def idea_action(idea_id, action):
+        if action not in ("use", "dismiss"):
+            abort(404)
+        idea = store.get_idea(idea_id)
+        if idea is None:
+            abort(404)
+        store.set_idea_status(idea_id, "used" if action == "use" else "dismissed")
+        store.log("chief", None, f'Owner {"picked" if action == "use" else "set aside"} the idea "{idea["title"][:60]}"')
+        return jsonify(idea=store.get_idea(idea_id))
 
     # ---- voices: the picker, "how does it sound" previews, and translating the text into the voice's language -------------
     @app.get("/api/voices")
@@ -296,10 +344,12 @@ def create_app(config=None):
                 pipeline.pick_thumbnail(post_id, body.get("at"))
             elif name == "seo":
                 pipeline.edit_seo(post_id, body.get("seo") or {})
+            elif name == "posted":
+                pipeline.mark_posted(post_id, body.get("links") or {})
             return jsonify(ok=True, post=store.get_post(post_id))
         return run
 
-    for n in ("approve", "revise", "caption", "reject", "retry", "recut", "thumbnail", "seo"):
+    for n in ("approve", "revise", "caption", "reject", "retry", "recut", "thumbnail", "seo", "posted"):
         action(n)
 
     # ---- the manager -------------------------------------------------------------------------------------------
@@ -367,11 +417,11 @@ def create_app(config=None):
 
 def start_ticker(app, interval: int = 30):
     """Background timer: posts whatever is due, then the manager checks on the team, every `interval` seconds."""
-    pipeline, chief = app.extensions["hq"]["pipeline"], app.extensions["hq"]["chief"]
+    pipeline, chief, team = app.extensions["hq"]["pipeline"], app.extensions["hq"]["chief"], app.extensions["hq"]["team"]
 
     def loop():
         while True:
-            for job in (pipeline.tick, chief.inspect):
+            for job in (pipeline.tick, chief.inspect, team.maybe_auto):
                 try:
                     job()
                 except Exception:

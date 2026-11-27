@@ -61,6 +61,27 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS meetings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  topic TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running',
+  engine TEXT NOT NULL DEFAULT '',
+  talk TEXT NOT NULL DEFAULT '[]',
+  summary TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '',
+  started_by TEXT NOT NULL DEFAULT 'owner',
+  created_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE TABLE IF NOT EXISTS ideas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  meeting_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'new',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 """
 
 # columns added after the first version: an older database is upgraded in place when the app starts
@@ -68,6 +89,7 @@ ADDED = {
     "posts": [("kind", "TEXT NOT NULL DEFAULT 'photo'"), ("platforms", "TEXT NOT NULL DEFAULT '[]'"), ("seo", "TEXT NOT NULL DEFAULT '{}'"),
               ("edit", "TEXT NOT NULL DEFAULT '{}'"), ("thumb", "TEXT NOT NULL DEFAULT '{}'"), ("requeues", "INTEGER NOT NULL DEFAULT 0")],
     "events": [("level", "TEXT NOT NULL DEFAULT 'info'")],
+    "meetings": [("pitch", "TEXT NOT NULL DEFAULT ''")],
 }
 
 UPDATABLE = {
@@ -269,3 +291,64 @@ class Store:
         with self._conn() as c:
             c.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
                       (key, json.dumps(value)))
+
+    # ---- the team room: meetings (who said what) and the project ideas they end with ------------------------------------------
+    @staticmethod
+    def _meeting(row):
+        if row is None:
+            return None
+        d = dict(row)
+        d["talk"] = json.loads(d["talk"] or "[]")
+        return d
+
+    def create_meeting(self, topic: str, started_by: str = "owner", engine: str = "", pitch: str = "") -> int:
+        with self._conn() as c:
+            return c.execute("INSERT INTO meetings (topic, started_by, engine, pitch, created_at) VALUES (?, ?, ?, ?, ?)",
+                             (topic, started_by, engine, pitch, iso(self.clock()))).lastrowid
+
+    def update_meeting(self, meeting_id: int, **fields):
+        allowed = {"status", "talk", "summary", "error", "engine", "finished_at"}
+        fields = {k: (json.dumps(v, ensure_ascii=False) if k == "talk" else v) for k, v in fields.items() if k in allowed}
+        if fields:
+            with self._conn() as c:
+                c.execute(f"UPDATE meetings SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?", (*fields.values(), meeting_id))
+
+    def get_meeting(self, meeting_id: int):
+        with self._conn() as c:
+            return self._meeting(c.execute("SELECT * FROM meetings WHERE id = ?", (meeting_id,)).fetchone())
+
+    def latest_meeting(self):
+        with self._conn() as c:
+            return self._meeting(c.execute("SELECT * FROM meetings ORDER BY id DESC LIMIT 1").fetchone())
+
+    def running_meetings(self):
+        with self._conn() as c:
+            return [self._meeting(r) for r in c.execute("SELECT * FROM meetings WHERE status = 'running'")]
+
+    def add_idea(self, meeting_id: int, title: str, data: dict) -> int:
+        now = iso(self.clock())
+        with self._conn() as c:
+            return c.execute("INSERT INTO ideas (meeting_id, title, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                             (meeting_id, title, json.dumps(data, ensure_ascii=False), now, now)).lastrowid
+
+    @staticmethod
+    def _idea(row):
+        if row is None:
+            return None
+        d = dict(row)
+        d.update(json.loads(d.pop("data") or "{}"))
+        return d
+
+    def get_idea(self, idea_id: int):
+        with self._conn() as c:
+            return self._idea(c.execute("SELECT * FROM ideas WHERE id = ?", (idea_id,)).fetchone())
+
+    def list_ideas(self, statuses=("new", "used"), limit: int = 12):
+        marks = ",".join("?" * len(statuses))
+        with self._conn() as c:
+            rows = c.execute(f"SELECT * FROM ideas WHERE status IN ({marks}) ORDER BY meeting_id DESC, id ASC LIMIT ?", (*statuses, limit))
+            return [self._idea(r) for r in rows]
+
+    def set_idea_status(self, idea_id: int, status: str):
+        with self._conn() as c:
+            c.execute("UPDATE ideas SET status = ?, updated_at = ? WHERE id = ?", (status, iso(self.clock()), idea_id))

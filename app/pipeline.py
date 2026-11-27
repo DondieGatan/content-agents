@@ -11,6 +11,7 @@ Rules the code enforces, not just the docs:
   * Postie only ever posts a post that is scheduled AND has an approval time stamped on it;
   * a failed review sends the draft back to Quill at most MAX_AUTO_FIXES times, then it stops and waits for a person."""
 import os
+from urllib.parse import urlparse
 import secrets
 import threading
 
@@ -20,6 +21,7 @@ from . import editor, edit_review, media, montage, thumbnail, video_editor
 from .platforms import PLATFORMS
 from .review import review
 from .scheduler import next_slot
+from . import timezones
 from .seo import review_seo
 from .store import iso, utcnow, parse_iso
 from .poster import PostError
@@ -52,6 +54,12 @@ class Pipeline:
         self._tick_lock = threading.Lock()
         self._active_lock = threading.Lock()
         self.active = set()  # posts an agent is working on right now (the manager uses it to tell "slow" from "abandoned")
+
+    def zone_name(self):
+        return self.store.get_setting("time_zone") or self.brand.get("time_zone") or timezones.DEFAULT
+
+    def tz(self):
+        return timezones.zone(self.zone_name())
 
     # ---- helpers -------------------------------------------------------------------------------------------------
     def _run(self, fn, post_id, *args):
@@ -140,7 +148,7 @@ class Pipeline:
             raise WorkflowError("The reviewer no longer passes this caption: " + issues[0]["message"])
         now = self.clock()
         with self.board.working("clock", f"Slotting #{post_id}"):
-            slot = next_slot(now, self.store.scheduled_times(), self.brand["slots"], self.brand["daily_cap"])
+            slot = next_slot(now, self.store.scheduled_times(), self.brand["slots"], self.brand["daily_cap"], tz=self.tz())
         self.store.update_post(post_id, status="scheduled", approved_at=iso(now), scheduled_at=iso(slot), error="")
         self.store.log("clock", post_id, f"Scheduled for {slot.strftime('%Y-%m-%d %H:%M')} UTC")
 
@@ -203,13 +211,45 @@ class Pipeline:
             self._tick_lock.release()
         return sent
 
+    def mark_posted(self, post_id, links=None):
+        """The owner posted it by hand (in TikTok or YouTube's own app): stop the schedule and record where it went.
+        Only a link to the right site is kept; nothing is sent anywhere."""
+        post = self._need(post_id, "scheduled", "failed", "ready_for_approval", "blocked")
+        links = links if isinstance(links, dict) else {}
+        hosts = {"tiktok": ("tiktok.com",), "youtube": ("youtube.com", "youtu.be")}
+        now = iso(self.clock())
+
+        def clean(platform):
+            url = " ".join(str(links.get(platform) or "").split())[:300]
+            if not url:
+                return ""
+            parsed = urlparse(url)
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme != "https" or not any(host == h or host.endswith("." + h) for h in hosts.get(platform, ())):
+                raise ValueError(f"That {PLATFORMS.get(platform, platform)} link does not look right: it should start with https:// and be on "
+                                 f"{' or '.join(hosts.get(platform, ()))}.")
+            return url
+
+        refs = {p: clean(p) for p in (post["platforms"] or [])}
+        if post["kind"] == "video":
+            have = {d["platform"]: d for d in self.store.deliveries_for(post_id)}
+            for platform in post["platforms"] or []:
+                d = have.get(platform)
+                if d is None:
+                    self.store.add_delivery(post_id, platform, now)
+                    d = {d2["platform"]: d2 for d2 in self.store.deliveries_for(post_id)}[platform]
+                if d["status"] != "posted":
+                    self.store.update_delivery(d["id"], status="posted", posted_at=now, ref=refs.get(platform) or "posted by hand", error="")
+        self.store.update_post(post_id, status="posted", posted_at=now, approved_at=post["approved_at"] or now, error="")
+        self.store.log("postie", post_id, f"Owner posted #{post_id} by hand" + (": " + ", ".join(PLATFORMS[p] for p, u in refs.items() if u) if any(refs.values()) else ""))
+
     def retry(self, post_id):
         post = self._need(post_id, "failed")
         if not post["approved_at"]:
             raise WorkflowError("Only an approved post can be retried.")
         if post["kind"] == "video":
             return self._retry_video(post)
-        slot = next_slot(self.clock(), self.store.scheduled_times(), self.brand["slots"], self.brand["daily_cap"])
+        slot = next_slot(self.clock(), self.store.scheduled_times(), self.brand["slots"], self.brand["daily_cap"], tz=self.tz())
         self.store.update_post(post_id, status="scheduled", scheduled_at=iso(slot), error="")
         self.store.log("clock", post_id, "Rescheduled after a failed post")
 
@@ -457,12 +497,14 @@ class Pipeline:
             for p in post["platforms"]:
                 cfg = self.brand.get("platforms", {}).get(p, {})
                 slot = next_slot(now, self.store.platform_times(p), cfg.get("slots", self.brand["slots"]),
-                                 cfg.get("daily_cap", self.brand["daily_cap"]))
+                                 cfg.get("daily_cap", self.brand["daily_cap"]), tz=self.tz())
                 self.store.add_delivery(post_id, p, iso(slot))
                 slots.append((p, slot))
         first = min(s for _, s in slots)
         self.store.update_post(post_id, status="scheduled", approved_at=iso(now), scheduled_at=iso(first), error="")
-        self.store.log("clock", post_id, "Scheduled " + ", ".join(f"{PLATFORMS[p]} {s.strftime('%Y-%m-%d %H:%M')} UTC" for p, s in slots))
+        tz = self.tz()
+        self.store.log("clock", post_id, "Scheduled " + ", ".join(f"{PLATFORMS[p]} {s.astimezone(tz).strftime('%a %b %d, %I:%M %p')}" for p, s in slots)
+                       + f" ({timezones.short_label(self.zone_name())} time)")
 
     def _retry_video(self, post):
         now = self.clock()
@@ -470,7 +512,7 @@ class Pipeline:
             if d["status"] == "failed":
                 cfg = self.brand.get("platforms", {}).get(d["platform"], {})
                 slot = next_slot(now, self.store.platform_times(d["platform"]), cfg.get("slots", self.brand["slots"]),
-                                 cfg.get("daily_cap", self.brand["daily_cap"]))
+                                 cfg.get("daily_cap", self.brand["daily_cap"]), tz=self.tz())
                 self.store.update_delivery(d["id"], status="scheduled", scheduled_at=iso(slot), error="")
         self.store.update_post(post["id"], status="scheduled", error="")
         self.store.log("clock", post["id"], "Rescheduled the platforms that failed")

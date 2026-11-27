@@ -12,7 +12,16 @@ const LABEL = {
   failed: "failed", rejected: "rejected",
 };
 const PLAT = { tiktok: "TikTok", youtube: "YouTube Shorts" };
-const when = new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+// dates are shown in the owner's time zone (chosen in "When posts go out"); the browser knows every zone by name
+let zoneName = "Asia/Manila", zoneShort = "Manila";
+const fmt = (zone) => new Intl.DateTimeFormat("en-GB", { timeZone: zone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+let when = fmt(zoneName);
+function useZone(tz) {
+  if (!tz || tz.name === zoneName) return false;
+  zoneName = tz.name; zoneShort = tz.short;
+  try { when = fmt(zoneName); } catch { when = fmt("UTC"); }
+  return true;
+}
 const ago = (ts) => {
   if (!ts) return "never";
   const s = Math.max(0, (Date.now() - new Date(ts).getTime()) / 1000);
@@ -218,9 +227,23 @@ function renderTop(m) {
 }
 
 function renderSchedule(b) {
-  const box = $("schedule"), sig = JSON.stringify([b.slots, b.platform_slots, b.platform_caps, b.daily_cap]);
-  if (box.dataset.sig === sig) return;
+  const box = $("schedule"), sig = JSON.stringify([b.slots, b.platform_slots, b.platform_caps, b.daily_cap, b.time_zone]);
+  if (box.dataset.sig === sig || box.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
   box.dataset.sig = sig;
+  const tz = b.time_zone || { name: "Asia/Manila", short: "Manila", label: "Philippines: Manila (UTC+8)" };
+  const pick = el("select", { id: "tzpick" }, ...(b.time_zones || []).map((z) => el("option", { value: z.name, textContent: z.label, selected: z.name === tz.name })));
+  const tzmsg = el("p", { className: "msg", role: "status" });
+  pick.onchange = async () => {
+    pick.disabled = true;
+    try {
+      await api("/api/settings/time_zone", "POST", { zone: pick.value });
+      tzmsg.textContent = "Saved. New posts are slotted in this time zone; posts already scheduled keep their moment."; tzmsg.className = "msg ok";
+      await refresh(true);
+    } catch (e) { tzmsg.textContent = e.message; tzmsg.className = "msg err"; }
+    finally { pick.disabled = false; }
+  };
+  const auto = document.querySelector("#room-sec label.switch small");
+  if (auto) auto.textContent = `Every day after 8:00 AM (${tz.short} time)`;
   const row = (label, sub, times) => el("div", { className: "srow" }, el("span", { className: "slabel" }, label, el("small", { textContent: sub })),
     ...times.map((t) => el("span", { className: "time", textContent: twelve(t) })));
   const caps = b.platform_caps || {};
@@ -228,7 +251,9 @@ function renderSchedule(b) {
     row("TikTok", `up to ${caps.tiktok || b.daily_cap} a day`, (b.platform_slots || {}).tiktok || []),
     row("YouTube Shorts", `up to ${caps.youtube || b.daily_cap} a day`, (b.platform_slots || {}).youtube || []),
     row("Photos", `up to ${b.daily_cap} a day`, b.slots || []),
-    el("p", { className: "foot", textContent: "Times are Manila time. After you approve a post, Clock gives it the next free time on its list. Change the times in brand/pixel.json." }),
+    el("p", { className: "foot", textContent: `Times are ${tz.short} time. After you approve a post, Clock gives it the next free time on its list. Change the times in brand/pixel.json.` }),
+    el("label", { className: "tzrow", htmlFor: "tzpick" }, "Your time zone", pick),
+    tzmsg,
   );
 }
 
@@ -390,7 +415,7 @@ function photoCard(p, full) {
   if (p.has_media) setSrc(img, `/api/media/${p.id}/feed`, p.id);
   const body = el("div", {}, el("h3", {}, p.title, el("span", { className: `status ${p.status}`, textContent: LABEL[p.status] || p.status })));
   const msg = el("p", { className: "msg", role: "status" });
-  if (p.scheduled_at) body.append(el("div", { className: "when", textContent: `${p.status === "posted" ? "Posted" : "Scheduled"} ${when.format(new Date(p.posted_at || p.scheduled_at))} Manila time` }));
+  if (p.scheduled_at) body.append(el("div", { className: "when", textContent: `${p.status === "posted" ? "Posted" : "Scheduled"} ${when.format(new Date(p.posted_at || p.scheduled_at))} ${zoneShort} time` }));
   if (p.status === "failed" || (p.error && p.status === "blocked")) body.append(el("div", { className: "issues", textContent: p.error }));
   if (full) {
     const ta = el("textarea", { rows: 5, value: p.caption, "aria-label": `Caption for ${p.title}` });
@@ -416,8 +441,36 @@ function photoCard(p, full) {
 }
 
 function tailButtons(p, body, msg) {
-  if (p.status === "failed") { const r = el("button", { textContent: "Try again" }); r.onclick = () => act(r, `/api/posts/${p.id}/retry`, null, msg); body.append(r); }
-  if (p.status === "scheduled") { const r = el("button", { className: "danger", textContent: "Cancel" }); r.onclick = () => act(r, `/api/posts/${p.id}/reject`, null, msg); body.append(r); }
+  const row = el("div", { className: "row" });
+  if (p.status === "failed") { const r = el("button", { textContent: "Try again", className: "small" }); r.onclick = () => act(r, `/api/posts/${p.id}/retry`, null, msg); row.append(r); }
+  if (["scheduled", "failed"].includes(p.status)) {
+    const mine = el("button", { type: "button", className: "small", textContent: "I posted it myself" });
+    mine.onclick = () => { mine.disabled = true; body.insertBefore(postedForm(p, msg), msg); };
+    row.append(mine);
+  }
+  if (p.status === "scheduled") { const r = el("button", { className: "danger small", textContent: "Cancel" }); r.onclick = () => act(r, `/api/posts/${p.id}/reject`, null, msg); row.append(r); }
+  if (row.childNodes.length) body.append(row);
+}
+
+function postedForm(p, msg) {
+  const inputs = {};
+  const fields = (p.platforms || []).map((key) => {
+    inputs[key] = el("input", { type: "url", placeholder: key === "youtube" ? "https://youtube.com/shorts/…" : "https://www.tiktok.com/@you/video/…",
+      "aria-label": `${PLAT[key]} link (optional)` });
+    return el("label", {}, `${PLAT[key]} link `, el("span", { className: "opt", textContent: "optional" }), inputs[key]);
+  });
+  const save = el("button", { type: "submit", className: "small primary", textContent: "Mark as posted" });
+  const form = el("form", { className: "postedform" },
+    el("p", { className: "when", textContent: "This stops the schedule (nothing will be sent) and marks it as posted. Paste the links if you want them on the card." }),
+    ...fields, el("div", { className: "row" }, save));
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    const links = {};
+    Object.entries(inputs).forEach(([k, i]) => { if (i.value.trim()) links[k] = i.value.trim(); });
+    act(save, `/api/posts/${p.id}/posted`, { links }, msg);
+  };
+  setTimeout(() => (fields.length ? inputs[p.platforms[0]] : save).focus(), 0);
+  return form;
 }
 
 function editSummary(p) {
@@ -457,7 +510,9 @@ function videoCard(p, full) {
   if (p.error && ["blocked", "failed"].includes(p.status)) body.append(el("div", { className: "issues", textContent: p.error }));
   (p.deliveries || []).forEach((d) => body.append(el("div", { className: `deliv ${d.status}` },
     el("b", { textContent: PLAT[d.platform] }),
-    ` ${d.status}${d.posted_at ? " " + when.format(new Date(d.posted_at)) : d.scheduled_at ? " for " + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`)));
+    ` ${d.status}${d.posted_at ? " " + when.format(new Date(d.posted_at)) : d.scheduled_at ? " for " + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`,
+    ...(d.status === "posted" && /^https:\/\//.test(d.ref || "") ? [" · ", el("a", { href: d.ref, target: "_blank", rel: "noopener", textContent: "Open" })]
+      : d.status === "posted" && d.ref === "posted by hand" ? [" (by hand)"] : []))));
 
   if (full) {
     const seo = p.seo || {}, fields = {};
@@ -523,12 +578,14 @@ function videoCard(p, full) {
 const card = (p, full) => (p.kind === "video" ? videoCard(p, full) : photoCard(p, full));
 
 let lastShown = "";
+let showRejected = false;
 function renderPosts(posts) {
   const needs = posts.filter((p) => NEEDS.includes(p.status));
-  const rest = posts.filter((p) => !NEEDS.includes(p.status));
+  const rejected = posts.filter((p) => p.status === "rejected");
+  const rest = posts.filter((p) => !NEEDS.includes(p.status) && (showRejected || p.status !== "rejected"));
   $("needcount").textContent = needs.length;
   $("navcount").textContent = needs.length;
-  const sig = JSON.stringify(posts.map((p) => [p.id, p.status, p.caption, p.issues, p.scheduled_at, p.posted_at, p.error, p.notes, p.seo, p.edit, p.thumb, p.deliveries, p.revisions]));
+  const sig = JSON.stringify([showRejected, ...posts.map((p) => [p.id, p.status, p.caption, p.issues, p.scheduled_at, p.posted_at, p.error, p.notes, p.seo, p.edit, p.thumb, p.deliveries, p.revisions])]);
   if (sig === lastShown) return;
   const active = document.activeElement;
   if (active && ($("needs").contains(active) || $("rest").contains(active)) && ["TEXTAREA", "INPUT"].includes(active.tagName)) return; // do not wipe what you are typing
@@ -537,13 +594,20 @@ function renderPosts(posts) {
   const nodes = (list, full, empty) => (list.length ? list.map((p) => card(p, full)) : [el("p", { className: "empty", textContent: empty })]);
   $("needs").replaceChildren(...nodes(needs, true, "Nothing is waiting for you."));
   $("rest").replaceChildren(...nodes(rest, false, "Nothing scheduled yet."));
+  if (rejected.length) {
+    const t = el("button", { type: "button", className: "small linkbtn",
+      textContent: showRejected ? "Hide rejected posts" : `Show rejected posts (${rejected.length})` });
+    t.onclick = () => { showRejected = !showRejected; lastShown = ""; renderPosts(model.posts); };
+    $("rest").append(t);
+  }
 }
 
 async function refresh(force) {
   try {
     model = await api("/api/state");
+    if (useZone(model.brand.time_zone)) { lastShown = ""; teamSig = ""; }
     if (force) lastShown = "";
-    renderTop(model); renderFeed(model.events); renderPlatforms(model); renderChief(model.chief); renderPosts(model.posts); syncOffice(model);
+    renderTop(model); renderFeed(model.events); renderPlatforms(model); renderChief(model.chief); renderPosts(model.posts); syncOffice(model); renderTeam(model.team);
   } catch (e) { /* the next poll will try again; a missing key opens the key box */ }
 }
 
@@ -735,3 +799,144 @@ $("translate").addEventListener("click", async (ev) => {
   finally { b.disabled = false; }
 });
 loadVoices();
+
+// ---- the team room: the agents' meeting and the ideas it ends with ------------------------------------------------------------
+const TURN_ORDER = ["chief", "scout", "montage", "echo", "frame", "clock", "judge"];
+const AGENT_NAME = { owner: "You", chief: "Chief", scout: "Scout", montage: "Montage", echo: "Echo", frame: "Frame", clock: "Clock", judge: "Judge",
+  reel: "Reel", splice: "Splice", proof: "Proof", quill: "Quill", postie: "Postie" };
+const FORMAT_LABEL = { photos_to_video: "Photos to video", video: "Video", photo: "Photo" };
+let teamSig = "";
+
+function agentDot(key) {
+  const d = el("span", { className: "adot", textContent: (AGENT_NAME[key] || key)[0] });
+  d.style.setProperty("--agentc", FLOW.colors[key] || "#6b7896");
+  d.setAttribute("aria-hidden", "true");
+  return d;
+}
+
+function renderTalk(m) {
+  const list = $("talk");
+  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+  if (!m) {
+    list.replaceChildren(el("li", { className: "empty", textContent: "No meeting yet. Start one and watch the team talk it through." }));
+    $("meetwhen").textContent = "";
+    return;
+  }
+  $("meetwhen").textContent = `${m.topic} · ${m.started_by === "chief" ? "morning meeting" : "you asked"} · ${ago(m.created_at)}`;
+  const lines = m.talk.map((t) => {
+    const li = el("li", { className: `say ${t.kind}` }, agentDot(t.agent),
+      el("div", { className: "bubble" },
+        el("p", { className: "who" }, el("b", { textContent: t.name }), el("span", { textContent: ` ${t.role}` }),
+          t.to && t.to.length ? el("span", { className: "to", textContent: ` → ${t.to.map((k) => AGENT_NAME[k] || k).join(", ")}` }) : ""),
+        el("p", { className: "text", textContent: t.text })));
+    li.style.setProperty("--agentc", FLOW.colors[t.agent] || "#6b7896");
+    return li;
+  });
+  if (m.status === "running") {
+    const i = m.talk.filter((t) => t.kind !== "owner" && t.kind !== "note").length;
+    const next = i < TURN_ORDER.length ? AGENT_NAME[TURN_ORDER[i]] : i === TURN_ORDER.length ? "A teammate" : "Chief";
+    lines.push(el("li", { className: "say typing" }, el("div", { className: "bubble" },
+      el("p", { className: "text", textContent: `${next} is thinking` }, el("span", { className: "dots", "aria-hidden": "true" })))));
+  } else if (m.status === "failed") {
+    lines.push(el("li", { className: "say failed" }, el("div", { className: "bubble" },
+      el("p", { className: "text", textContent: `The meeting stopped: ${m.error}` }))));
+  }
+  list.replaceChildren(...lines);
+  if (nearBottom || m.status === "running") list.scrollTop = list.scrollHeight;
+}
+
+function useIdea(idea) {
+  const kindValue = idea.format === "photos_to_video" ? "montage" : idea.format;
+  const radio = document.querySelector(`input[name=kind][value="${kindValue}"]`);
+  if (radio) { radio.checked = true; radio.dispatchEvent(new Event("change", { bubbles: true })); }
+  $("title").value = idea.title.slice(0, 120);
+  $("brief").value = idea.pitch.slice(0, 600);
+  if (kindValue === "montage" && idea.outline && idea.outline.length) $("narration").value = idea.outline.join("\n");
+  const msg = $("formmsg");
+  msg.className = "msg ok";
+  msg.textContent = kindValue === "montage"
+    ? "Filled in from the team's idea. Add one picture per line, check the words, then send it to the agents."
+    : "Filled in from the team's idea. Add the file, check the words, then send it to the agents.";
+  $("new-sec").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("title").focus({ preventScroll: true });
+}
+
+function ideaCard(idea) {
+  const msg = el("p", { className: "msg", role: "status" });
+  const head = el("div", { className: "idea-head" }, el("h4", { textContent: idea.title }),
+    el("span", { className: "status", textContent: FORMAT_LABEL[idea.format] || idea.format }));
+  const by = el("p", { className: "by" }, agentDot(idea.from), el("span", { textContent: `Pitched by ${idea.from_name}` }),
+    ...(idea.backers.length ? [el("span", { className: "backers", textContent: " · backed by " }),
+      ...idea.backers.map((k) => agentDot(k)), el("span", { className: "sr", textContent: idea.backers.map((k) => AGENT_NAME[k]).join(", ") })] : []));
+  const parts = [head, by, el("p", { className: "pitch", textContent: idea.pitch })];
+  const more = [];
+  if (idea.why) more.push(el("p", { className: "why" }, el("b", { textContent: "Why now: " }), idea.why));
+  if (idea.first_steps.length) more.push(el("p", { className: "label", textContent: "First steps" }), el("ol", { className: "steps" }, ...idea.first_steps.map((s) => el("li", { textContent: s }))));
+  if (idea.outline.length) more.push(el("p", { className: "label", textContent: "Story outline" }), el("ol", { className: "steps" }, ...idea.outline.map((s) => el("li", { textContent: s }))));
+  if (more.length) parts.push(el("details", { className: "outline" }, el("summary", { textContent: "Why, first steps" + (idea.outline.length ? " and outline" : "") }), ...more));
+  const row = el("div", { className: "row" });
+  if (idea.status === "used") {
+    row.append(el("span", { className: "chip on", textContent: "You picked this" }));
+    const again = el("button", { type: "button", className: "small", textContent: "Fill in the form again" });
+    again.onclick = () => useIdea(idea);
+    row.append(again);
+  } else {
+    const use = el("button", { type: "button", className: "small primary", textContent: "Use this idea" });
+    use.onclick = async () => {
+      use.disabled = true;
+      try { await api(`/api/ideas/${idea.id}/use`, "POST"); useIdea(idea); teamSig = ""; refresh(false); }
+      catch (e) { msg.textContent = e.message; msg.className = "msg err"; use.disabled = false; }
+    };
+    const later = el("button", { type: "button", className: "small", textContent: "Not now" });
+    later.onclick = () => act(later, `/api/ideas/${idea.id}/dismiss`, null, msg);
+    row.append(use, later);
+  }
+  return el("article", { className: `idea ${idea.status}` }, ...parts, row, msg);
+}
+
+function renderTeam(t) {
+  if (!t) return;
+  const sig = JSON.stringify(t);
+  if (sig === teamSig) return;
+  teamSig = sig;
+  const f = document.activeElement;
+  const focusKey = f && $("ideas").contains(f) ? [f.closest(".idea")?.dataset.id, f.tagName, f.textContent] : null;
+  const engine = $("roomengine");
+  engine.textContent = t.engine === "gemini" ? "Thinking with Gemini" : "Rules only (no Gemini key)";
+  engine.className = "chip" + (t.engine === "gemini" ? " on" : "");
+  const running = t.meeting && t.meeting.status === "running";
+  $("meetbtn").disabled = running;
+  $("meetbtn").textContent = running ? "Meeting in progress…" : "Start a meeting";
+  if (!running && $("meetmsg").textContent.startsWith("The team is meeting")) { $("meetmsg").textContent = ""; $("meetmsg").className = "msg"; }
+  if (document.activeElement !== $("meetauto")) $("meetauto").checked = t.auto;
+  renderTalk(t.meeting);
+  const open = new Set([...$("ideas").querySelectorAll("details[open]")].map((d) => d.closest(".idea")?.dataset.id));
+  const cards = t.ideas.map((i) => { const c = ideaCard(i); c.dataset.id = String(i.id); if (open.has(String(i.id))) c.querySelector("details")?.setAttribute("open", ""); return c; });
+  $("ideas").replaceChildren(...(cards.length ? cards : [el("p", { className: "empty", textContent: "Ideas from the team's meetings show up here." })]));
+  if (focusKey) {   // put the keyboard focus back where the owner was
+    const card = $("ideas").querySelector(`.idea[data-id="${focusKey[0]}"]`);
+    const same = card && [...card.querySelectorAll("button, summary")].find((n) => n.tagName === focusKey[1] && n.textContent === focusKey[2]);
+    (same || card?.querySelector("button") || $("ideas-h")).focus?.();
+  }
+}
+
+$("meetform").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const btn = $("meetbtn"), msg = $("meetmsg");
+  btn.disabled = true; msg.textContent = ""; msg.className = "msg";
+  try {
+    await api("/api/team/meetings", "POST", { topic: $("meettopic").value.trim(), pitch: $("meetpitch").value.trim() });
+    msg.textContent = "The team is meeting. Their conversation appears below as they talk."; msg.className = "msg ok";
+    $("meetpitch").value = ""; $("meettopic").value = "";
+    teamSig = ""; refresh(false);
+  } catch (e) { msg.textContent = e.message; msg.className = "msg err"; btn.disabled = false; }
+});
+
+$("meetauto").addEventListener("change", async (ev) => {
+  const msg = $("meetmsg");
+  try {
+    await api("/api/team/auto", "POST", { on: ev.target.checked });
+    msg.textContent = ev.target.checked ? "Chief will call a meeting every morning after 8:00 AM." : "Morning meetings are off.";
+    msg.className = "msg ok";
+  } catch (e) { msg.textContent = e.message; msg.className = "msg err"; ev.target.checked = !ev.target.checked; }
+});

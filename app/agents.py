@@ -62,8 +62,9 @@ AGENTS = [
     },
     {
         "key": "chief", "name": "Chief", "role": "Manager", "room": "Manager's office",
-        "alone": ["Check every agent every half minute and report", "Restart abandoned work once, pause a platform that keeps failing"],
-        "ask": ["Approve, post, edit, reject or delete anything", "Resume a paused platform"],
+        "alone": ["Check every agent every half minute and report", "Restart abandoned work once, pause a platform that keeps failing",
+                  "Run the team meeting and sum up the project ideas"],
+        "ask": ["Approve, post, edit, reject or delete anything", "Resume a paused platform", "Start making any idea from a meeting"],
     },
 ]
 

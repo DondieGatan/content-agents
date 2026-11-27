@@ -18,7 +18,7 @@ boundaries, and a pixel-art office shows them working.
 | **Judge** | Reviewer: plain rules for prices, claims, links, contact details, handles and limits, on every caption and every video text field | `app/review.py` |
 | **Clock** | Scheduler: next free slot (Manila time) and daily cap, separately for each platform | `app/scheduler.py` |
 | **Postie** | Poster: photos to a dry-run folder or a signed webhook; videos to TikTok and YouTube (dry run, webhook, or the official APIs) | `app/poster.py`, `app/platforms.py` |
-| **Chief** | Manager: every half minute checks for abandoned, slow or late work, failing platforms and posts waiting for you, keeps a scorecard, restarts abandoned work once and pauses a platform that keeps failing | `app/chief.py` |
+| **Chief** | Manager: every half minute checks for abandoned, slow or late work, failing platforms and posts waiting for you, keeps a scorecard, restarts abandoned work once and pauses a platform that keeps failing. Also chairs the team meeting (below) | `app/chief.py`, `app/teamroom.py` |
 
 ```
 photo -> Reel -> Quill -> Judge --(fails: back to Quill, twice at most, then it waits for you)
@@ -40,12 +40,41 @@ monitor lights up, then rejoins the others. Click an agent (or its name in the l
 first, its last 24 hours, and a "Say hi" button. The **Workflow** tab shows the same agents as connected cards in the order work flows;
 working agents glow and their links animate. Without a connection the Workflow tab is shown instead of the 3D office.
 
+## The team room
+
+The agents meet to decide what to make next, and you can watch them talk. Press **Start a meeting** (optionally with a topic), or
+switch on the **morning meeting** so Chief calls one every day after 8:00 AM in your time zone. Type **your own idea** in the box
+and the meeting is about it: each agent says what works, what it would change and what could go wrong, and Chief brings your idea
+back first, improved by the team.
+
+- Each turn is its own AI call, and each agent sees only the facts of its own job plus what was said before it. Scout knows the
+  search keywords and the running series, Montage what kinds of posts were made, Echo the voices and languages, Clock the free
+  slots, and Judge the brand's rules.
+- Chief opens the meeting. Scout, Montage and Echo pitch from their side; Frame and Clock are asked to bring a *different* option
+  so it is a real discussion. Judge checks every pitch against the rules, and the agent the others named most answers them.
+- Chief closes with two to four ranked ideas. Each idea says who pitched it, who backed it, why now, the first steps, and for a story
+  a short outline. **Use this idea** fills in the New post form (title, brief, and the outline as the voiceover lines); **Not now**
+  sets it aside.
+- The agents only talk and suggest: a meeting never creates, edits or posts anything. Ideas that contain a link or a banned phrase
+  are dropped, and a language version of the same video is folded into the original idea.
+- With `GEMINI_API_KEY` set, the agents think with Gemini; the free tier allows a few calls a minute, so a busy turn waits and
+  retries. Without a key the same meeting runs on rules over the same facts, so the room always works.
+
+## Your time zone and posts you upload yourself
+
+- **Time zone:** pick it under *When posts go out* (UAE, Saudi Arabia, India, Philippines, and other zones without daylight saving).
+  The posting times in the brand file are wall-clock times in that zone, and every date on the dashboard is shown in it. The
+  channel brand (`brand/pixel.json`) starts on UAE time.
+- **I posted it myself:** for a scheduled post you uploaded by hand in TikTok or YouTube. It stops the schedule (nothing is sent later),
+  marks it posted and keeps the links you paste (only https links on tiktok.com or youtube.com are accepted).
+- Rejected posts leave *Scheduled and done*; a small link shows them again.
+
 ## Run it
 
 ```bash
 pip install -r requirements.txt   # includes imageio-ffmpeg, which brings its own ffmpeg (or set FFMPEG_PATH)
 python run.py                     # http://127.0.0.1:5057
-python -m pytest -q               # 105 tests; the video ones run the real ffmpeg on small generated clips
+python -m pytest -q               # 124 tests; the video ones run the real ffmpeg on small generated clips
 ```
 
 No keys are needed: without `GEMINI_API_KEY` the text comes from templates, and both posters default to a dry run that writes to
