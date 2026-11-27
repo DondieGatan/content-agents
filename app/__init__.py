@@ -171,7 +171,8 @@ def create_app(config=None):
         for key, label in PLATFORMS.items():
             conn = store.get_connection(key)
             platforms[key] = {"label": label, "connected": bool(conn), "account": conn["account"] if conn else "",
-                              "configured": clients[key].configured, "paused": paused.get(key, "")}
+                              "configured": clients[key].configured, "paused": paused.get(key, ""),
+                              "mode": mode, "redirect_uri": clients[key].redirect_uri, "privacy": clients[key].privacy}
         return jsonify(
             brand={"name": brand["name"], "handle": brand["handle"], "slots": brand["slots"], "daily_cap": brand["daily_cap"],
                    "max_seconds": brand.get("video", {}).get("max_seconds", 60),

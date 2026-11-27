@@ -244,16 +244,85 @@ function renderFeed(events) {
   }));
 }
 
+const SETUP = {
+  youtube: {
+    portal: ["Google Cloud console", "https://console.cloud.google.com/apis/library/youtube.googleapis.com"],
+    steps: [
+      "Create a project (or pick one) and enable YouTube Data API v3.",
+      "OAuth consent screen: choose External and add your own Google account as a test user.",
+      "Credentials → Create credentials → OAuth client ID → Web application, with this authorised redirect URI:",
+    ],
+    env: ["YOUTUBE_CLIENT_ID=…", "YOUTUBE_CLIENT_SECRET=…", "VIDEO_POSTING=live"],
+    after: "Restart Agent HQ, press Connect and choose the channel to post to.",
+    limit: "Until Google reviews the app, YouTube keeps every upload from it private: you switch each one to Public in YouTube Studio.",
+  },
+  tiktok: {
+    portal: ["TikTok for Developers", "https://developers.tiktok.com/apps/"],
+    steps: [
+      "Create an app and add Login Kit and the Content Posting API (Direct Post).",
+      "Add this redirect URI to Login Kit (TikTok only accepts https addresses):",
+    ],
+    env: ["TIKTOK_CLIENT_KEY=…", "TIKTOK_CLIENT_SECRET=…", "TIKTOK_REDIRECT_URI=https://…/connect/tiktok/callback", "VIDEO_POSTING=live"],
+    after: "Restart Agent HQ, press Connect and log in to the TikTok account to post to.",
+    limit: "Until TikTok reviews the app, its posts can only be seen by you (Only me).",
+  },
+};
+
+function platformState(p) {
+  if (p.paused) return ["Paused", "warn"];
+  if (p.connected) return p.mode === "live" ? ["Connected", "on"] : ["Connected, test run", "warn"];
+  if (p.configured) return ["Ready to connect", "warn"];
+  return ["Not connected", ""];
+}
+
+function platformNote(key, p) {
+  const name = PLAT[key];
+  if (p.connected && p.mode === "live") return `Posting as ${p.account}.`;
+  if (p.connected) return `Connected as ${p.account}, but VIDEO_POSTING is "${p.mode}", so nothing is sent to ${name}. Set VIDEO_POSTING=live in .env.`;
+  if (p.configured) return `The app keys are set. Press Connect to sign in to ${name}.`;
+  return p.mode === "webhook" ? `Approved posts go to your webhook (n8n, Make or Zapier), not straight to ${name}.`
+    : `Test run: approved posts are saved to data/outbox and nothing is sent to ${name}. Upload them yourself, or connect the account below.`;
+}
+
+function copyButton(text) {
+  const b = el("button", { type: "button", className: "small ghostcopy", textContent: "Copy" });
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Select it"; }
+    setTimeout(() => { b.textContent = "Copy"; }, 1600);
+  };
+  return b;
+}
+
+function setupGuide(key, p) {
+  const g = SETUP[key];
+  const uri = p.redirect_uri || "";
+  const httpsOk = key !== "tiktok" || uri.startsWith("https://");
+  const steps = g.steps.map((t) => el("li", {}, t));
+  steps[0].prepend(el("a", { href: g.portal[1], target: "_blank", rel: "noopener", textContent: g.portal[0] }), ": ");
+  steps[steps.length - 1].append(el("div", { className: "uri" }, el("code", { textContent: uri }), copyButton(uri)));
+  if (!httpsOk) steps[steps.length - 1].append(el("p", { className: "warnline",
+    textContent: "This address is http, so TikTok will refuse it. Put Agent HQ behind an https address (a tunnel or a hosted server) and set TIKTOK_REDIRECT_URI to it." }));
+  const envText = g.env.join("\n");
+  return el("details", { className: "guide" },
+    el("summary", { textContent: `How to connect ${PLAT[key]}` }),
+    el("ol", {}, ...steps,
+      el("li", {}, "Add the keys to the .env file in the project folder:", el("div", { className: "uri" }, el("pre", { textContent: envText }), copyButton(envText))),
+      el("li", {}, g.after)),
+    el("p", { className: "limit", textContent: g.limit }));
+}
+
 function renderPlatforms(m) {
   const box = $("platforms");
-  if (box.contains(document.activeElement)) return;
+  const sig = JSON.stringify(m.platforms);
+  if (box.dataset.sig === sig || box.contains(document.activeElement)) return;
+  const open = new Set([...box.querySelectorAll("details[open]")].map((d) => d.dataset.key));
+  box.dataset.sig = sig;
   box.replaceChildren(...Object.entries(m.platforms).map(([key, p]) => {
     const msg = el("p", { className: "msg", role: "status" });
-    let line;
-    if (p.connected) line = `Connected as ${p.account}`;
-    else if (p.configured) line = "Not connected";
-    else line = "App keys not set (see the README)";
-    const row = el("div", { className: "plat" }, el("b", { textContent: p.label }), el("span", { className: "when", textContent: ` ${line}` }));
+    const [label, tone] = platformState(p);
+    const row = el("div", { className: "plat" },
+      el("div", { className: "plat-head" }, el("b", { textContent: p.label }), el("span", { className: `chip ${tone}`, textContent: label })),
+      el("p", { className: "plat-note", textContent: platformNote(key, p) }));
     const buttons = el("div", { className: "row" });
     if (p.connected) {
       const b = el("button", { type: "button", textContent: "Disconnect", className: "small" });
@@ -272,7 +341,14 @@ function renderPlatforms(m) {
       const b = el("button", { type: "button", textContent: "Resume posting", className: "small" });
       b.onclick = () => act(b, `/api/platforms/${key}/resume`, null, msg); buttons.append(b);
     }
-    row.append(buttons, msg);
+    if (buttons.childNodes.length) row.append(buttons);
+    if (!p.connected) {
+      const guide = setupGuide(key, p);
+      guide.dataset.key = key;
+      if (open.has(key)) guide.open = true;
+      row.append(guide);
+    }
+    row.append(msg);
     return row;
   }));
 }
