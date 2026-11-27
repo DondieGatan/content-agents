@@ -24,7 +24,56 @@ MODELS = ("gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts")
 RATE = 24000
 VOICES = ("Puck", "Fenrir", "Kore", "Charon", "Aoede", "Leda", "Orus", "Zephyr")
 MAX_SCENE_CHARS = 700
-SENTENCE = re.compile(r"[^.!?]+[.!?]+[\"')\]]*|[^.!?]+$")
+SENTENCE = re.compile(r"[^.!?…]+[.!?…]+[\"')\]»”]*|[^.!?…]+$")
+
+# The free local voices, by language. Kokoro names its voices <language letter><f|m>_<name>; the letter also picks how the words
+# are pronounced. Japanese, Mandarin and Hindi voices exist in the model too, but need extra pronunciation packages (and Hindi
+# subtitles need text shaping), so they are left out until those are installed.
+LANGUAGES = {
+    "a": {"code": "en-us", "label": "English (US)", "english": "American English",
+          "sample": "Hey! This is how I sound when I tell your story. Ready when you are."},
+    "b": {"code": "en-gb", "label": "English (UK)", "english": "British English",
+          "sample": "Hello there! This is how I sound when I tell your story. Shall we begin?"},
+    "e": {"code": "es", "label": "Español (Spanish)", "english": "Spanish",
+          "sample": "¡Hola! Así suena mi voz cuando cuento tu historia. ¿Empezamos?"},
+    "f": {"code": "fr-fr", "label": "Français (French)", "english": "French",
+          "sample": "Salut ! Voici ma voix quand je raconte ton histoire. On commence ?"},
+    "i": {"code": "it", "label": "Italiano (Italian)", "english": "Italian",
+          "sample": "Ciao! Ecco come suona la mia voce quando racconto la tua storia. Iniziamo?"},
+    "p": {"code": "pt-br", "label": "Português (Brazil)", "english": "Brazilian Portuguese",
+          "sample": "Oi! É assim que a minha voz soa contando a sua história. Vamos começar?"},
+}
+KOKORO_VOICES = {
+    "a": ["am_adam", "am_michael", "am_eric", "am_fenrir", "am_liam", "am_onyx", "am_puck", "am_echo", "am_santa",
+          "af_heart", "af_bella", "af_nicole", "af_sarah", "af_sky", "af_nova", "af_alloy", "af_aoede", "af_jessica", "af_kore", "af_river"],
+    "b": ["bm_george", "bm_daniel", "bm_lewis", "bm_fable", "bf_emma", "bf_isabella", "bf_alice", "bf_lily"],
+    "e": ["em_alex", "em_santa", "ef_dora"],
+    "f": ["ff_siwis"],
+    "i": ["im_nicola", "if_sara"],
+    "p": ["pm_alex", "pm_santa", "pf_dora"],
+}
+DEFAULT_VOICE = {"a": "am_adam", "b": "bm_george", "e": "em_alex", "f": "ff_siwis", "i": "im_nicola", "p": "pm_alex"}
+# Tone: Kokoro has no "sound happy" switch, so a tone is a reading speed (the voice itself carries the character).
+TONES = {"calm": {"label": "Calm", "speed": 0.88}, "normal": {"label": "Normal", "speed": 1.0},
+         "excited": {"label": "Excited", "speed": 1.15}, "fast": {"label": "Fast storytime", "speed": 1.3}}
+
+
+def voice_name(voice_id: str) -> str:
+    return voice_id.split("_", 1)[1].capitalize()
+
+
+def voice_catalog(engine: str) -> list:
+    """The languages and voices the owner can pick from, for the form."""
+    if engine != "kokoro":   # Gemini voices read whatever language the text is written in
+        return [{"code": "auto", "label": "Any language (read as written)", "english": "", "default": "Puck",
+                 "voices": [{"id": v, "name": v, "gender": ""} for v in VOICES]}]
+    return [{"code": LANGUAGES[k]["code"], "label": LANGUAGES[k]["label"], "english": LANGUAGES[k]["english"], "default": DEFAULT_VOICE[k],
+             "voices": [{"id": v, "name": voice_name(v), "gender": "male" if v[1] == "m" else "female"} for v in KOKORO_VOICES[k]]}
+            for k in LANGUAGES]
+
+
+def tone_speed(tone: str) -> float:
+    return TONES.get(tone, TONES["normal"])["speed"]
 
 
 class VoiceError(RuntimeError):
@@ -115,23 +164,34 @@ class Echo:
             return True
         return kokoro_ready(self.kokoro_dir) if self.engine == "kokoro" else bool(self.api_key)
 
-    def _local(self, text: str) -> bytes:
+    def check_voice(self, voice: str) -> str:
+        """The voice id if this engine has it, else a ValueError the owner can read."""
+        voice = str(voice or "").strip()
+        known = VOICES if self.engine == "gemini" else [v for vs in KOKORO_VOICES.values() for v in vs]
+        if voice not in known:
+            raise ValueError("Pick one of the listed voices.")
+        return voice
+
+    def _local(self, text: str, voice: str = "", speed: float = 0.0) -> bytes:
         """Kokoro on this computer: 24 kHz float samples -> 16-bit PCM."""
         import numpy as np
+        voice = voice or self.voice
         if self._kokoro is None:
             from kokoro_onnx import Kokoro
             self._kokoro = Kokoro(*(os.path.join(self.kokoro_dir, f) for f in KOKORO_FILES))
-            if self.voice not in self._kokoro.get_voices():
-                raise VoiceError(f"There is no Kokoro voice called {self.voice}.")
-        samples, rate = self._kokoro.create(text, voice=self.voice, speed=self.speed, lang="en-gb" if self.voice.startswith("b") else "en-us")
+        if voice not in self._kokoro.get_voices():
+            raise VoiceError(f"There is no Kokoro voice called {voice}.")
+        lang = LANGUAGES.get(voice[0], LANGUAGES["a"])["code"]
+        speed = min(max(float(speed or self.speed), 0.7), 1.4)
+        samples, rate = self._kokoro.create(text, voice=voice, speed=speed, lang=lang)
         if rate != RATE:
             raise VoiceError("Unexpected sample rate from the voice model.")
         return (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
 
-    def _call(self, text: str) -> bytes:
+    def _call(self, text: str, voice: str = "") -> bytes:
         body = {"contents": [{"parts": [{"text": f"{self.style}: {text}"}]}],
                 "generationConfig": {"responseModalities": ["AUDIO"],
-                                     "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self.voice}}}}}
+                                     "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice or self.voice}}}}}
         last = "no answer"
         for model in MODELS:
             for attempt in range(4):
@@ -160,8 +220,31 @@ class Echo:
                     break
         raise VoiceError(f"The voice could not be made ({last}).")
 
-    def speak(self, scenes: list, out_dir: str, progress=None) -> list:
-        """One WAV per scene in out_dir. Returns [{"path", "seconds", "subtitles"}]."""
+    def _make(self, text: str, voice: str = "", speed: float = 0.0) -> bytes:
+        if self._generate:
+            return self._generate(text)
+        return self._local(text, voice, speed) if self.engine == "kokoro" else self._call(text, voice)
+
+    def sample(self, voice: str, tone: str, cache_dir: str) -> str:
+        """A short "this is how I sound" clip for the voice picker, made once and kept."""
+        if not self.available:
+            raise VoiceError("Voice previews need the Kokoro voice files in data/models/kokoro, or GEMINI_API_KEY.")
+        voice = self.check_voice(voice)
+        tone = tone if tone in TONES else "normal"
+        os.makedirs(cache_dir, exist_ok=True)
+        path = os.path.join(cache_dir, f"{self.engine}_{voice}_{tone}.wav")
+        if not (os.path.exists(path) and os.path.getsize(path) > 44):
+            text = LANGUAGES.get(voice[0], LANGUAGES["a"])["sample"] if self.engine == "kokoro" else LANGUAGES["a"]["sample"]
+            pcm = self._make(text, voice, tone_speed(tone))
+            if not pcm:
+                raise VoiceError("The preview came back without sound.")
+            tmp = path + ".part"
+            write_wav(pcm, tmp)
+            os.replace(tmp, path)
+        return path
+
+    def speak(self, scenes: list, out_dir: str, progress=None, voice: str = "", speed: float = 0.0) -> list:
+        """One WAV per scene in out_dir. Returns [{"path", "seconds", "subtitles"}]. voice/speed: the owner's pick for this video."""
         if not self.available:
             raise VoiceError("A voiceover needs the Kokoro voice files in data/models/kokoro, or GEMINI_API_KEY.")
         os.makedirs(out_dir, exist_ok=True)
@@ -175,7 +258,7 @@ class Echo:
             if os.path.exists(path) and os.path.getsize(path) > 44:  # recorded on an earlier try: keep it, do not pay twice
                 seconds = wav_seconds(path)
             else:
-                pcm = self._generate(text) if self._generate else self._local(text) if self.engine == "kokoro" else self._call(text)
+                pcm = self._make(text, voice, speed)
                 if not pcm:
                     raise VoiceError(f"Scene {i + 1} came back without sound.")
                 seconds = write_wav(pcm, path)

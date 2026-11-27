@@ -504,9 +504,14 @@ $("new").addEventListener("submit", async (ev) => {
     path = "/api/montages";
     [...$("image").files].forEach((f) => fd.append("photos", f));
     document.querySelectorAll("input[name=platforms]:checked").forEach((c) => fd.append("platforms", c.value));
-    fd.append("texts", $("slidetexts").value); fd.append("sound", !$("beat").checked ? "none" : $("phonk").checked ? "phonk" : "beat");
-    fd.append("captions", $("wordcaps").checked ? "words" : "lines");
-    if ($("narration").value.trim()) fd.append("narration", $("narration").value);
+    fd.append("texts", $("slidetexts").value);
+    fd.append("sound", document.querySelector("input[name=sound]:checked").value);
+    fd.append("captions", document.querySelector("input[name=captions]:checked").value);
+    if ($("narration").value.trim()) {
+      fd.append("narration", $("narration").value);
+      if (pickedVoice()) fd.append("voice", pickedVoice());
+      fd.append("tone", pickedTone());
+    }
     msg.className = "msg"; msg.textContent = "Sending the photos to Montage…";
   } else if (kind() === "video") {
     path = "/api/videos";
@@ -521,7 +526,7 @@ $("new").addEventListener("submit", async (ev) => {
   try {
     await api(path, "POST", fd);
     msg.textContent = "Received. Watch the agents work.";
-    $("new").reset(); showKind(); showChosen();
+    $("new").reset(); showKind(); showChosen(); renderVoices();
     refresh(true);
   } catch (e) { msg.textContent = e.message; msg.className = "msg err"; }
 });
@@ -547,3 +552,110 @@ $("checknow").addEventListener("click", async (ev) => {
 
 refresh(true);
 setInterval(() => refresh(false), 2000);
+
+
+// ---- voice picker: language, tone, a voice you can hear first, and translating your text --------------------------------
+const mk = (tag, cls = "", text = "") => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+const voiceState = { data: null, urls: new Map(), playing: null, undo: null };
+const player = new Audio();
+const pickedVoice = () => (document.querySelector("input[name=voice]:checked") || {}).value || "";
+const pickedTone = () => (document.querySelector("input[name=tone]:checked") || {}).value || "normal";
+const keyHeaders = () => (getKey() ? { "X-Admin-Key": getKey() } : {});
+function voiceMsg(text, isErr) { const m = $("vmsg"); m.textContent = text; m.className = "msg" + (isErr ? " err" : ""); }
+
+function renderVoices() {
+  const d = voiceState.data;
+  if (!d) return;
+  const lang = d.languages.find((l) => l.code === $("vlang").value) || d.languages[0];
+  const grid = $("vgrid");
+  grid.replaceChildren(...lang.voices.map((v) => {
+    const card = mk("div", "vcard");
+    const lab = mk("label");
+    const input = mk("input"); input.type = "radio"; input.name = "voice"; input.value = v.id; input.checked = v.id === lang.default;
+    const name = mk("b", "", v.name);
+    if (v.id === lang.default) name.append(mk("span", "star", " ★"));
+    lab.append(input, name, mk("small", v.gender, v.gender ? (v.gender === "male" ? "Male" : "Female") + (v.id === lang.default ? " · suggested" : "") : "Gemini voice"));
+    const play = mk("button", "play", "▶"); play.type = "button"; play.dataset.voice = v.id;
+    play.setAttribute("aria-label", `Hear ${v.name}`); play.title = `Hear ${v.name}`;
+    play.addEventListener("click", () => playSample(play));
+    card.append(lab, play);
+    return card;
+  }));
+  $("translate").hidden = lang.code === "auto";
+}
+
+function stopSample() {
+  player.pause();
+  if (voiceState.playing) { voiceState.playing.textContent = "▶"; voiceState.playing.classList.remove("playing", "loading"); }
+  voiceState.playing = null;
+}
+player.addEventListener("ended", stopSample);
+
+async function playSample(btn) {
+  const same = voiceState.playing === btn;
+  stopSample();
+  if (same) return;                                     // pressing a playing voice again stops it
+  const key = `${btn.dataset.voice}|${pickedTone()}`;
+  voiceState.playing = btn; btn.classList.add("loading"); btn.textContent = "…"; voiceMsg("");
+  try {
+    if (!voiceState.urls.has(key)) {
+      const r = await fetch(`/api/voices/${encodeURIComponent(btn.dataset.voice)}/sample?tone=${encodeURIComponent(pickedTone())}`, { headers: keyHeaders() });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "The preview could not be made.");
+      voiceState.urls.set(key, URL.createObjectURL(await r.blob()));
+    }
+    if (voiceState.playing !== btn) return;             // another voice was pressed while this one loaded
+    player.src = voiceState.urls.get(key);
+    await player.play();
+    btn.classList.remove("loading"); btn.classList.add("playing"); btn.textContent = "■";
+  } catch (e) {
+    if (voiceState.playing === btn) stopSample();
+    voiceMsg(e.message, true);
+  }
+}
+
+async function loadVoices() {
+  try {
+    const d = await api("/api/voices");
+    voiceState.data = d;
+    if (!d.available) {
+      $("vlang").disabled = true; $("translate").hidden = true;
+      voiceMsg("No voice is set up yet: add the free Kokoro voice files to data/models/kokoro.", true);
+      return;
+    }
+    $("vlang").replaceChildren(...d.languages.map((l) => { const o = mk("option", "", l.label); o.value = l.code; return o; }));
+    const tones = $("vtones");
+    tones.querySelectorAll("label").forEach((n) => n.remove());
+    d.tones.forEach((t) => {
+      const lab = mk("label"), input = mk("input");
+      input.type = "radio"; input.name = "tone"; input.value = t.key; input.checked = t.key === "normal";
+      lab.append(input, mk("span", "", t.label)); lab.title = `Reads at ${t.speed}× speed`;
+      tones.append(lab);
+    });
+    renderVoices();
+  } catch (e) { voiceMsg(e.message, true); }
+}
+$("vlang").addEventListener("change", () => { stopSample(); voiceMsg(""); renderVoices(); });
+$("vtones").addEventListener("change", stopSample);
+
+$("translate").addEventListener("click", async (ev) => {
+  const b = ev.currentTarget, sel = $("vlang");
+  const narration = $("narration").value, texts = $("slidetexts").value;
+  if (!narration.trim() && !texts.trim()) { voiceMsg("Write the voiceover or the on-screen text first, then translate it.", true); return; }
+  const language = sel.options[sel.selectedIndex].textContent;
+  b.disabled = true; voiceMsg(`Translating into ${language}…`);
+  try {
+    const out = await api("/api/translate", "POST", { language: sel.value, narration: narration.split("\n"), texts: texts.split("\n") });
+    voiceState.undo = { narration, texts };
+    $("narration").value = out.narration.join("\n"); $("slidetexts").value = out.texts.join("\n");
+    const m = $("vmsg"); m.className = "msg ok"; m.textContent = `Translated into ${language}. Check it, then send.`;
+    const undo = mk("button", "small undo", "Undo"); undo.type = "button";
+    undo.addEventListener("click", () => {
+      if (!voiceState.undo) return;
+      $("narration").value = voiceState.undo.narration; $("slidetexts").value = voiceState.undo.texts;
+      voiceState.undo = null; voiceMsg("Back to your original text.");
+    });
+    m.append(undo);
+  } catch (e) { voiceMsg(e.message, true); }
+  finally { b.disabled = false; }
+});
+loadVoices();

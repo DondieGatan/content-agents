@@ -18,7 +18,8 @@ from .pipeline import Pipeline, WorkflowError, video_files
 from .platforms import PLATFORMS, DryRunVideo, TikTok, WebhookVideo, YouTube, new_oauth_state
 from .poster import DryRunPoster, PostError, WebhookPoster
 from .seo import Scout
-from .voiceover import Echo, kokoro_ready
+from .translator import Translator
+from .voiceover import LANGUAGES, TONES, Echo, VoiceError, kokoro_ready, voice_catalog
 from .store import Store, utcnow
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,6 +39,7 @@ def create_app(config=None):
         "GENERATE": None,
         "GENERATE_SEO": None,
         "GENERATE_VOICE": None,
+        "GENERATE_TRANSLATE": None,
         "VOICE": os.environ.get("VOICE", ""),
         "VOICE_ENGINE": os.environ.get("VOICE_ENGINE", ""),
         "VOICE_SPEED": float(os.environ.get("VOICE_SPEED", "1.1") or 1.1),
@@ -94,6 +96,8 @@ def create_app(config=None):
     pipeline = Pipeline(store, board, brand, captioner, poster, media_dir, clock=cfg["CLOCK"], synchronous=cfg["SYNC"],
                         scout=scout, video_posters=video_posters,
                         echo=echo)
+    translator = Translator(cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_TRANSLATE"])
+    samples_dir = os.path.join(cfg["DATA_DIR"], "voice_samples")
     chief = Chief(store, pipeline, board, cfg["CLOCK"])
     oauth_states = {}  # state -> (platform, verifier, created): single use, ten minutes
     app.extensions["hq"] = {"store": store, "board": board, "pipeline": pipeline, "brand": brand, "media_dir": media_dir, "poster": poster,
@@ -221,6 +225,35 @@ def create_app(config=None):
                                         request.form.getlist("platforms"), settings)
         return jsonify(id=post_id), 202
 
+    # ---- voices: the picker, "how does it sound" previews, and translating the text into the voice's language -------------
+    @app.get("/api/voices")
+    @guarded
+    def voices():
+        return jsonify(engine=echo.engine, available=echo.available, languages=voice_catalog(echo.engine),
+                       tones=[{"key": k, "label": t["label"], "speed": t["speed"]} for k, t in TONES.items()],
+                       translate=translator.available)
+
+    @app.get("/api/voices/<voice>/sample")
+    @guarded
+    def voice_sample(voice):
+        try:
+            path = echo.sample(voice, request.args.get("tone", "normal"), samples_dir)
+        except VoiceError as exc:
+            return jsonify(error=str(exc)), 503
+        return send_file(path, mimetype="audio/wav", max_age=3600, conditional=True)
+
+    @app.post("/api/translate")
+    @guarded
+    def translate():
+        body = request.get_json(silent=True) or {}
+        names = {lang["code"]: lang["english"] for lang in LANGUAGES.values()}
+        language = names.get(str(body.get("language", "")))
+        if not language:
+            raise ValueError("Pick one of the listed languages.")
+        out = translator.translate(language, {"narration": body.get("narration") or [], "texts": body.get("texts") or []})
+        store.log("echo", None, f"Translated the text into {language}")
+        return jsonify(out)
+
     @app.post("/api/montages")
     @guarded
     def create_montage():
@@ -237,7 +270,8 @@ def create_app(config=None):
             narration = [n for n in narration[0].splitlines() if n.strip()]
         post_id = pipeline.submit_montage(request.form.get("title", ""), request.form.get("brief", ""), [f.read() for f in photos],
                                           texts, request.form.getlist("platforms"), request.form.get("sound", "beat"), narration,
-                                          request.form.get("captions", "lines"))
+                                          request.form.get("captions", "lines"), request.form.get("voice", ""),
+                                          request.form.get("tone", "normal"))
         return jsonify(id=post_id), 202
 
     def action(name):

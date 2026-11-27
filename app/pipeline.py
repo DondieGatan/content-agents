@@ -23,6 +23,7 @@ from .scheduler import next_slot
 from .seo import review_seo
 from .store import iso, utcnow, parse_iso
 from .poster import PostError
+from .voiceover import TONES, tone_speed
 
 MAX_AUTO_FIXES = 2
 MAX_EDIT_FIXES = 2
@@ -243,7 +244,7 @@ class Pipeline:
 
     # ---- 1b. photos to video: Montage makes the clip, then the video team takes over ------------------------------
     def submit_montage(self, title: str, brief: str, images: list, texts, platforms, sound: str = "beat", narration=None,
-                       captions: str = "lines") -> int:
+                       captions: str = "lines", voice: str = "", tone: str = "normal") -> int:
         title, brief = (title or "").strip()[:120], (brief or "").strip()[:600]
         if not title:
             raise ValueError("A title is required.")
@@ -260,14 +261,16 @@ class Pipeline:
                 raise ValueError("A voiceover needs the free Kokoro voice files (data/models/kokoro) or a Gemini key (GEMINI_API_KEY).")
             if len(narration) != len(decoded) or not all(narration):
                 raise ValueError(f"Write one piece of narration for each photo ({len(decoded)} photos, {len([n for n in narration if n])} pieces).")
+            voice_pick = {"id": self.echo.check_voice(voice) if voice else "", "tone": tone if tone in TONES else "normal"}
         else:
-            narration = []
+            narration, voice_pick = [], None
         post_id = self.store.create_post(title, brief, kind="video", platforms=platforms)
         montage.keep_photos(decoded, self.media_dir, post_id)
         hard_max = self.brand.get("video", {}).get("hard_max_seconds", 180)
         cut = video_editor.clean_settings({"jump_cuts": False, "hook": "", **({"max_seconds": hard_max} if narration else {})}, self.brand)
         self.store.update_post(post_id, edit={"settings": cut, "montage": {"texts": texts, "sound": sound, "photos": len(decoded),
-                                                                           "narration": narration, "captions": captions}})
+                                                                           "narration": narration, "captions": captions,
+                                                                           **({"voice": voice_pick} if voice_pick else {})}})
         self.store.log("montage", post_id, f'New photos-to-video "{title}" received ({len(decoded)} photos)')
         self._run(self._make_montage, post_id)
         return post_id
@@ -284,7 +287,9 @@ class Pipeline:
             voice = None
             if plan.get("narration"):
                 with self.board.working("echo", f"Voicing #{post_id}"):
-                    voice = self.echo.speak(plan["narration"], os.path.join(self.media_dir, f"{int(post_id)}_voice"))
+                    pick = plan.get("voice") or {}
+                    voice = self.echo.speak(plan["narration"], os.path.join(self.media_dir, f"{int(post_id)}_voice"),
+                                            voice=pick.get("id", ""), speed=tone_speed(pick["tone"]) if pick else 0.0)
                 said = sum(v["seconds"] for v in voice)
                 self.store.log("echo", post_id, f"Recorded {said:.0f} s of narration in {len(voice)} parts, with subtitles")
             with self.board.working("montage", f"Slides for #{post_id}"):

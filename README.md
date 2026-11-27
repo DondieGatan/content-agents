@@ -10,7 +10,7 @@ boundaries, and a pixel-art office shows them working.
 | **Reel** | Photo editor: crops the photo to 4:5 (feed) and 9:16 (story) and adds the handle | `app/editor.py` |
 | **Splice** | Video editor: cuts out dead air (jump cuts), trims, keeps it under the length limit, reframes to 9:16 with a blurred background, evens out the sound (-14 LUFS), adds the handle and a hook line for the first 3 seconds | `app/video_editor.py` |
 | **Montage** | Photos to video: turns 2 to 10 photos into a vertical video with slow zooms and pans, quick transitions, one line of big outlined text per slide and an optional beat made from plain tones (no music licence needed); the result goes to Splice like any clip | `app/montage.py` |
-| **Echo** | Voiceover: reads the owner's narration (one paragraph per photo) with a Gemini voice and times subtitles to it; Montage then times every slide to its narration and keeps the beat quiet underneath. Needs `GEMINI_API_KEY`; the free tier allows only about 10 voice requests a day per model | `app/voiceover.py` |
+| **Echo** | Voiceover: reads the owner's narration (one paragraph per photo) and times subtitles to it; Montage then times every slide to its narration and keeps the beat quiet underneath. The owner picks the language (English US/UK, Spanish, French, Italian, Brazilian Portuguese), the voice and the tone (reading speed), and can press ▶ to hear each voice first. Uses the free local Kokoro voices in `data/models/kokoro`, or Gemini voices with `GEMINI_API_KEY` (about 10 a day on the free tier). **Translate my text** turns the narration and on-screen text into the picked language with Gemini, line by line, with an Undo | `app/voiceover.py`, `app/translator.py` |
 | **Proof** | Edit checker: measures the finished video against each platform's rules (shape, length, sound, black opening, too many cuts) and sends it back to Splice with a fix, twice at most | `app/edit_review.py` |
 | **Frame** | Thumbnails: scores a dozen moments of the video, picks the best, makes the YouTube thumbnail (1280x720 with the title) and the TikTok cover moment | `app/thumbnail.py` |
 | **Quill** | Captions for photos: Gemini writes from the brand file, the brief and your notes (template if there is no key) | `app/captioner.py` |
@@ -45,11 +45,12 @@ working agents glow and their links animate. Without a connection the Workflow t
 ```bash
 pip install -r requirements.txt   # includes imageio-ffmpeg, which brings its own ffmpeg (or set FFMPEG_PATH)
 python run.py                     # http://127.0.0.1:5057
-python -m pytest -q               # 93 tests; the video ones run the real ffmpeg on small generated clips
+python -m pytest -q               # 105 tests; the video ones run the real ffmpeg on small generated clips
 ```
 
 No keys are needed: without `GEMINI_API_KEY` the text comes from templates, and both posters default to a dry run that writes to
-`data/outbox/` and sends nothing. Copy `.env.example` for the options.
+`data/outbox/` and sends nothing. Copy `.env.example` to `.env` for the options; `run.py` reads it at start-up (a variable set in
+the shell wins).
 
 ## Posting videos to TikTok and YouTube
 
