@@ -1,0 +1,297 @@
+"""Postie's platform desks: how an approved, scheduled video reaches TikTok and YouTube, and how the owner connects each account.
+
+Three ways to post a video, chosen with VIDEO_POSTING:
+  * dry-run (default): writes exactly what would be sent into data/outbox/ and posts nothing;
+  * webhook: hands the post to your own n8n / Make / Zapier flow (signed, https only);
+  * live: the official APIs. YouTube Data API v3 (resumable upload, then the custom thumbnail) and the TikTok Content Posting API
+    (Direct Post, file upload in chunks). Each needs the owner to connect the account once with the Connect button (OAuth).
+
+Honest limits, from the platforms' own rules: a YouTube API project that Google has not audited uploads as PRIVATE only, and a TikTok
+app that TikTok has not audited may only post SELF_ONLY (visible to the account owner). Both defaults here are therefore private, and
+changing them needs the platform's approval first. Tokens are kept in the local database, never in responses, logs or the repo."""
+import base64
+import hashlib
+import json
+import os
+import secrets
+import time
+from urllib.parse import urlencode
+
+import requests
+
+from .poster import PostError, WebhookPoster
+
+PLATFORMS = {"tiktok": "TikTok", "youtube": "YouTube Shorts"}
+
+GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
+YT_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
+YT_THUMB = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
+YT_CHANNELS = "https://www.googleapis.com/youtube/v3/channels"
+
+TT_AUTH = "https://www.tiktok.com/v2/auth/authorize/"
+TT_TOKEN = "https://open.tiktokapis.com/v2/oauth/token/"
+TT_USER = "https://open.tiktokapis.com/v2/user/info/"
+TT_CREATOR = "https://open.tiktokapis.com/v2/post/publish/creator_info/query/"
+TT_INIT = "https://open.tiktokapis.com/v2/post/publish/video/init/"
+TT_STATUS = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
+TT_SCOPES = "user.info.basic,video.publish"
+
+MB = 1024 * 1024
+
+
+def _safe(r) -> str:
+    """A short, token-free description of a failed platform answer."""
+    try:
+        body = r.json()
+    except ValueError:
+        return f"HTTP {r.status_code}"
+    err = body.get("error")
+    if isinstance(err, dict):
+        return f"HTTP {r.status_code} {str(err.get('code') or err.get('status') or '')} {str(err.get('message', ''))[:120]}".strip()
+    if isinstance(err, str):
+        return f"HTTP {r.status_code} {err} {str(body.get('error_description', ''))[:120]}".strip()
+    return f"HTTP {r.status_code}"
+
+
+def payload(post: dict, platform: str, brand: dict) -> dict:
+    """What a video post looks like when it leaves (dry run file or webhook body). Never contains tokens."""
+    seo = post.get("seo", {}).get(platform, {})
+    return {"brand": brand["name"], "post_id": post["id"], "platform": platform, "title": post["title"], "text": seo,
+            "scheduled_at": post.get("scheduled_at"), "cover_seconds": (post.get("thumb") or {}).get("at"),
+            "media": {"video": f"{post['id']}_video.mp4", "thumbnail": f"{post['id']}_thumb.jpg"}}
+
+
+class DryRunVideo:
+    mode = "dry-run"
+
+    def __init__(self, outbox):
+        self.outbox = outbox
+
+    def post(self, post, platform, brand, files) -> str:
+        os.makedirs(self.outbox, exist_ok=True)
+        path = os.path.join(self.outbox, f"post_{int(post['id'])}_{platform}.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(payload(post, platform, brand), f, ensure_ascii=False, indent=2)
+        return f"dry-run:{os.path.basename(path)}"
+
+
+class WebhookVideo:
+    mode = "webhook"
+
+    def __init__(self, url, secret, allow_http_localhost=False):
+        self.hook = WebhookPoster(url, secret, allow_http_localhost=allow_http_localhost)
+
+    def post(self, post, platform, brand, files) -> str:
+        body = json.dumps(payload(post, platform, brand), ensure_ascii=False).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if self.hook.secret:
+            import hmac
+            headers["X-Signature"] = "sha256=" + hmac.new(self.hook.secret.encode(), body, hashlib.sha256).hexdigest()
+        try:
+            r = requests.post(self.hook.url, data=body, headers=headers, timeout=self.hook.timeout, allow_redirects=False)
+        except requests.RequestException as exc:
+            raise PostError(f"The webhook could not be reached: {type(exc).__name__}") from exc
+        if not 200 <= r.status_code < 300:
+            raise PostError(f"The webhook answered {r.status_code}.")
+        return f"webhook:{platform}:{r.status_code}"
+
+
+# ---- YouTube -----------------------------------------------------------------------------------------------------------------
+class YouTube:
+    key = "youtube"
+
+    def __init__(self, store, client_id, client_secret, redirect_uri, privacy="private", category="26", http=requests, clock=time.time):
+        self.store, self.client_id, self.client_secret, self.redirect_uri = store, client_id, client_secret, redirect_uri
+        self.privacy, self.category, self.http, self.clock = privacy, category, http, clock
+
+    @property
+    def configured(self):
+        return bool(self.client_id and self.client_secret)
+
+    def auth_url(self, state, verifier):
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        return GOOGLE_AUTH + "?" + urlencode({
+            "client_id": self.client_id, "redirect_uri": self.redirect_uri, "response_type": "code", "scope": YT_SCOPES,
+            "access_type": "offline", "prompt": "consent", "include_granted_scopes": "true", "state": state,
+            "code_challenge": challenge, "code_challenge_method": "S256",
+        })
+
+    def finish(self, code, verifier):
+        r = self.http.post(GOOGLE_TOKEN, data={"code": code, "client_id": self.client_id, "client_secret": self.client_secret,
+                                               "redirect_uri": self.redirect_uri, "grant_type": "authorization_code",
+                                               "code_verifier": verifier}, timeout=15)
+        if r.status_code != 200:
+            raise PostError("Google refused the sign-in: " + _safe(r))
+        tok = r.json()
+        if not tok.get("refresh_token"):
+            raise PostError("Google did not give a long-lived permission. Remove the app's access in your Google account and connect again.")
+        data = {"refresh_token": tok["refresh_token"], "access_token": tok.get("access_token", ""),
+                "expires_at": self.clock() + int(tok.get("expires_in", 3600)) - 60}
+        name = ""
+        ch = self.http.get(YT_CHANNELS, params={"part": "snippet", "mine": "true"},
+                           headers={"Authorization": f"Bearer {data['access_token']}"}, timeout=15)
+        if ch.status_code == 200 and ch.json().get("items"):
+            name = ch.json()["items"][0]["snippet"].get("title", "")
+        self.store.save_connection("youtube", data, name or "YouTube channel")
+        return name
+
+    def _token(self):
+        conn = self.store.get_connection("youtube")
+        if not conn:
+            raise PostError("YouTube is not connected. Use Connect YouTube first.")
+        data = conn["data"]
+        if data.get("access_token") and data.get("expires_at", 0) > self.clock():
+            return data["access_token"]
+        r = self.http.post(GOOGLE_TOKEN, data={"client_id": self.client_id, "client_secret": self.client_secret,
+                                               "refresh_token": data["refresh_token"], "grant_type": "refresh_token"}, timeout=15)
+        if r.status_code != 200:
+            raise PostError("YouTube permission has expired or was removed: connect again (" + _safe(r) + ").")
+        tok = r.json()
+        data.update(access_token=tok["access_token"], expires_at=self.clock() + int(tok.get("expires_in", 3600)) - 60)
+        self.store.save_connection("youtube", data, conn["account"])
+        return data["access_token"]
+
+    def post(self, post, platform, brand, files) -> str:
+        text = post["seo"]["youtube"]
+        token = self._token()
+        size = os.path.getsize(files["video"])
+        meta = {"snippet": {"title": text["title"], "description": text["description"], "tags": text.get("tags", []),
+                            "categoryId": self.category},
+                "status": {"privacyStatus": self.privacy, "selfDeclaredMadeForKids": False}}
+        r = self.http.post(YT_UPLOAD, params={"uploadType": "resumable", "part": "snippet,status"}, data=json.dumps(meta),
+                           headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=UTF-8",
+                                    "X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": str(size)}, timeout=30)
+        if r.status_code != 200 or not r.headers.get("Location"):
+            raise PostError("YouTube did not accept the upload: " + _safe(r))
+        with open(files["video"], "rb") as f:
+            up = self.http.put(r.headers["Location"], data=f, headers={"Content-Type": "video/mp4", "Content-Length": str(size)},
+                               timeout=600)
+        if up.status_code not in (200, 201):
+            raise PostError("The video upload to YouTube failed: " + _safe(up))
+        video_id = up.json().get("id", "")
+        note = ""
+        if files.get("thumbnail") and os.path.exists(files["thumbnail"]):
+            with open(files["thumbnail"], "rb") as f:
+                th = self.http.post(YT_THUMB, params={"videoId": video_id, "uploadType": "media"}, data=f.read(),
+                                    headers={"Authorization": f"Bearer {token}", "Content-Type": "image/jpeg"}, timeout=60)
+            if th.status_code != 200:
+                note = " (thumbnail not set: custom thumbnails need a verified channel)"
+        return f"youtube:{video_id} {self.privacy}{note}"
+
+
+# ---- TikTok ------------------------------------------------------------------------------------------------------------------
+class TikTok:
+    key = "tiktok"
+
+    def __init__(self, store, client_key, client_secret, redirect_uri, privacy="SELF_ONLY", http=requests, clock=time.time,
+                 sleep=time.sleep, chunk=10 * MB):
+        self.store, self.client_key, self.client_secret, self.redirect_uri = store, client_key, client_secret, redirect_uri
+        self.privacy, self.http, self.clock, self.sleep, self.chunk = privacy, http, clock, sleep, chunk
+
+    @property
+    def configured(self):
+        return bool(self.client_key and self.client_secret)
+
+    def auth_url(self, state, verifier=None):
+        return TT_AUTH + "?" + urlencode({"client_key": self.client_key, "scope": TT_SCOPES, "response_type": "code",
+                                          "redirect_uri": self.redirect_uri, "state": state})
+
+    def _tokens(self, form):
+        r = self.http.post(TT_TOKEN, data=form, headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=15)
+        try:
+            body = r.json()
+        except ValueError:
+            body = {}
+        if r.status_code != 200 or not body.get("access_token"):
+            raise PostError("TikTok refused: " + _safe(r))
+        return {"access_token": body["access_token"], "refresh_token": body.get("refresh_token", ""),
+                "expires_at": self.clock() + int(body.get("expires_in", 86400)) - 60, "open_id": body.get("open_id", "")}
+
+    def finish(self, code, verifier=None):
+        data = self._tokens({"client_key": self.client_key, "client_secret": self.client_secret, "code": code,
+                             "grant_type": "authorization_code", "redirect_uri": self.redirect_uri})
+        name = ""
+        u = self.http.get(TT_USER, params={"fields": "display_name"}, headers={"Authorization": f"Bearer {data['access_token']}"}, timeout=15)
+        if u.status_code == 200:
+            name = ((u.json().get("data") or {}).get("user") or {}).get("display_name", "")
+        self.store.save_connection("tiktok", data, name or "TikTok account")
+        return name
+
+    def _token(self):
+        conn = self.store.get_connection("tiktok")
+        if not conn:
+            raise PostError("TikTok is not connected. Use Connect TikTok first.")
+        data = conn["data"]
+        if data.get("expires_at", 0) > self.clock():
+            return data["access_token"]
+        fresh = self._tokens({"client_key": self.client_key, "client_secret": self.client_secret,
+                              "grant_type": "refresh_token", "refresh_token": data.get("refresh_token", "")})
+        self.store.save_connection("tiktok", fresh, conn["account"])
+        return fresh["access_token"]
+
+    def _call(self, url, token, body):
+        r = self.http.post(url, json=body, headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=UTF-8"},
+                           timeout=30)
+        try:
+            out = r.json()
+        except ValueError:
+            out = {}
+        err = out.get("error") or {}
+        if r.status_code != 200 or err.get("code", "ok") != "ok":
+            raise PostError("TikTok refused: " + _safe(r))
+        return out.get("data") or {}
+
+    def plan_chunks(self, size):
+        """TikTok's chunk rules: a video under 5 MB goes in one piece; otherwise equal chunks of 5-64 MB, the last one taking the rest."""
+        if size < 5 * MB:
+            return size, 1
+        chunk = min(max(self.chunk, 5 * MB), 64 * MB)
+        return chunk, max(1, size // chunk)
+
+    def post(self, post, platform, brand, files) -> str:
+        token = self._token()
+        info = self._call(TT_CREATOR, token, {})
+        options = info.get("privacy_level_options") or []
+        if self.privacy not in options:
+            raise PostError(f"TikTok does not offer {self.privacy} for this account (it offers {', '.join(options) or 'nothing'}).")
+        seconds = (post.get("edit") or {}).get("measured", {}).get("seconds", 0)
+        limit = info.get("max_video_post_duration_sec")
+        if limit and seconds > limit:
+            raise PostError(f"This account can post videos up to {limit} s; this one is {seconds:.0f} s.")
+        size = os.path.getsize(files["video"])
+        chunk, count = self.plan_chunks(size)
+        cover_ms = int(((post.get("thumb") or {}).get("at") or 0) * 1000)
+        init = self._call(TT_INIT, token, {
+            "post_info": {"title": post["seo"]["tiktok"]["caption"], "privacy_level": self.privacy, "disable_duet": False,
+                          "disable_comment": False, "disable_stitch": False, "video_cover_timestamp_ms": cover_ms},
+            "source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk, "total_chunk_count": count},
+        })
+        publish_id, upload_url = init.get("publish_id"), init.get("upload_url")
+        if not publish_id or not upload_url:
+            raise PostError("TikTok did not return an upload address.")
+        with open(files["video"], "rb") as f:
+            for i in range(count):
+                first = i * chunk
+                last = size - 1 if i == count - 1 else first + chunk - 1
+                f.seek(first)
+                part = f.read(last - first + 1)
+                r = self.http.put(upload_url, data=part, timeout=300, headers={
+                    "Content-Type": "video/mp4", "Content-Length": str(len(part)), "Content-Range": f"bytes {first}-{last}/{size}"})
+                if r.status_code not in (200, 201, 206):
+                    raise PostError(f"The video upload to TikTok failed at part {i + 1} of {count} (HTTP {r.status_code}).")
+        state = "PROCESSING"
+        for _ in range(6):
+            status = self._call(TT_STATUS, token, {"publish_id": publish_id})
+            state = status.get("status", "")
+            if state == "FAILED":
+                raise PostError("TikTok could not publish it: " + str(status.get("fail_reason", "unknown reason"))[:120])
+            if state == "PUBLISH_COMPLETE":
+                break
+            self.sleep(5)
+        return f"tiktok:{publish_id} {self.privacy} {state.lower()}"
+
+
+def new_oauth_state():
+    return secrets.token_urlsafe(24), secrets.token_urlsafe(48)

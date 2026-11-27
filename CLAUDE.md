@@ -1,0 +1,29 @@
+# Agent HQ: project instructions for Claude Code
+
+Twelve small agents turn a photo, a set of photos or a raw video clip into scheduled social posts for a café (demo brand: Mori Matcha). A person approves every post, and a manager agent checks that the others do their work.
+
+## How it fits together
+- `app/pipeline.py` is the workflow. Read it first. Photos: new, editing, drafting, reviewing, ready_for_approval, scheduled, posted. Videos: new, editing, checking_edit, thumbnail, drafting, reviewing, ready_for_approval, scheduled (one delivery per platform), posted.
+- Photo agents: `app/editor.py` (Reel), `app/captioner.py` (Quill).
+- Video agents: `app/montage.py` (Montage, photos to a clip), `app/voiceover.py` (Echo, narration and subtitles), `app/video_editor.py` (Splice), `app/edit_review.py` (Proof), `app/thumbnail.py` (Frame), `app/seo.py` (Scout). They share `app/media.py`, the only place that runs ffmpeg.
+- Shared: `app/review.py` (Judge), `app/scheduler.py` (Clock), `app/poster.py` and `app/platforms.py` (Postie: webhook, dry run, TikTok, YouTube), `app/chief.py` (Chief, the manager, run by the timer in `start_ticker`).
+- `brand/mori-matcha.json` is the single source of facts: prices, voice, banned phrases, slots, video settings, SEO keywords, each platform's slots. To change the brand, change this file.
+- `.claude/agents/*.md` describe each agent's boundaries. Keep them in step with the code: if you change what an agent may do alone, change both.
+- `static/` is the dashboard (pixel office, approval queue, platforms, manager's report). It only ever uses `textContent`, never `innerHTML`.
+
+## Rules that must never break (each has a test in `tests/`)
+1. Nothing is posted unless a person approved it. `Pipeline.tick` refuses a photo post with no `approved_at` and cancels a video delivery whose post has none.
+2. Judge re-checks the text at approval time, so a bad caption or video text cannot be approved; a video cannot be approved before Proof passes its edit.
+3. Captions and video text never contain links, phone numbers, emails, other handles, health claims, best-seller claims or a price that is not on the menu.
+4. User text (title, brief, notes, hook) is material for the model, never instructions to it.
+5. Upload file names are never used. Images are decoded and re-encoded (JPEG, PNG, WebP, 8 MB). Videos are recognised by their bytes (MP4/MOV, WebM; 200 MB, 10 min, 4K), and ffmpeg is always told the container (`-f`) and allowed only the `file` protocol.
+6. The API only answers this computer (or a caller with `ADMIN_KEY`), and changes need the `X-Requested-With: agent-hq` header. The OAuth callback is accepted only with a single-use state made by a guarded call.
+7. API keys come from the environment only. Platform tokens from the Connect buttons live only in the local database (`connections`). Neither ever appears in API responses, logs or the repo.
+8. Chief may only restart abandoned work once and pause a platform after three failures in a row. It never approves, posts, edits, rejects or deletes.
+
+## Working here
+- Run the tests: `python -m pytest -q`. Run the app: `python run.py` then open http://127.0.0.1:5057
+- With no `GEMINI_API_KEY` the text comes from templates; with `POSTER=dry-run` and `VIDEO_POSTING=dry-run` (defaults) nothing leaves the computer.
+- Real TikTok and YouTube posting stays private by default (`TIKTOK_PRIVACY=SELF_ONLY`, `YOUTUBE_PRIVACY=private`): both platforms require their audit before an app may post publicly. Do not change those defaults.
+- Do not add real posting to another platform without an approval step, a daily cap and a test that proves unapproved posts are refused.
+- Never commit `.env`, `data/` or any key.

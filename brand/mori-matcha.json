@@ -1,0 +1,116 @@
+{
+  "name": "Mori Matcha",
+  "handle": "@mori_matchaofficial",
+  "location": "Imus, Cavite",
+  "voice": "Warm, simple and a little playful. English with light Taglish. Short sentences. At most two emojis.",
+  "call_to_action": "Order through our Instagram DM.",
+  "currency": "₱",
+  "drinks": [
+    {
+      "name": "Classic Matcha Latte",
+      "price12": 160,
+      "price16": 190
+    },
+    {
+      "name": "Matcha Sea Salt",
+      "price12": 170,
+      "price16": 200
+    },
+    {
+      "name": "Blueberry Matcha",
+      "price12": 190,
+      "price16": 220
+    },
+    {
+      "name": "Ube Matcha Latte",
+      "price12": 190,
+      "price16": 220
+    },
+    {
+      "name": "Strawberry Matcha Latte",
+      "price12": 190,
+      "price16": 220
+    },
+    {
+      "name": "Mango Matcha Bliss",
+      "price12": 190,
+      "price16": 220
+    },
+    {
+      "name": "Oreo Cloud Matcha",
+      "price12": 200,
+      "price16": 230
+    }
+  ],
+  "other_prices": [
+    20
+  ],
+  "hashtags": [
+    "#MoriMatcha",
+    "#MatchaLovers",
+    "#ImusCavite"
+  ],
+  "max_hashtags": 6,
+  "max_emojis": 3,
+  "max_chars": 900,
+  "banned_phrases": [
+    "cure",
+    "cures",
+    "healthy",
+    "healthier",
+    "weight loss",
+    "lose weight",
+    "detox",
+    "anti-aging",
+    "guaranteed",
+    "best seller",
+    "bestseller",
+    "best-selling",
+    "number one",
+    "#1",
+    "most popular",
+    "clinically",
+    "doctor"
+  ],
+  "slots": [
+    "12:00",
+    "18:30",
+    "20:00"
+  ],
+  "daily_cap": 3,
+  "video": {
+    "max_seconds": 60,
+    "hard_max_seconds": 180,
+    "min_seconds": 3,
+    "jump_cuts": true,
+    "silence_db": -35,
+    "min_silence": 0.6,
+    "loudness": -14
+  },
+  "seo": {
+    "keywords": [
+      "matcha latte",
+      "matcha",
+      "Imus Cavite cafe",
+      "Cavite coffee shop",
+      "Mori Matcha"
+    ]
+  },
+  "platforms": {
+    "tiktok": {
+      "slots": [
+        "12:30",
+        "19:00"
+      ],
+      "daily_cap": 2,
+      "max_hashtags": 5
+    },
+    "youtube": {
+      "slots": [
+        "17:00"
+      ],
+      "daily_cap": 1,
+      "category_id": "26"
+    }
+  }
+}

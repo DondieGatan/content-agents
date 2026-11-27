@@ -1,0 +1,536 @@
+"""The workflow that ties the agents together.
+
+A photo:  new -> editing (Reel) -> drafting (Quill) -> reviewing (Judge) -> ready_for_approval --(owner)--> scheduled -> posted
+A video:  new -> editing (Splice) -> checking_edit (Proof, sends it back to Splice up to twice) -> thumbnail (Frame)
+              -> drafting (Scout, per platform) -> reviewing (Judge) -> ready_for_approval --(owner)--> scheduled (Clock, one
+              delivery per platform) -> posted (Postie, when every platform has it)
+Either can end in blocked (an agent kept failing: the owner edits, re-cuts or rejects) or failed (posting failed: the owner retries).
+
+Rules the code enforces, not just the docs:
+  * only a person can approve; Judge re-checks the caption at approval time, so a bad caption can never be approved;
+  * Postie only ever posts a post that is scheduled AND has an approval time stamped on it;
+  * a failed review sends the draft back to Quill at most MAX_AUTO_FIXES times, then it stops and waits for a person."""
+import os
+import secrets
+import threading
+
+import requests
+
+from . import editor, edit_review, media, montage, thumbnail, video_editor
+from .platforms import PLATFORMS
+from .review import review
+from .scheduler import next_slot
+from .seo import review_seo
+from .store import iso, utcnow, parse_iso
+from .poster import PostError
+
+MAX_AUTO_FIXES = 2
+MAX_EDIT_FIXES = 2
+MAX_NOTE_CHARS = 300
+
+
+def video_files(media_dir, post_id):
+    """Where a video post's files live. Our own names only: the uploaded file's name is never used."""
+    pid = int(post_id)
+    source = next((os.path.join(media_dir, f"{pid}_source.{e}") for e in ("mp4", "webm")
+                   if os.path.exists(os.path.join(media_dir, f"{pid}_source.{e}"))), None)
+    return {"source": source, "video": os.path.join(media_dir, f"{pid}_video.mp4"), "thumbnail": os.path.join(media_dir, f"{pid}_thumb.jpg"),
+            "cover": os.path.join(media_dir, f"{pid}_cover.jpg"), "work": os.path.join(media_dir, f"{pid}_work")}
+
+
+class WorkflowError(Exception):
+    """A request that the current state of the post does not allow (the API turns it into a 409)."""
+
+
+class Pipeline:
+    def __init__(self, store, board, brand, captioner, poster, media_dir, clock=utcnow, synchronous=False, scout=None, video_posters=None, echo=None):
+        self.store, self.board, self.brand = store, board, brand
+        self.captioner, self.poster = captioner, poster
+        self.scout, self.video_posters, self.echo = scout, video_posters or {}, echo
+        self.media_dir, self.clock, self.synchronous = media_dir, clock, synchronous
+        self._tick_lock = threading.Lock()
+        self._active_lock = threading.Lock()
+        self.active = set()  # posts an agent is working on right now (the manager uses it to tell "slow" from "abandoned")
+
+    # ---- helpers -------------------------------------------------------------------------------------------------
+    def _run(self, fn, post_id, *args):
+        def job():
+            with self._active_lock:
+                self.active.add(post_id)
+            try:
+                fn(post_id, *args)
+            finally:
+                with self._active_lock:
+                    self.active.discard(post_id)
+        if self.synchronous:
+            job()
+        else:
+            threading.Thread(target=job, daemon=True).start()
+
+    def is_active(self, post_id):
+        with self._active_lock:
+            return post_id in self.active
+
+    def _need(self, post_id, *statuses):
+        post = self.store.get_post(post_id)
+        if post is None:
+            raise WorkflowError("There is no such post.")
+        if statuses and post["status"] not in statuses:
+            raise WorkflowError(f"This post is {post['status'].replace('_', ' ')}, so that is not possible right now.")
+        return post
+
+    # ---- 1. submit: Reel -----------------------------------------------------------------------------------------
+    def submit(self, title: str, brief: str, image: bytes) -> int:
+        title, brief = (title or "").strip()[:120], (brief or "").strip()[:600]
+        if not title:
+            raise ValueError("A title is required.")
+        editor.load(image)  # reject a bad file before anything is stored
+        post_id = self.store.create_post(title, brief)
+        self.store.log("reel", post_id, f'New post "{title}" received')
+        self._run(self._produce, post_id, image)
+        return post_id
+
+    def _produce(self, post_id, image):
+        try:
+            self.store.update_post(post_id, status="editing")
+            with self.board.working("reel", f"Cropping #{post_id}"):
+                editor.edit(image, self.media_dir, post_id, self.brand["handle"])
+            self.store.update_post(post_id, has_media=True)
+            self.store.log("reel", post_id, "Made the feed (4:5) and story (9:16) images")
+            self._draft_and_review(post_id)
+        except Exception as exc:  # a crash must leave a visible state, not a post stuck in "editing"
+            self.store.update_post(post_id, status="blocked", error=f"{type(exc).__name__}: {exc}"[:300])
+            self.store.log("reel", post_id, "Something went wrong while preparing this post")
+
+    # ---- 2. caption + review: Quill and Judge --------------------------------------------------------------------
+    def _draft_and_review(self, post_id):
+        issues = []
+        for attempt in range(MAX_AUTO_FIXES + 1):
+            post = self.store.get_post(post_id)
+            self.store.update_post(post_id, status="drafting")
+            with self.board.working("quill", f"Writing #{post_id}"):
+                caption, source = self.captioner.write(
+                    post["title"], post["brief"], post["notes"], issues, post["caption"] if attempt else "",
+                )
+            self.store.update_post(post_id, caption=caption)
+            self.store.log("quill", post_id, f"Wrote a caption ({'AI' if source == 'ai' else 'template'})")
+            self.store.update_post(post_id, status="reviewing")
+            with self.board.working("judge", f"Checking #{post_id}"):
+                issues = review(caption, self.brand)
+            self.store.update_post(post_id, issues=issues)
+            if not issues:
+                self.store.update_post(post_id, status="ready_for_approval", error="")
+                self.store.log("judge", post_id, "Caption passed. Waiting for your OK")
+                return
+            self.store.log("judge", post_id, f"Sent it back to Quill: {issues[0]['message']}")
+        self.store.update_post(post_id, status="blocked")
+        self.store.log("judge", post_id, "Still failing after the fixes. It needs you")
+
+    # ---- 3. the owner decides ------------------------------------------------------------------------------------
+    def approve(self, post_id):
+        post = self._need(post_id, "ready_for_approval")
+        if post["kind"] == "video":
+            return self._approve_video(post)
+        if not post["has_media"]:
+            raise WorkflowError("This post has no images yet.")
+        issues = review(post["caption"], self.brand)
+        if issues:
+            self.store.update_post(post_id, issues=issues, status="blocked")
+            raise WorkflowError("The reviewer no longer passes this caption: " + issues[0]["message"])
+        now = self.clock()
+        with self.board.working("clock", f"Slotting #{post_id}"):
+            slot = next_slot(now, self.store.scheduled_times(), self.brand["slots"], self.brand["daily_cap"])
+        self.store.update_post(post_id, status="scheduled", approved_at=iso(now), scheduled_at=iso(slot), error="")
+        self.store.log("clock", post_id, f"Scheduled for {slot.strftime('%Y-%m-%d %H:%M')} UTC")
+
+    def revise(self, post_id, note: str):
+        note = (note or "").strip()[:MAX_NOTE_CHARS]
+        if not note:
+            raise WorkflowError("Write what should change.")
+        post = self._need(post_id, "ready_for_approval", "blocked")
+        self.store.update_post(post_id, notes=[*post["notes"], note], revisions=post["revisions"] + 1)
+        video = post["kind"] == "video"
+        self.store.log("scout" if video else "quill", post_id, f"Owner asked for changes: {note[:80]}")
+        self._run(self._seo_and_review if video else self._draft_and_review, post_id)
+
+    def edit_caption(self, post_id, text: str):
+        if self._need(post_id)["kind"] == "video":
+            raise WorkflowError("A video has a text for each platform: edit those instead.")
+        text = (text or "").strip()
+        if not text:
+            raise WorkflowError("The caption cannot be empty.")
+        post = self._need(post_id, "ready_for_approval", "blocked")
+        issues = review(text, self.brand)
+        self.store.update_post(
+            post_id, caption=text[: self.brand["max_chars"] + 200], issues=issues, revisions=post["revisions"] + 1,
+            status="blocked" if issues else "ready_for_approval", error="",
+        )
+        self.store.log("judge", post_id, "Owner edited the caption. " + ("It still has problems" if issues else "It passes"))
+
+    def reject(self, post_id):
+        self._need(post_id, "ready_for_approval", "blocked", "scheduled", "failed")
+        for d in self.store.deliveries_for(post_id):
+            if d["status"] in ("scheduled", "failed"):
+                self.store.update_delivery(d["id"], status="cancelled")
+        self.store.update_post(post_id, status="rejected", scheduled_at=None, approved_at=None)
+        self.store.log("judge", post_id, "Owner rejected this post")
+
+    # ---- 4. the post office: Postie -----------------------------------------------------------------------------
+    def tick(self):
+        """Post everything that is due. Safe to call often (a timer, or an n8n/cron webhook): it only touches approved posts."""
+        if not self._tick_lock.acquire(blocking=False):
+            return 0
+        sent = 0
+        try:
+            for post in self.store.due_posts(self.clock()):
+                if not post["approved_at"]:  # never post something nobody approved
+                    self.store.update_post(post["id"], status="blocked", error="Not approved")
+                    continue
+                with self.board.working("postie", f"Posting #{post['id']}"):
+                    self.store.update_post(post["id"], attempts=post["attempts"] + 1)
+                    try:
+                        ref = self.poster.post(post, self.brand)
+                    except (PostError, OSError, ValueError) as exc:
+                        self.store.update_post(post["id"], status="failed", error=str(exc)[:300])
+                        self.store.log("postie", post["id"], f"Could not post: {str(exc)[:120]}")
+                        continue
+                self.store.update_post(post["id"], status="posted", posted_at=iso(self.clock()), error=ref)
+                self.store.log("postie", post["id"], f"Posted via {self.poster.name}")
+                sent += 1
+            sent += self._deliver_videos()
+        finally:
+            self._tick_lock.release()
+        return sent
+
+    def retry(self, post_id):
+        post = self._need(post_id, "failed")
+        if not post["approved_at"]:
+            raise WorkflowError("Only an approved post can be retried.")
+        if post["kind"] == "video":
+            return self._retry_video(post)
+        slot = next_slot(self.clock(), self.store.scheduled_times(), self.brand["slots"], self.brand["daily_cap"])
+        self.store.update_post(post_id, status="scheduled", scheduled_at=iso(slot), error="")
+        self.store.log("clock", post_id, "Rescheduled after a failed post")
+
+    # ==== videos ===================================================================================================
+    # ---- 1. submit: the clip is checked before anything is stored, then Splice takes it -----------------------------
+    def submit_video(self, title: str, brief: str, data: bytes, platforms, settings=None) -> int:
+        title, brief = (title or "").strip()[:120], (brief or "").strip()[:600]
+        if not title:
+            raise ValueError("A title is required.")
+        platforms = [p for p in PLATFORMS if p in set(platforms or [])]
+        if not platforms:
+            raise ValueError("Choose at least one platform: TikTok or YouTube.")
+        if not data or len(data) > media.MAX_VIDEO_BYTES:
+            raise media.BadVideo("The video is empty or larger than 200 MB.")
+        ext = media.sniff(data)
+        cut = video_editor.clean_settings(settings or {}, self.brand)
+        os.makedirs(self.media_dir, exist_ok=True)
+        tmp = os.path.join(self.media_dir, f"upload_{secrets.token_hex(8)}.{ext}")
+        with open(tmp, "wb") as f:
+            f.write(data)
+        try:
+            info = media.check_upload(tmp)
+        except Exception:
+            os.remove(tmp)
+            raise
+        post_id = self.store.create_post(title, brief, kind="video", platforms=platforms)
+        os.replace(tmp, os.path.join(self.media_dir, f"{post_id}_source.{ext}"))
+        self.store.update_post(post_id, edit={"settings": cut, "source": info})
+        self.store.log("splice", post_id, f'New video "{title}" received ({info["duration"]:.0f} s, {info["width"]}x{info["height"]})')
+        self._run(self._produce_video, post_id, True)
+        return post_id
+
+    # ---- 1b. photos to video: Montage makes the clip, then the video team takes over ------------------------------
+    def submit_montage(self, title: str, brief: str, images: list, texts, platforms, sound: str = "beat", narration=None,
+                       captions: str = "lines") -> int:
+        title, brief = (title or "").strip()[:120], (brief or "").strip()[:600]
+        if not title:
+            raise ValueError("A title is required.")
+        platforms = [p for p in PLATFORMS if p in set(platforms or [])]
+        if not platforms:
+            raise ValueError("Choose at least one platform: TikTok or YouTube.")
+        decoded = montage.check_photos(images)            # every photo is checked before anything is kept
+        texts = [montage.clean_text(t) for t in (texts or [])][: len(decoded)]
+        sound = sound if sound in ("beat", "phonk", "none") else "beat"
+        captions = captions if captions in ("lines", "words") else "lines"
+        narration = [" ".join(str(n or "").split())[:700] for n in (narration or [])]
+        if any(narration):
+            if not (self.echo and self.echo.available):
+                raise ValueError("A voiceover needs the free Kokoro voice files (data/models/kokoro) or a Gemini key (GEMINI_API_KEY).")
+            if len(narration) != len(decoded) or not all(narration):
+                raise ValueError(f"Write one piece of narration for each photo ({len(decoded)} photos, {len([n for n in narration if n])} pieces).")
+        else:
+            narration = []
+        post_id = self.store.create_post(title, brief, kind="video", platforms=platforms)
+        montage.keep_photos(decoded, self.media_dir, post_id)
+        hard_max = self.brand.get("video", {}).get("hard_max_seconds", 180)
+        cut = video_editor.clean_settings({"jump_cuts": False, "hook": "", **({"max_seconds": hard_max} if narration else {})}, self.brand)
+        self.store.update_post(post_id, edit={"settings": cut, "montage": {"texts": texts, "sound": sound, "photos": len(decoded),
+                                                                           "narration": narration, "captions": captions}})
+        self.store.log("montage", post_id, f'New photos-to-video "{title}" received ({len(decoded)} photos)')
+        self._run(self._make_montage, post_id)
+        return post_id
+
+    def _make_montage(self, post_id):
+        try:
+            post = self.store.get_post(post_id)
+            plan = post["edit"]["montage"]
+            photos = [os.path.join(self.media_dir, f"{int(post_id)}_photo{i}.jpg") for i in range(plan["photos"])]
+            if not all(os.path.exists(p) for p in photos):
+                raise RuntimeError("the photos are missing")
+            self.store.update_post(post_id, status="editing", has_media=False)
+            source = os.path.join(self.media_dir, f"{int(post_id)}_source.mp4")
+            voice = None
+            if plan.get("narration"):
+                with self.board.working("echo", f"Voicing #{post_id}"):
+                    voice = self.echo.speak(plan["narration"], os.path.join(self.media_dir, f"{int(post_id)}_voice"))
+                said = sum(v["seconds"] for v in voice)
+                self.store.log("echo", post_id, f"Recorded {said:.0f} s of narration in {len(voice)} parts, with subtitles")
+            with self.board.working("montage", f"Slides for #{post_id}"):
+                report = montage.build(photos, plan["texts"], source, os.path.join(self.media_dir, f"{int(post_id)}_slides"),
+                                       sound=plan["sound"], voice=voice, captions=plan.get("captions", "lines"),
+                                       impacts=montage.beat_drops(plan.get("narration") or []))
+            edit = dict(post["edit"], source=media.probe(source))
+            edit["montage"] = dict(plan, report=report)
+            self.store.update_post(post_id, edit=edit)
+            self.store.log("montage", post_id, f"Made a {report['seconds']:.1f} s video from {report['photos']} photos"
+                                               + (" with a beat" if report["sound"] == "beat" else ""))
+        except Exception as exc:
+            self.store.update_post(post_id, status="blocked", error=f"{type(exc).__name__}: {exc}"[:300])
+            self.store.log("montage", post_id, "Something went wrong: " + str(exc)[:120], level="error")
+            return
+        self._produce_video(post_id, True)
+
+    def _produce_video(self, post_id, write_text=True):
+        stage = "splice"
+        try:
+            if not self._edit_loop(post_id):
+                return
+            stage = "frame"
+            self._make_thumbnail(post_id)
+            stage = "scout"
+            post = self.store.get_post(post_id)
+            if write_text or not post["seo"]:
+                self._seo_and_review(post_id)
+            else:  # a new cut keeps the approved-looking text, but Judge looks again
+                issues = review_seo(post["seo"], self.brand)
+                self.store.update_post(post_id, issues=issues, status="blocked" if issues else "ready_for_approval", error="")
+                self.store.log("judge", post_id, "New cut ready, the text still passes. Waiting for your OK" if not issues
+                               else "New cut ready, but the text has problems")
+        except Exception as exc:  # a crash must leave a visible state, not a post stuck half way
+            self.store.update_post(post_id, status="blocked", error=f"{type(exc).__name__}: {exc}"[:300])
+            self.store.log(stage, post_id, "Something went wrong: " + str(exc)[:120], level="error")
+
+    # ---- 2. Splice cuts, Proof checks, and sends it back when it knows the fix ---------------------------------------
+    def _edit_loop(self, post_id) -> bool:
+        post = self.store.get_post(post_id)
+        files = video_files(self.media_dir, post_id)
+        if not files["source"]:
+            raise RuntimeError("the original clip is missing")
+        edit = dict(post["edit"])
+        settings = edit["settings"]
+        for attempt in range(MAX_EDIT_FIXES + 1):
+            self.store.update_post(post_id, status="editing", has_media=False)
+            with self.board.working("splice", f"Cutting #{post_id}"):
+                report = video_editor.edit(files["source"], files["video"], settings, self.brand["handle"], files["work"],
+                                           info=edit.get("source"), brand_video=self.brand.get("video", {}))
+            gone = f", removed {report['removed_quiet_seconds']:.1f} s of quiet" if report["removed_quiet_seconds"] else ""
+            self.store.log("splice", post_id, f"Cut it to {report['output_seconds']:.1f} s in 9:16{gone}")
+            self.store.update_post(post_id, status="checking_edit")
+            with self.board.working("proof", f"Checking #{post_id}"):
+                issues, measured = edit_review.check(files["video"], report, settings, post["platforms"], self.brand)
+            edit.update(settings=settings, report=report, measured=measured, issues=issues)
+            self.store.update_post(post_id, edit=edit)
+            if not any(i["blocking"] for i in issues):
+                self.store.update_post(post_id, has_media=True)
+                lufs = measured.get("lufs")
+                self.store.log("proof", post_id, f"The edit passes: {measured['seconds']:.1f} s, {measured['size']}"
+                               + (f", {lufs:.0f} LUFS" if lufs is not None else ", no sound"))
+                return True
+            nxt = edit_review.next_settings(settings, issues)
+            first = next(i for i in issues if i["blocking"])
+            if nxt is None or attempt == MAX_EDIT_FIXES:
+                break
+            self.store.log("proof", post_id, f"Sent it back to Splice: {first['message']}")
+            settings = nxt
+        self.store.update_post(post_id, status="blocked", error="The edit still has problems: " + first["message"])
+        self.store.log("proof", post_id, "The edit still has problems. It needs you", level="warn")
+        return False
+
+    # ---- 3. Frame picks the thumbnail ------------------------------------------------------------------------------
+    def _make_thumbnail(self, post_id, at=None):
+        post = self.store.get_post(post_id)
+        files = video_files(self.media_dir, post_id)
+        if at is None:
+            self.store.update_post(post_id, status="thumbnail")
+        with self.board.working("frame", f"Thumbnail #{post_id}"):
+            thumb = thumbnail.make(files["video"], self.media_dir, post_id, post["title"], self.brand["handle"],
+                                   post["edit"]["measured"]["seconds"], at=at)
+        self.store.update_post(post_id, thumb=thumb)
+        self.store.log("frame", post_id, f"Made the YouTube thumbnail and TikTok cover from {thumb['at']:.1f} s"
+                       + ("" if at is not None else f" (best of {thumb['looked_at']} moments)"))
+
+    # ---- 4. Scout writes the text for each platform, Judge checks it -------------------------------------------------
+    def _seo_and_review(self, post_id):
+        issues = []
+        for attempt in range(MAX_AUTO_FIXES + 1):
+            post = self.store.get_post(post_id)
+            self.store.update_post(post_id, status="drafting")
+            with self.board.working("scout", f"SEO for #{post_id}"):
+                seo, source = self.scout.write(post["title"], post["brief"], post["platforms"], post["notes"], issues)
+            summary = (seo.get("tiktok") or {}).get("caption") or (seo.get("youtube") or {}).get("title", "")
+            self.store.update_post(post_id, seo=seo, caption=summary)
+            self.store.log("scout", post_id, f"Wrote the {' and '.join(PLATFORMS[p] for p in post['platforms'])} text "
+                                             f"({'AI' if source == 'ai' else 'template' if source == 'template' else 'AI and template'})")
+            self.store.update_post(post_id, status="reviewing")
+            with self.board.working("judge", f"Checking #{post_id}"):
+                issues = review_seo(seo, self.brand)
+            self.store.update_post(post_id, issues=issues)
+            if not issues:
+                self.store.update_post(post_id, status="ready_for_approval", error="")
+                self.store.log("judge", post_id, "Video text passed. Waiting for your OK")
+                return
+            self.store.log("judge", post_id, f"Sent it back to Scout: {issues[0]['message']}")
+        self.store.update_post(post_id, status="blocked")
+        self.store.log("judge", post_id, "Still failing after the fixes. It needs you", level="warn")
+
+    # ---- the owner's changes ---------------------------------------------------------------------------------------
+    def recut(self, post_id, changes: dict):
+        """The owner asks Splice for a different cut (trim, jump cuts on or off, the hook line, the length limit)."""
+        post = self._need(post_id, "ready_for_approval", "blocked")
+        if post["kind"] != "video":
+            raise WorkflowError("Only a video can be re-cut.")
+        edit = dict(post["edit"])
+        edit["settings"] = video_editor.clean_settings({**edit.get("settings", {}), **(changes or {})}, self.brand)
+        self.store.update_post(post_id, edit=edit, revisions=post["revisions"] + 1, error="")
+        self.store.log("splice", post_id, "Owner asked for a new cut")
+        self._run(self._produce_video, post_id, False)
+
+    def pick_thumbnail(self, post_id, at):
+        post = self._need(post_id, "ready_for_approval", "blocked")
+        if post["kind"] != "video" or not post["has_media"]:
+            raise WorkflowError("This post has no finished video yet.")
+        try:
+            at = float(at)
+        except (TypeError, ValueError):
+            raise WorkflowError("Give the moment in seconds.") from None
+        self._make_thumbnail(post_id, at=at)
+
+    def edit_seo(self, post_id, fields: dict):
+        post = self._need(post_id, "ready_for_approval", "blocked")
+        if post["kind"] != "video":
+            raise WorkflowError("Only a video has platform texts.")
+        seo = {p: dict(v) for p, v in post["seo"].items()}
+        fields = fields or {}
+        if "youtube" in seo and isinstance(fields.get("youtube"), dict):
+            yt = fields["youtube"]
+            for key in ("title", "description"):
+                if isinstance(yt.get(key), str):
+                    seo["youtube"][key] = yt[key].strip()[:5000]
+            if isinstance(yt.get("tags"), list):
+                seo["youtube"]["tags"] = [" ".join(str(t).split())[:60] for t in yt["tags"] if str(t).strip()][:20]
+        if "tiktok" in seo and isinstance(fields.get("tiktok"), dict) and isinstance(fields["tiktok"].get("caption"), str):
+            seo["tiktok"]["caption"] = fields["tiktok"]["caption"].strip()[:2200]
+        issues = review_seo(seo, self.brand)
+        summary = (seo.get("tiktok") or {}).get("caption") or (seo.get("youtube") or {}).get("title", "")
+        self.store.update_post(post_id, seo=seo, caption=summary, issues=issues, revisions=post["revisions"] + 1,
+                               status="blocked" if issues else "ready_for_approval", error="")
+        self.store.log("judge", post_id, "Owner edited the video text. " + ("It still has problems" if issues else "It passes"))
+
+    # ---- 5. approval: Clock gives each platform its own slot ---------------------------------------------------------
+    def _approve_video(self, post):
+        post_id = post["id"]
+        if not post["has_media"] or any(i["blocking"] for i in post["edit"].get("issues", [])):
+            raise WorkflowError("The edit has not passed its check yet.")
+        issues = review_seo(post["seo"], self.brand)
+        if issues:
+            self.store.update_post(post_id, issues=issues, status="blocked")
+            raise WorkflowError("The reviewer no longer passes this text: " + issues[0]["message"])
+        now, slots = self.clock(), []
+        with self.board.working("clock", f"Slotting #{post_id}"):
+            for p in post["platforms"]:
+                cfg = self.brand.get("platforms", {}).get(p, {})
+                slot = next_slot(now, self.store.platform_times(p), cfg.get("slots", self.brand["slots"]),
+                                 cfg.get("daily_cap", self.brand["daily_cap"]))
+                self.store.add_delivery(post_id, p, iso(slot))
+                slots.append((p, slot))
+        first = min(s for _, s in slots)
+        self.store.update_post(post_id, status="scheduled", approved_at=iso(now), scheduled_at=iso(first), error="")
+        self.store.log("clock", post_id, "Scheduled " + ", ".join(f"{PLATFORMS[p]} {s.strftime('%Y-%m-%d %H:%M')} UTC" for p, s in slots))
+
+    def _retry_video(self, post):
+        now = self.clock()
+        for d in self.store.deliveries_for(post["id"]):
+            if d["status"] == "failed":
+                cfg = self.brand.get("platforms", {}).get(d["platform"], {})
+                slot = next_slot(now, self.store.platform_times(d["platform"]), cfg.get("slots", self.brand["slots"]),
+                                 cfg.get("daily_cap", self.brand["daily_cap"]))
+                self.store.update_delivery(d["id"], status="scheduled", scheduled_at=iso(slot), error="")
+        self.store.update_post(post["id"], status="scheduled", error="")
+        self.store.log("clock", post["id"], "Rescheduled the platforms that failed")
+
+    # ---- 6. Postie delivers each platform when its time comes -------------------------------------------------------
+    def paused_platforms(self):
+        return self.store.get_setting("paused_platforms", {})
+
+    def _deliver_videos(self) -> int:
+        sent = 0
+        paused = self.paused_platforms()
+        for d in self.store.due_deliveries(self.clock()):
+            post = self.store.get_post(d["post_id"])
+            if post is None or post["status"] not in ("scheduled", "failed"):
+                continue
+            if not post["approved_at"]:  # never post something nobody approved
+                self.store.update_delivery(d["id"], status="cancelled", error="Not approved")
+                self.store.update_post(post["id"], status="blocked", error="Not approved")
+                continue
+            if d["platform"] in paused:
+                continue  # the manager paused this platform: it waits, the owner resumes it
+            poster = self.video_posters.get(d["platform"])
+            files = video_files(self.media_dir, post["id"])
+            with self.board.working("postie", f"#{post['id']} to {PLATFORMS[d['platform']]}"):
+                self.store.update_delivery(d["id"], attempts=d["attempts"] + 1)
+                try:
+                    if poster is None:
+                        raise PostError("No poster is set up for this platform.")
+                    ref = poster.post(post, d["platform"], self.brand, files)
+                except (PostError, OSError, ValueError, KeyError, requests.RequestException) as exc:
+                    self.store.update_delivery(d["id"], status="failed", error=str(exc)[:300])
+                    self.store.log("postie", post["id"], f"Could not post to {PLATFORMS[d['platform']]}: {str(exc)[:120]}", level="error")
+                    self._settle(post["id"])
+                    continue
+            self.store.update_delivery(d["id"], status="posted", posted_at=iso(self.clock()), ref=ref[:300], error="")
+            self.store.log("postie", post["id"], f"Posted to {PLATFORMS[d['platform']]} ({ref.split(' ')[0][:60]})")
+            self._settle(post["id"])
+            sent += 1
+        return sent
+
+    def _settle(self, post_id):
+        """The post's status from its platforms: posted when all are, failed when any failed, else still scheduled."""
+        ds = [d for d in self.store.deliveries_for(post_id) if d["status"] != "cancelled"]
+        if ds and all(d["status"] == "posted" for d in ds):
+            self.store.update_post(post_id, status="posted", posted_at=iso(self.clock()), error="")
+        elif any(d["status"] == "failed" for d in ds):
+            failed = [f"{PLATFORMS[d['platform']]}: {d['error']}" for d in ds if d["status"] == "failed"]
+            self.store.update_post(post_id, status="failed", error="; ".join(failed)[:300])
+
+    # ---- for the manager ---------------------------------------------------------------------------------------------
+    def requeue(self, post_id) -> str:
+        """Start an abandoned post again from where it can be started. Returns what was done, for the log."""
+        post = self.store.get_post(post_id)
+        self.store.update_post(post_id, requeues=post["requeues"] + 1, error="")
+        if post["kind"] == "video":
+            if not video_files(self.media_dir, post_id)["source"] and post["edit"].get("montage"):
+                self._run(self._make_montage, post_id)
+                return "restarted it from the photos"
+            if not video_files(self.media_dir, post_id)["source"]:
+                self.store.update_post(post_id, status="blocked", error="The original clip is missing: upload it again.")
+                return "the clip is missing, so it waits for you"
+            self._run(self._produce_video, post_id, not post["seo"])
+            return "restarted it from the edit"
+        if post["has_media"]:
+            self._run(self._draft_and_review, post_id)
+            return "restarted it from the caption"
+        self.store.update_post(post_id, status="blocked", error="The photo was not kept when the app stopped: upload it again.")
+        return "the photo is gone, so it waits for you"

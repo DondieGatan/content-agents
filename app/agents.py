@@ -1,0 +1,91 @@
+"""The agents, what each may do alone, what it must ask a person about first, and the live board the dashboard draws.
+The same boundaries are written for Claude Code in .claude/agents/*.md."""
+import threading
+from contextlib import contextmanager
+
+AGENTS = [
+    {
+        "key": "reel", "name": "Reel", "role": "Photo editor", "room": "Photo desk",
+        "alone": ["Crop the photo to 4:5 and 9:16", "Add the café handle"],
+        "ask": ["Change the photo itself (colours, objects)", "Use any photo that was not uploaded"],
+    },
+    {
+        "key": "splice", "name": "Splice", "role": "Video editor", "room": "Cutting room",
+        "alone": ["Cut out dead air (jump cuts) and trim to the length limit", "Reframe to 9:16, even out the sound, add the handle and the hook line"],
+        "ask": ["Add music, footage or effects that were not uploaded", "Make a video longer than the brand's limit"],
+    },
+    {
+        "key": "montage", "name": "Montage", "role": "Photos to video", "room": "Montage studio",
+        "alone": ["Turn 2 to 10 photos into a vertical video with camera moves and transitions", "Put the owner's line of text on each slide and add a simple beat"],
+        "ask": ["Use photos or words the owner did not give", "Add music that needs a licence"],
+    },
+    {
+        "key": "echo", "name": "Echo", "role": "Voiceover", "room": "Recording booth",
+        "alone": ["Read the owner's narration aloud with a Gemini voice, one scene at a time", "Time the subtitles to the voice"],
+        "ask": ["Change the owner's words before reading them", "Use a cloned or real person's voice"],
+    },
+    {
+        "key": "proof", "name": "Proof", "role": "Edit checker", "room": "Screening room",
+        "alone": ["Measure the finished video against each platform's rules", "Send the edit back to Splice with a fix, at most twice"],
+        "ask": ["Pass an edit that breaks a platform rule", "Approve anything: only the owner approves"],
+    },
+    {
+        "key": "frame", "name": "Frame", "role": "Thumbnails", "room": "Thumbnail wall",
+        "alone": ["Pick the sharpest, best-lit moment of the video", "Make the YouTube thumbnail and the TikTok cover with the post's title"],
+        "ask": ["Write any words on a thumbnail other than the post's title"],
+    },
+    {
+        "key": "quill", "name": "Quill", "role": "Captions", "room": "Writers' desk",
+        "alone": ["Draft a caption from the brief and the brand file", "Redo it with the owner's notes"],
+        "ask": ["Mention a price, promo or product that is not in the brand file"],
+    },
+    {
+        "key": "scout", "name": "Scout", "role": "SEO captions", "room": "Search desk",
+        "alone": ["Write the YouTube title, description and tags and the TikTok caption", "Put the brand's keywords where search reads them"],
+        "ask": ["Use a keyword, claim or price that is not in the brand file"],
+    },
+    {
+        "key": "judge", "name": "Judge", "role": "Reviewer", "room": "Review booth",
+        "alone": ["Check prices, claims, links, handles and limits", "Send a bad draft back to Quill or Scout"],
+        "ask": ["Approve anything: only the owner approves"],
+    },
+    {
+        "key": "clock", "name": "Clock", "role": "Scheduler", "room": "Schedule wall",
+        "alone": ["Pick the next free slot for an approved post, on each platform"],
+        "ask": ["Add or change posting slots", "Raise the daily limit"],
+    },
+    {
+        "key": "postie", "name": "Postie", "role": "Poster", "room": "Post office",
+        "alone": ["Send an approved, scheduled post to each platform when its time comes"],
+        "ask": ["Post anything that is not approved", "Post outside the schedule", "Make a post public on TikTok or YouTube"],
+    },
+    {
+        "key": "chief", "name": "Chief", "role": "Manager", "room": "Manager's office",
+        "alone": ["Check every agent every half minute and report", "Restart abandoned work once, pause a platform that keeps failing"],
+        "ask": ["Approve, post, edit, reject or delete anything", "Resume a paused platform"],
+    },
+]
+
+
+class AgentBoard:
+    """Who is doing what right now, for the dashboard. Held in memory: it only describes the present."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._state = {a["key"]: {"state": "idle", "text": "Waiting for work"} for a in AGENTS}
+
+    @contextmanager
+    def working(self, key: str, text: str):
+        self._set(key, "working", text)
+        try:
+            yield
+        finally:
+            self._set(key, "idle", "Waiting for work")
+
+    def _set(self, key, state, text):
+        with self._lock:
+            self._state[key] = {"state": state, "text": text}
+
+    def snapshot(self):
+        with self._lock:
+            return {k: dict(v) for k, v in self._state.items()}

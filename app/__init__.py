@@ -1,0 +1,345 @@
+"""Agent HQ: small agents that turn a photo or a raw video clip into scheduled social posts (Instagram-style photos through a webhook,
+TikTok and YouTube Shorts videos), with a manager agent watching the team and a person approving every post before anything goes out."""
+import hmac
+import json
+import os
+import threading
+import time
+from functools import wraps
+
+from flask import Flask, abort, jsonify, redirect, request, send_file, send_from_directory
+
+from .agents import AGENTS, AgentBoard
+from .captioner import Captioner
+from . import montage
+from .chief import Chief
+from .editor import BadImage, media_path
+from .pipeline import Pipeline, WorkflowError, video_files
+from .platforms import PLATFORMS, DryRunVideo, TikTok, WebhookVideo, YouTube, new_oauth_state
+from .poster import DryRunPoster, PostError, WebhookPoster
+from .seo import Scout
+from .voiceover import Echo, kokoro_ready
+from .store import Store, utcnow
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def create_app(config=None):
+    cfg = {
+        "DATA_DIR": os.path.join(ROOT, "data"),
+        "BRAND_FILE": os.path.join(ROOT, "brand", "mori-matcha.json"),
+        "GEMINI_API_KEY": os.environ.get("GEMINI_API_KEY", ""),
+        "POSTER": os.environ.get("POSTER", "dry-run"),
+        "WEBHOOK_URL": os.environ.get("WEBHOOK_URL", ""),
+        "WEBHOOK_SECRET": os.environ.get("WEBHOOK_SECRET", ""),
+        "ADMIN_KEY": os.environ.get("ADMIN_KEY", ""),
+        "SYNC": False,
+        "CLOCK": utcnow,
+        "GENERATE": None,
+        "GENERATE_SEO": None,
+        "GENERATE_VOICE": None,
+        "VOICE": os.environ.get("VOICE", ""),
+        "VOICE_ENGINE": os.environ.get("VOICE_ENGINE", ""),
+        "VOICE_SPEED": float(os.environ.get("VOICE_SPEED", "1.1") or 1.1),
+        "ALLOW_HTTP_WEBHOOK": False,
+        "VIDEO_POSTING": os.environ.get("VIDEO_POSTING", "dry-run"),
+        "APP_URL": os.environ.get("APP_URL", "http://127.0.0.1:5057").rstrip("/"),
+        "YOUTUBE_CLIENT_ID": os.environ.get("YOUTUBE_CLIENT_ID", ""),
+        "YOUTUBE_CLIENT_SECRET": os.environ.get("YOUTUBE_CLIENT_SECRET", ""),
+        "YOUTUBE_PRIVACY": os.environ.get("YOUTUBE_PRIVACY", "private"),
+        "TIKTOK_CLIENT_KEY": os.environ.get("TIKTOK_CLIENT_KEY", ""),
+        "TIKTOK_CLIENT_SECRET": os.environ.get("TIKTOK_CLIENT_SECRET", ""),
+        "TIKTOK_REDIRECT_URI": os.environ.get("TIKTOK_REDIRECT_URI", ""),
+        "TIKTOK_PRIVACY": os.environ.get("TIKTOK_PRIVACY", "SELF_ONLY"),
+        "HTTP": None,
+    }
+    cfg.update(config or {})
+
+    app = Flask(__name__, static_folder=os.path.join(ROOT, "static"), static_url_path="/static")
+    app.config["MAX_CONTENT_LENGTH"] = 210 * 1024 * 1024
+
+    os.makedirs(cfg["DATA_DIR"], exist_ok=True)
+    with open(cfg["BRAND_FILE"], encoding="utf-8") as f:
+        brand = json.load(f)
+    media_dir = os.path.join(cfg["DATA_DIR"], "media")
+    store = Store(os.path.join(cfg["DATA_DIR"], "agents.db"), clock=cfg["CLOCK"])
+    board = AgentBoard()
+    captioner = Captioner(brand, cfg["GEMINI_API_KEY"], generate=cfg["GENERATE"])
+    if cfg["POSTER"] == "webhook":
+        poster = WebhookPoster(cfg["WEBHOOK_URL"], cfg["WEBHOOK_SECRET"], allow_http_localhost=cfg["ALLOW_HTTP_WEBHOOK"])
+    else:
+        poster = DryRunPoster(os.path.join(cfg["DATA_DIR"], "outbox"))
+    scout = Scout(brand, cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_SEO"])
+    http = cfg["HTTP"] or __import__("requests")
+    youtube = YouTube(store, cfg["YOUTUBE_CLIENT_ID"], cfg["YOUTUBE_CLIENT_SECRET"], cfg["APP_URL"] + "/connect/youtube/callback",
+                      privacy=cfg["YOUTUBE_PRIVACY"], category=str(brand.get("platforms", {}).get("youtube", {}).get("category_id", "26")),
+                      http=http)
+    tiktok = TikTok(store, cfg["TIKTOK_CLIENT_KEY"], cfg["TIKTOK_CLIENT_SECRET"],
+                    cfg["TIKTOK_REDIRECT_URI"] or cfg["APP_URL"] + "/connect/tiktok/callback", privacy=cfg["TIKTOK_PRIVACY"], http=http,
+                    sleep=(lambda s: None) if cfg["SYNC"] else __import__("time").sleep)
+    clients = {"youtube": youtube, "tiktok": tiktok}
+    mode = cfg["VIDEO_POSTING"] if cfg["VIDEO_POSTING"] in ("dry-run", "webhook", "live") else "dry-run"
+    if mode == "live":
+        video_posters = dict(clients)
+    elif mode == "webhook":
+        hook = WebhookVideo(cfg["WEBHOOK_URL"], cfg["WEBHOOK_SECRET"], allow_http_localhost=cfg["ALLOW_HTTP_WEBHOOK"])
+        video_posters = {p: hook for p in PLATFORMS}
+    else:
+        dry = DryRunVideo(os.path.join(cfg["DATA_DIR"], "outbox"))
+        video_posters = {p: dry for p in PLATFORMS}
+    kokoro_dir = os.path.join(cfg["DATA_DIR"], "models", "kokoro")
+    engine = cfg["VOICE_ENGINE"] or ("kokoro" if kokoro_ready(kokoro_dir) else "gemini")   # free and local when it is installed
+    echo = Echo(cfg["GEMINI_API_KEY"], voice=cfg["VOICE"] or ("am_adam" if engine == "kokoro" else "Puck"), generate=cfg["GENERATE_VOICE"],
+                engine=engine, kokoro_dir=kokoro_dir, speed=cfg["VOICE_SPEED"] if engine == "kokoro" else 1.0)
+    pipeline = Pipeline(store, board, brand, captioner, poster, media_dir, clock=cfg["CLOCK"], synchronous=cfg["SYNC"],
+                        scout=scout, video_posters=video_posters,
+                        echo=echo)
+    chief = Chief(store, pipeline, board, cfg["CLOCK"])
+    oauth_states = {}  # state -> (platform, verifier, created): single use, ten minutes
+    app.extensions["hq"] = {"store": store, "board": board, "pipeline": pipeline, "brand": brand, "media_dir": media_dir, "poster": poster,
+                            "chief": chief, "clients": clients, "video_mode": mode}
+
+    # ---- access control ----------------------------------------------------------------------------------------
+    # With ADMIN_KEY set, every API call needs it in the X-Admin-Key header. Without one, only this computer may call the API.
+    # Changes also need a custom header, which a web page on another site cannot add, so a stray page cannot post to localhost.
+    def guarded(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            key = cfg["ADMIN_KEY"]
+            if key:
+                if not hmac.compare_digest(request.headers.get("X-Admin-Key", ""), key):
+                    abort(401)
+            elif request.remote_addr not in ("127.0.0.1", "::1"):
+                abort(403)
+            if request.method != "GET" and request.headers.get("X-Requested-With") != "agent-hq":
+                abort(403)
+            return fn(*args, **kwargs)
+        return wrapper
+
+    @app.errorhandler(WorkflowError)
+    def _workflow(err):
+        return jsonify(error=str(err)), 409
+
+    @app.errorhandler(BadImage)
+    @app.errorhandler(ValueError)
+    def _bad(err):
+        return jsonify(error=str(err)), 400
+
+    @app.errorhandler(401)
+    def _401(_):
+        return jsonify(error="A valid admin key is required."), 401
+
+    @app.errorhandler(403)
+    def _403(_):
+        return jsonify(error="Not allowed."), 403
+
+    @app.errorhandler(404)
+    def _404(_):
+        return jsonify(error="Not found."), 404
+
+    @app.errorhandler(413)
+    def _413(_):
+        return jsonify(error="That upload is too large (8 MB for a photo, 200 MB for a video or a set of photos)."), 413
+
+    @app.errorhandler(PostError)
+    def _post_error(err):
+        return jsonify(error=str(err)), 502
+
+    # ---- pages and data ----------------------------------------------------------------------------------------
+    @app.get("/")
+    def index():
+        return send_from_directory(app.static_folder, "index.html")
+
+    @app.get("/api/state")
+    @guarded
+    def state():
+        counts = store.counts()
+        snapshot = board.snapshot()
+        needs_you = counts.get("ready_for_approval", 0) + counts.get("blocked", 0)
+        agents = [{**a, **snapshot[a["key"]]} for a in AGENTS]
+        posts = store.list_posts(40)
+        for p in posts:
+            if p["kind"] == "video":
+                p["deliveries"] = [{k: d[k] for k in ("platform", "status", "scheduled_at", "posted_at", "ref", "error")}
+                                   for d in store.deliveries_for(p["id"])]
+        paused = pipeline.paused_platforms()
+        platforms = {}
+        for key, label in PLATFORMS.items():
+            conn = store.get_connection(key)
+            platforms[key] = {"label": label, "connected": bool(conn), "account": conn["account"] if conn else "",
+                              "configured": clients[key].configured, "paused": paused.get(key, "")}
+        return jsonify(
+            brand={"name": brand["name"], "handle": brand["handle"], "slots": brand["slots"], "daily_cap": brand["daily_cap"],
+                   "max_seconds": brand.get("video", {}).get("max_seconds", 60),
+                   "platform_slots": {k: v.get("slots", []) for k, v in brand.get("platforms", {}).items()}},
+            poster=poster.name, video_posting=mode, ai=bool(cfg["GEMINI_API_KEY"] or cfg["GENERATE"]),
+            voice=echo.available, voice_engine=echo.engine, agents=agents, counts=counts,
+            needs_you=needs_you, posts=posts, events=store.events(40), platforms=platforms, chief=chief.last,
+        )
+
+    @app.get("/api/media/<int:post_id>/<kind>")
+    @guarded
+    def media(post_id, kind):
+        if kind in ("video", "thumbnail", "cover"):
+            path = video_files(media_dir, post_id)[kind]
+            mime = "video/mp4" if kind == "video" else "image/jpeg"
+        else:
+            try:
+                path = media_path(media_dir, post_id, kind)
+            except ValueError:
+                abort(404)
+            mime = "image/jpeg"
+        if not os.path.exists(path):
+            abort(404)
+        return send_file(path, mimetype=mime, max_age=0 if kind != "video" else 60, conditional=True)
+
+    # ---- actions -----------------------------------------------------------------------------------------------
+    @app.post("/api/posts")
+    @guarded
+    def create_post():
+        if (request.content_length or 0) > 9 * 1024 * 1024:  # photos keep their own, smaller limit
+            abort(413)
+        upload = request.files.get("image")
+        if upload is None:
+            raise ValueError("Choose a photo to upload.")
+        post_id = pipeline.submit(request.form.get("title", ""), request.form.get("brief", ""), upload.read())
+        return jsonify(id=post_id), 202
+
+    @app.post("/api/videos")
+    @guarded
+    def create_video():
+        upload = request.files.get("video")
+        if upload is None:
+            raise ValueError("Choose a video to upload.")
+        settings = {"hook": request.form.get("hook", "")}
+        if request.form.get("jump_cuts") in ("0", "1"):
+            settings["jump_cuts"] = request.form["jump_cuts"] == "1"
+        if request.form.get("max_seconds"):
+            settings["max_seconds"] = request.form["max_seconds"]
+        post_id = pipeline.submit_video(request.form.get("title", ""), request.form.get("brief", ""), upload.read(),
+                                        request.form.getlist("platforms"), settings)
+        return jsonify(id=post_id), 202
+
+    @app.post("/api/montages")
+    @guarded
+    def create_montage():
+        photos = request.files.getlist("photos")
+        if len(photos) < 2:
+            raise ValueError("Choose at least 2 photos.")
+        if len(photos) > montage.MAX_PHOTOS:
+            raise ValueError(f"Choose at most {montage.MAX_PHOTOS} photos.")
+        texts = request.form.getlist("texts")
+        if len(texts) == 1:  # one line per photo, from a text box
+            texts = texts[0].splitlines()
+        narration = request.form.getlist("narration")
+        if len(narration) == 1:  # one line per photo, from a text box
+            narration = [n for n in narration[0].splitlines() if n.strip()]
+        post_id = pipeline.submit_montage(request.form.get("title", ""), request.form.get("brief", ""), [f.read() for f in photos],
+                                          texts, request.form.getlist("platforms"), request.form.get("sound", "beat"), narration,
+                                          request.form.get("captions", "lines"))
+        return jsonify(id=post_id), 202
+
+    def action(name):
+        @app.post(f"/api/posts/<int:post_id>/{name}", endpoint=name)
+        @guarded
+        def run(post_id):
+            body = request.get_json(silent=True) or {}
+            if name == "approve":
+                pipeline.approve(post_id)
+            elif name == "revise":
+                pipeline.revise(post_id, body.get("note", ""))
+            elif name == "caption":
+                pipeline.edit_caption(post_id, body.get("caption", ""))
+            elif name == "reject":
+                pipeline.reject(post_id)
+            elif name == "retry":
+                pipeline.retry(post_id)
+            elif name == "recut":
+                pipeline.recut(post_id, body.get("settings") or {})
+            elif name == "thumbnail":
+                pipeline.pick_thumbnail(post_id, body.get("at"))
+            elif name == "seo":
+                pipeline.edit_seo(post_id, body.get("seo") or {})
+            return jsonify(ok=True, post=store.get_post(post_id))
+        return run
+
+    for n in ("approve", "revise", "caption", "reject", "retry", "recut", "thumbnail", "seo"):
+        action(n)
+
+    # ---- the manager -------------------------------------------------------------------------------------------
+    @app.post("/api/chief/check")
+    @guarded
+    def chief_check():
+        return jsonify(chief=chief.inspect())
+
+    @app.post("/api/platforms/<platform>/resume")
+    @guarded
+    def resume_platform(platform):
+        if platform not in PLATFORMS:
+            abort(404)
+        if not chief.resume(platform):
+            raise WorkflowError(f"{PLATFORMS[platform]} is not paused.")
+        return jsonify(ok=True)
+
+    # ---- connecting TikTok and YouTube (OAuth). The tokens never leave the server. ------------------------------
+    @app.post("/api/connect/<platform>")
+    @guarded
+    def connect_start(platform):
+        if platform not in PLATFORMS:
+            abort(404)
+        client = clients[platform]
+        if not client.configured:
+            raise WorkflowError(f"Add the {PLATFORMS[platform]} app keys to .env first (see the README).")
+        now = time.time()
+        for k in [k for k, v in oauth_states.items() if now - v[2] > 600]:
+            oauth_states.pop(k, None)
+        state, verifier = new_oauth_state()
+        oauth_states[state] = (platform, verifier, now)
+        return jsonify(url=client.auth_url(state, verifier))
+
+    @app.get("/connect/<platform>/callback")
+    def connect_callback(platform):
+        # no admin header can ride on a redirect from TikTok or Google, so the one-time state (made by a guarded call) is the check
+        saved = oauth_states.pop(request.args.get("state", ""), None)
+        if platform not in PLATFORMS or saved is None or saved[0] != platform or time.time() - saved[2] > 600:
+            return redirect("/?connect=expired")
+        if request.args.get("error") or not request.args.get("code"):
+            return redirect(f"/?connect=declined&platform={platform}")
+        try:
+            clients[platform].finish(request.args["code"], saved[1])
+        except PostError:
+            return redirect(f"/?connect=failed&platform={platform}")
+        store.log("postie", None, f"Connected {PLATFORMS[platform]}")
+        return redirect(f"/?connect=ok&platform={platform}")
+
+    @app.post("/api/connections/<platform>/disconnect")
+    @guarded
+    def disconnect(platform):
+        if platform not in PLATFORMS:
+            abort(404)
+        store.delete_connection(platform)
+        store.log("postie", None, f"Disconnected {PLATFORMS[platform]}")
+        return jsonify(ok=True)
+
+    @app.post("/api/tick")
+    @guarded
+    def tick():
+        return jsonify(posted=pipeline.tick())
+
+    return app
+
+
+def start_ticker(app, interval: int = 30):
+    """Background timer: posts whatever is due, then the manager checks on the team, every `interval` seconds."""
+    pipeline, chief = app.extensions["hq"]["pipeline"], app.extensions["hq"]["chief"]
+
+    def loop():
+        while True:
+            for job in (pipeline.tick, chief.inspect):
+                try:
+                    job()
+                except Exception:
+                    pass
+            time.sleep(interval)
+
+    threading.Thread(target=loop, daemon=True, name="ticker").start()

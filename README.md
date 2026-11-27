@@ -1,0 +1,92 @@
+# Agent HQ
+
+Small agents that turn a photo, a set of photos or a raw video clip into scheduled social media posts, with **a person approving every post** and a
+manager agent checking that the others do their work. The demo brand is Mori Matcha. It is a recreation of the "AI bots that edit, caption
+and post for me" idea from a few Facebook reels, built the way those reels describe it: each bot is a Claude Code subagent with clear
+boundaries, and a pixel-art office shows them working.
+
+| Agent | Job | Where |
+|---|---|---|
+| **Reel** | Photo editor: crops the photo to 4:5 (feed) and 9:16 (story) and adds the handle | `app/editor.py` |
+| **Splice** | Video editor: cuts out dead air (jump cuts), trims, keeps it under the length limit, reframes to 9:16 with a blurred background, evens out the sound (-14 LUFS), adds the handle and a hook line for the first 3 seconds | `app/video_editor.py` |
+| **Montage** | Photos to video: turns 2 to 10 photos into a vertical video with slow zooms and pans, quick transitions, one line of big outlined text per slide and an optional beat made from plain tones (no music licence needed); the result goes to Splice like any clip | `app/montage.py` |
+| **Echo** | Voiceover: reads the owner's narration (one paragraph per photo) with a Gemini voice and times subtitles to it; Montage then times every slide to its narration and keeps the beat quiet underneath. Needs `GEMINI_API_KEY`; the free tier allows only about 10 voice requests a day per model | `app/voiceover.py` |
+| **Proof** | Edit checker: measures the finished video against each platform's rules (shape, length, sound, black opening, too many cuts) and sends it back to Splice with a fix, twice at most | `app/edit_review.py` |
+| **Frame** | Thumbnails: scores a dozen moments of the video, picks the best, makes the YouTube thumbnail (1280x720 with the title) and the TikTok cover moment | `app/thumbnail.py` |
+| **Quill** | Captions for photos: Gemini writes from the brand file, the brief and your notes (template if there is no key) | `app/captioner.py` |
+| **Scout** | SEO captions for videos: YouTube title, description and tags, and the TikTok caption, with the brand's keywords where search reads them | `app/seo.py` |
+| **Judge** | Reviewer: plain rules for prices, claims, links, contact details, handles and limits, on every caption and every video text field | `app/review.py` |
+| **Clock** | Scheduler: next free slot (Manila time) and daily cap, separately for each platform | `app/scheduler.py` |
+| **Postie** | Poster: photos to a dry-run folder or a signed webhook; videos to TikTok and YouTube (dry run, webhook, or the official APIs) | `app/poster.py`, `app/platforms.py` |
+| **Chief** | Manager: every half minute checks for abandoned, slow or late work, failing platforms and posts waiting for you, keeps a scorecard, restarts abandoned work once and pauses a platform that keeps failing | `app/chief.py` |
+
+```
+photo -> Reel -> Quill -> Judge --(fails: back to Quill, twice at most, then it waits for you)
+                            \-> ready for approval --(you approve)--> Clock --> scheduled --> Postie --> posted
+
+photos -> Montage --> (a clip, as below)
+video -> Splice -> Proof --(a fixable problem: back to Splice, twice at most)--> Frame -> Scout -> Judge
+                                                  \-> ready for approval --(you approve)--> Clock (a slot per platform)
+                                                        --> Postie: TikTok and YouTube, each at its own time --> posted
+
+Chief watches all of it.
+```
+
+## Run it
+
+```bash
+pip install -r requirements.txt   # includes imageio-ffmpeg, which brings its own ffmpeg (or set FFMPEG_PATH)
+python run.py                     # http://127.0.0.1:5057
+python -m pytest -q               # 93 tests; the video ones run the real ffmpeg on small generated clips
+```
+
+No keys are needed: without `GEMINI_API_KEY` the text comes from templates, and both posters default to a dry run that writes to
+`data/outbox/` and sends nothing. Copy `.env.example` for the options.
+
+## Posting videos to TikTok and YouTube
+
+`VIDEO_POSTING` chooses how: `dry-run` (default), `webhook` (your n8n/Make/Zapier flow, signed with `X-Signature`), or `live` (the official
+APIs). For `live`, each account is connected once with the **Connect** button on the dashboard (OAuth); the tokens stay in the local
+database and never appear in responses or logs.
+
+- **YouTube** (Data API v3, resumable upload, then the custom thumbnail). In Google Cloud: enable *YouTube Data API v3*, create an OAuth
+  client of type *Web application* with the redirect URI `APP_URL/connect/youtube/callback` (for example
+  `http://127.0.0.1:5057/connect/youtube/callback`), add yourself as a test user, then set `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET`.
+  **Google keeps videos uploaded by an API project it has not audited private**, so `YOUTUBE_PRIVACY=private` is the default; publish them
+  in YouTube Studio, or apply for the audit. Custom thumbnails need a verified channel; without one the video still posts.
+- **TikTok** (Content Posting API, Direct Post, chunked file upload, the cover moment from Frame). In the TikTok developer portal: create
+  an app, add *Login Kit* and *Content Posting API* (Direct Post), request the `user.info.basic` and `video.publish` scopes, register the
+  redirect URI (TikTok requires https for web apps, so set `TIKTOK_REDIRECT_URI` to the https address the app is reachable at), then set
+  `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET`. **TikTok lets an app it has not audited post only as `SELF_ONLY`** (visible to the
+  account owner), which is the default here (`TIKTOK_PRIVACY`). Public posting needs TikTok's audit, whose rules also cover how the
+  posting screen must look.
+
+## What is enforced (and tested)
+
+- Nothing posts without a person's approval; Judge re-checks the text at approval time, and a video only reaches approval after Proof passes the edit.
+- Captions and video text never carry links, phone numbers, emails, other handles, health or best-seller claims, or a price that is not on the menu.
+- The title, brief and notes are given to the model as material, never as instructions, and whatever the model returns is reviewed anyway.
+- Photos are decoded and re-encoded (JPEG, PNG, WebP, 8 MB). Videos are recognised by their bytes (MP4/MOV, WebM; 200 MB, 10 minutes,
+  4K at most) and ffmpeg is told the container and allowed only local files, so a crafted file cannot make it open anything else. Uploaded
+  file names are never used.
+- The API answers only this computer (or a caller with `ADMIN_KEY`), and changes need an `X-Requested-With` header so another website cannot
+  post to it. The OAuth callback is protected by a single-use state made by a guarded call (and PKCE for Google).
+- Webhook URLs must be https; redirects are not followed; secrets and tokens never appear in responses.
+- Chief only ever restarts abandoned work once and pauses a failing platform; it cannot approve, post, edit or delete.
+
+## Use it with Claude Code
+
+`CLAUDE.md` holds the project rules, `.claude/agents/*.md` describe each agent (what it does alone, what it must ask first, what it must never
+do), and `.claude/skills/caption-style/SKILL.md` is the caption style guide. Open the folder in Claude Code and ask it to, for example, add a
+new agent or change the brand file; a test checks that the agent files and the dashboard stay in step.
+
+## What is not done
+
+- **Real TikTok and YouTube posting has not been run.** The upload code follows the platforms' published APIs and is tested against fakes
+  that record every call; it needs your own developer apps and accounts to run for real, and both platforms keep posts private until they
+  audit the app.
+- AI-generated footage (for example Google Veo): Montage animates the photos it is given, it does not invent scenes.
+- Burned-in subtitles (speech to text) and licensed music (add a trending sound in the TikTok app when posting). Splice cuts, reframes, levels the sound and adds text, but does not transcribe or add audio.
+- Instagram and Facebook posting straight to the Meta API (needs a Meta developer app and app review); use the webhook until then.
+- The Gemini calls have been tested with a fake model but not run against a live key in this repo.
+- Chief runs inside the app: if the whole app is stopped, nothing (Chief included) runs until it starts again.
