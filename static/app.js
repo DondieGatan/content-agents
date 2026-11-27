@@ -184,31 +184,64 @@ async function act(btn, path, body, msgNode) {
 }
 
 // ---- header, legend, feed, platforms, manager ------------------------------------------------------------------------------
+const twelve = (hhmm) => { const [h, mm] = hhmm.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(mm).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+
 function renderTop(m) {
-  $("brand").textContent = `${m.brand.name} (${m.brand.handle}) · photo slots ${m.brand.slots.join(", ")} · TikTok ${(m.brand.platform_slots.tiktok || []).join(", ")} · YouTube ${(m.brand.platform_slots.youtube || []).join(", ")} (Manila time)`;
-  const video = { "dry-run": "Videos: dry run (nothing is sent)", webhook: "Videos: webhook", live: "Videos: live to TikTok and YouTube (private)" }[m.video_posting];
-  $("chips").replaceChildren(
-    chip(m.ai ? "Captions: AI" : "Captions: template (no AI key)", m.ai),
-    chip(m.poster === "dry-run" ? "Photos: dry run" : "Photos: webhook", m.poster !== "dry-run"),
+  const b = m.brand, sig = JSON.stringify([b.name, b.handle]);
+  if ($("brand").dataset.sig !== sig) {
+    $("brand").dataset.sig = sig;
+    $("brand").replaceChildren(el("span", { className: "avatar", textContent: (b.name || "?")[0].toUpperCase(), "aria-hidden": "true" }),
+      el("span", {}, el("b", { textContent: b.name }), el("small", { textContent: b.handle })));
+  }
+  const video = { "dry-run": "Videos: practice mode (nothing is posted)", webhook: "Videos: sent to your webhook", live: "Videos: posting live (private)" }[m.video_posting];
+  const chips = [
+    chip(m.ai ? "AI captions on" : "Captions from templates", m.ai),
+    chip(m.voice ? `Voice: ${m.voice_engine === "kokoro" ? "free local voice" : "Gemini"}` : "No voice set up", m.voice),
     chip(video, m.video_posting !== "dry-run"),
     chip("You approve every post", true),
-  );
+  ];
+  chips[2].title = "Practice mode writes what would be posted to a file and posts nothing. Set VIDEO_POSTING to post for real.";
+  $("chips").replaceChildren(...chips);
+  renderSchedule(b);
   const low = (t) => t[0].toLowerCase() + t.slice(1);     // keep names like YouTube and TikTok as they are
   const legendSig = m.agents.map((a) => a.key).join();
   if ($("legend").dataset.sig === legendSig) return;   // rebuild only when the team changes (keeps keyboard focus)
   $("legend").dataset.sig = legendSig;
   $("legend").replaceChildren(...m.agents.map((a) => {
-    const open = el("button", { type: "button", className: "linkish", textContent: a.name, "aria-label": `${a.name}, ${a.role}: open card` });
+    const dot = el("span", { className: "dotc", "aria-hidden": "true" });
+    dot.style.background = FLOW.colors[a.key] || "#888";
+    const open = el("button", { type: "button", className: "linkish", "aria-label": `${a.name}, ${a.role}: open card`,
+      title: `${a.name} does: ${low(a.alone[0])}. Asks you first: ${low(a.ask[0])}.` }, dot, a.name, el("span", { className: "role", textContent: a.role }));
     open.onclick = () => openCard(a.key);
-    return el("li", {}, open, ` does: ${low(a.alone[0])}. Asks you first: ${low(a.ask[0])}.`);
+    return el("li", {}, open);
   }));
+}
+
+function renderSchedule(b) {
+  const box = $("schedule"), sig = JSON.stringify([b.slots, b.platform_slots, b.platform_caps, b.daily_cap]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const row = (label, sub, times) => el("div", { className: "srow" }, el("span", { className: "slabel" }, label, el("small", { textContent: sub })),
+    ...times.map((t) => el("span", { className: "time", textContent: twelve(t) })));
+  const caps = b.platform_caps || {};
+  box.replaceChildren(
+    row("TikTok", `up to ${caps.tiktok || b.daily_cap} a day`, (b.platform_slots || {}).tiktok || []),
+    row("YouTube Shorts", `up to ${caps.youtube || b.daily_cap} a day`, (b.platform_slots || {}).youtube || []),
+    row("Photos", `up to ${b.daily_cap} a day`, b.slots || []),
+    el("p", { className: "foot", textContent: "Times are Manila time. After you approve a post, Clock gives it the next free time on its list. Change the times in brand/pixel.json." }),
+  );
 }
 
 function renderFeed(events) {
   const feed = $("feed");
   if (!events.length) { feed.replaceChildren(el("li", { textContent: "Nothing yet. Send a photo or a video to get started." })); return; }
-  feed.replaceChildren(...events.map((e) => el("li", { className: e.level && e.level !== "info" ? `lvl-${e.level}` : "" },
-    el("b", { textContent: e.agent[0].toUpperCase() + e.agent.slice(1) }), `${e.post_id ? " #" + e.post_id : ""}: ${e.message}`)));
+  feed.replaceChildren(...events.map((e) => {
+    const li = el("li", { className: e.level && e.level !== "info" ? `lvl-${e.level}` : "" },
+      el("b", { textContent: e.agent[0].toUpperCase() + e.agent.slice(1) }), `${e.post_id ? " #" + e.post_id : ""}: ${e.message}`,
+      el("span", { className: "ago", textContent: ago(e.ts) }));
+    li.style.setProperty("--agentc", FLOW.colors[e.agent] || "#6b7896");
+    return li;
+  }));
 }
 
 function renderPlatforms(m) {
@@ -418,6 +451,7 @@ function renderPosts(posts) {
   const needs = posts.filter((p) => NEEDS.includes(p.status));
   const rest = posts.filter((p) => !NEEDS.includes(p.status));
   $("needcount").textContent = needs.length;
+  $("navcount").textContent = needs.length;
   const sig = JSON.stringify(posts.map((p) => [p.id, p.status, p.caption, p.issues, p.scheduled_at, p.posted_at, p.error, p.notes, p.seo, p.edit, p.thumb, p.deliveries, p.revisions]));
   if (sig === lastShown) return;
   const active = document.activeElement;
@@ -446,9 +480,17 @@ function showKind() {
   $("montageopts").hidden = k !== "montage";
   file.multiple = k === "montage";
   file.accept = k === "video" ? "video/mp4,video/quicktime,video/webm" : "image/jpeg,image/png,image/webp";
-  $("filelabel").firstChild.textContent = { photo: "Photo ", video: "Video (MP4, MOV or WebM, up to 200 MB) ", montage: "Photos (2 to 10, in order) " }[k];
-  file.value = "";
+  $("filelabel").querySelector(".dz-title").textContent = { photo: "Photo", video: "Video (MP4, MOV or WebM, up to 200 MB)", montage: "Photos (2 to 30, in order)" }[k];
+  file.value = ""; showChosen();
 }
+function showChosen() {
+  const files = [...$("image").files], hint = $("filelabel").querySelector(".dz-hint");
+  $("filelabel").classList.toggle("has-file", files.length > 0);
+  hint.textContent = files.length === 0 ? "Drop a file here, or click to choose" : files.length === 1 ? files[0].name : `${files.length} files chosen`;
+}
+$("image").addEventListener("change", showChosen);
+for (const ev of ["dragenter", "dragover"]) $("filelabel").addEventListener(ev, () => $("filelabel").classList.add("over"));
+for (const ev of ["dragleave", "drop"]) $("filelabel").addEventListener(ev, () => $("filelabel").classList.remove("over"));
 document.querySelectorAll("input[name=kind]").forEach((r) => r.addEventListener("change", showKind));
 
 $("new").addEventListener("submit", async (ev) => {
@@ -479,7 +521,7 @@ $("new").addEventListener("submit", async (ev) => {
   try {
     await api(path, "POST", fd);
     msg.textContent = "Received. Watch the agents work.";
-    $("new").reset(); showKind();
+    $("new").reset(); showKind(); showChosen();
     refresh(true);
   } catch (e) { msg.textContent = e.message; msg.className = "msg err"; }
 });

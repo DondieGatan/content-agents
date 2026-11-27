@@ -171,7 +171,8 @@ def create_app(config=None):
         return jsonify(
             brand={"name": brand["name"], "handle": brand["handle"], "slots": brand["slots"], "daily_cap": brand["daily_cap"],
                    "max_seconds": brand.get("video", {}).get("max_seconds", 60),
-                   "platform_slots": {k: v.get("slots", []) for k, v in brand.get("platforms", {}).items()}},
+                   "platform_slots": {k: v.get("slots", []) for k, v in brand.get("platforms", {}).items()},
+                   "platform_caps": {k: v.get("daily_cap", brand["daily_cap"]) for k, v in brand.get("platforms", {}).items()}},
             poster=poster.name, video_posting=mode, ai=bool(cfg["GEMINI_API_KEY"] or cfg["GENERATE"]),
             voice=echo.available, voice_engine=echo.engine, agents=agents, counts=counts,
             needs_you=needs_you, posts=posts, events=store.events(40), platforms=platforms, chief=chief.last,
