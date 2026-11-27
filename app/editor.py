@@ -1,5 +1,5 @@
 """Reel: the editing agent. Takes the uploaded photo and makes the two crops the platforms want: a 4:5 feed image and a 9:16 story
-image, each with the café handle along the bottom. The upload is validated by actually decoding it, and the file name the user sent
+image, each with the brand handle along the bottom. The upload is validated by actually decoding it, and the file name the user sent
 is never used."""
 import io
 import os

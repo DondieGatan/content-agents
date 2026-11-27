@@ -10,6 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import create_app  # noqa: E402
 
+# a made-up shop with a price list, so the price, menu and handle rules can be tested (the app itself defaults to brand/pixel.json)
+SAMPLE_BRAND = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "sample-cafe.json")
+
 
 class FakeClock:
     """A clock the tests can move: 2026-11-23 09:00 UTC is 17:00 in Manila."""
@@ -35,7 +38,7 @@ def clock():
 @pytest.fixture
 def make_app(tmp_path, clock):
     def build(**cfg):
-        base = {"DATA_DIR": str(tmp_path / "data"), "SYNC": True, "CLOCK": clock, "GEMINI_API_KEY": ""}
+        base = {"DATA_DIR": str(tmp_path / "data"), "SYNC": True, "CLOCK": clock, "GEMINI_API_KEY": "", "BRAND_FILE": SAMPLE_BRAND}
         base.update(cfg)
         return create_app(base)
     return build
@@ -56,7 +59,7 @@ def client(app):
 HDR = {"X-Requested-With": "agent-hq"}
 
 
-def upload(client, title="Blueberry Matcha is here", brief="New drink, purple and green.", data=None, name="a.png"):
+def upload(client, title="Blueberry Tea is here", brief="New drink, purple and green.", data=None, name="a.png"):
     return client.post(
         "/api/posts", headers=HDR,
         data={"title": title, "brief": brief, "image": (io.BytesIO(data or png_bytes()), name)},

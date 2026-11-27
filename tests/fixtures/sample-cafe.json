@@ -1,43 +1,43 @@
 {
-  "name": "Mori Matcha",
-  "handle": "@mori_matchaofficial",
-  "location": "Imus, Cavite",
+  "name": "Sample Cafe",
+  "handle": "@sample_cafe",
+  "location": "Riverside Town",
   "voice": "Warm, simple and a little playful. English with light Taglish. Short sentences. At most two emojis.",
   "call_to_action": "Order through our Instagram DM.",
   "currency": "₱",
   "drinks": [
     {
-      "name": "Classic Matcha Latte",
+      "name": "Classic Tea Latte",
       "price12": 160,
       "price16": 190
     },
     {
-      "name": "Matcha Sea Salt",
+      "name": "Tea Sea Salt",
       "price12": 170,
       "price16": 200
     },
     {
-      "name": "Blueberry Matcha",
+      "name": "Blueberry Tea",
       "price12": 190,
       "price16": 220
     },
     {
-      "name": "Ube Matcha Latte",
+      "name": "Ube Tea Latte",
       "price12": 190,
       "price16": 220
     },
     {
-      "name": "Strawberry Matcha Latte",
+      "name": "Strawberry Tea Latte",
       "price12": 190,
       "price16": 220
     },
     {
-      "name": "Mango Matcha Bliss",
+      "name": "Mango Tea Bliss",
       "price12": 190,
       "price16": 220
     },
     {
-      "name": "Oreo Cloud Matcha",
+      "name": "Oreo Cloud Tea",
       "price12": 200,
       "price16": 230
     }
@@ -46,9 +46,9 @@
     20
   ],
   "hashtags": [
-    "#MoriMatcha",
-    "#MatchaLovers",
-    "#ImusCavite"
+    "#SampleCafe",
+    "#TeaLovers",
+    "#Riverside"
   ],
   "max_hashtags": 6,
   "max_emojis": 3,
@@ -89,11 +89,11 @@
   },
   "seo": {
     "keywords": [
-      "matcha latte",
-      "matcha",
-      "Imus Cavite cafe",
-      "Cavite coffee shop",
-      "Mori Matcha"
+      "tea latte",
+      "tea",
+      "Riverside cafe",
+      "Riverside coffee shop",
+      "Sample Cafe"
     ]
   },
   "platforms": {

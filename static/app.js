@@ -44,114 +44,126 @@ function askKey() {
   }, { once: true });
 }
 
-// ---- the pixel office: two floors, five rooms each -------------------------------------------------------------------
-const S = 4;                       // one pixel of art = 4 canvas pixels
-const PER_FLOOR = 6;
-const W = 48 * PER_FLOOR, FLOOR = 82, H = 164;
-const ROOM_W = W / PER_FLOOR;
-const canvas = $("office"), ctx = canvas.getContext("2d");
-const PAL = { H: "#3a2a20", S: "#f0c9a0", B: "#4b8f5a", P: "#34455e", K: "#1b1b1b", E: "#14110f", G: "#cfe8ff", ".": null };
-const SPRITE = [
-  "....HHHH....", "...HHHHHH...", "..HHHHHHHH..", "..HSSSSSSH..", "..SSESSESS..", "..SSSSSSSS..", "...SSSSSS...", "....SSSS....",
-  "..BBBBBBBB..", ".BBBBBBBBBB.", ".SBBBBBBBBS.", ".SBBBBBBBBS.", "..BBBBBBBB..", "..PPPP.PPPP.", "..PPPP.PPPP.", "..KKK...KKK.",
-];
-const LOOK = {
-  reel: { H: "#2b2b2b", B: "#e0793f" }, splice: { H: "#5a3a8a", B: "#c45ab3" }, montage: { H: "#b5651d", B: "#ff8fab" },
-  echo: { H: "#1a1a1a", B: "#8be9fd" }, proof: { H: "#1f1f1f", B: "#4f9fd6", glasses: true },
-  frame: { H: "#9a6a3a", B: "#e3b341" }, quill: { H: "#7a4b2a", B: "#6a7fd1" }, scout: { H: "#2f4f2f", B: "#59b36b" },
-  judge: { H: "#1f1f1f", B: "#b84a62", glasses: true }, clock: { H: "#c9a24a", B: "#3d9a9a" }, postie: { H: "#4a2f1f", B: "#d1b44a" },
-  chief: { H: "#d8d8d8", B: "#2f3e6b", glasses: true },
-};
-const ROOM = { floorA: "#1d2c30", floorB: "#22343a", wall: "#14222a" };
-
+// ---- the office: a 3D view (office3d.js) and a Workflow view, with tabs ------------------------------------------------------
+// The 3D office needs three.js from a CDN; if it cannot load (offline, no WebGL) the Workflow view is shown instead.
 let model = null;     // the last /api/state
-let tick = 0;
+let office = null;    // the 3D office, once loaded
+const emotes = new Map();
 
-function px(x, y, w, h, color) { ctx.fillStyle = color; ctx.fillRect(Math.round(x * S), Math.round(y * S), w * S, h * S); }
+const views = { office: $("office3d"), workflow: $("workflow") };
+function showView(name) {
+  for (const [k, node] of Object.entries(views)) node.hidden = k !== name;
+  document.querySelectorAll(".viewtabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === name)));
+  try { localStorage.setItem("agent-hq-view", name); } catch { /* not remembered */ }
+}
+document.querySelectorAll(".viewtabs button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+let startView = "office";
+try { startView = localStorage.getItem("agent-hq-view") || "office"; } catch { /* default */ }
+showView(startView);
 
-function drawSprite(x, y, key, bob) {
-  const look = LOOK[key] || LOOK.reel;
-  SPRITE.forEach((row, r) => {
-    for (let c = 0; c < row.length; c++) {
-      const ch = row[c];
-      if (ch === ".") continue;
-      let color = PAL[ch];
-      if (ch === "H") color = look.H;
-      if (ch === "B") color = look.B;
-      if (ch === "E" && look.glasses) color = PAL.G;
-      px(x + c, y + r + bob, 1, 1, color);
-    }
+import("/static/office3d.js")
+  .then((m) => { office = m.createOffice($("office3d"), { onPick: openCard }); if (model) office.sync(model); })
+  .catch(() => {
+    $("office3d").replaceChildren(el("p", { className: "empty", textContent: "The 3D office needs an internet connection (it loads three.js). The Workflow view works offline." }));
+    showView("workflow");
   });
+
+function syncOffice(m) {
+  if (office) office.sync(m);
+  renderWorkflow(m);
 }
 
-function bubble(cx, y, text, color, x0) {
-  ctx.font = "bold 13px 'Courier New', monospace";
-  const maxW = ROOM_W * S - 16;                      // keep the bubble inside its room
-  let shown = text;
-  while (shown.length > 1 && ctx.measureText(shown).width + 14 > maxW) shown = shown.slice(0, -2) + "…";
-  const w = Math.ceil(ctx.measureText(shown).width) + 14;
-  const x = Math.max(x0 * S + 4, Math.min((x0 + ROOM_W) * S - w - 4, cx * S - w / 2));
-  ctx.fillStyle = "#0c1316"; ctx.fillRect(x, y * S, w, 24);
-  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y * S + 1, w - 2, 22);
-  ctx.fillStyle = "#e9efe6"; ctx.fillText(shown, x + 7, y * S + 17);
-}
+// ---- the Workflow view: every agent as a card, connected in the order the work flows -------------------------------------------
+const FLOW = {
+  pos: {
+    echo: [20, 30], montage: [210, 30], splice: [400, 30], proof: [590, 30], frame: [780, 30],
+    reel: [20, 165], quill: [210, 165], judge: [495, 165], scout: [780, 165],
+    chief: [20, 300], clock: [495, 300], postie: [780, 300],
+  },
+  edges: [["echo", "montage"], ["montage", "splice"], ["splice", "proof"], ["proof", "frame"], ["frame", "scout"], ["scout", "judge"],
+          ["reel", "quill"], ["quill", "judge"], ["judge", "clock"], ["clock", "postie"]],
+  colors: { reel: "#e0793f", splice: "#c45ab3", montage: "#ff8fab", echo: "#5fd4f0", proof: "#4f9fd6", frame: "#e3b341", quill: "#6a7fd1",
+            scout: "#59b36b", judge: "#b84a62", clock: "#3d9a9a", postie: "#d1b44a", chief: "#3b4f8f" },
+};
+const CW = 180, CH = 64, NS = "http://www.w3.org/2000/svg";
+const svgEl = (tag, attrs = {}, ...kids) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); kids.forEach((k) => n.append(k)); return n; };
 
-function drawRoom(i, agent) {
-  const x0 = (i % PER_FLOOR) * ROOM_W, y0 = Math.floor(i / PER_FLOOR) * FLOOR, key = agent.key, working = agent.state === "working";
-  const accent = (LOOK[key] || LOOK.reel).B;
-  px(x0, y0, 48, 14, ROOM.wall);
-  px(x0, y0 + 12, 48, 2, accent);
-  for (let ty = 14; ty < 78; ty += 6) for (let tx = 0; tx < 48; tx += 6) px(x0 + tx, y0 + ty, 6, 6, ((tx + ty) / 6) % 2 ? ROOM.floorA : ROOM.floorB);
-  px(x0, y0, 1, 78, "#0c1316");                                  // wall between rooms
-  px(x0 + 4, y0 + 3, 10, 7, "#2f5668"); px(x0 + 8, y0 + 3, 1, 7, ROOM.wall); px(x0 + 4, y0 + 6, 10, 1, ROOM.wall);
-  px(x0 + 39, y0 + 8, 4, 4, "#2f7d49"); px(x0 + 40, y0 + 5, 2, 3, "#3c9a5b"); px(x0 + 39, y0 + 12, 4, 2, "#6b4a2f");
-  px(x0 + 8, y0 + 46, 32, 6, "#6b4a2f"); px(x0 + 8, y0 + 52, 32, 1, "#4a331f");
-  px(x0 + 17, y0 + 34, 14, 11, "#0c1316");
-  const glow = working ? (tick % 2 ? "#7bc67e" : "#a8e6a8") : "#25403a";
-  px(x0 + 18, y0 + 35, 12, 9, glow);
-  if (working) { px(x0 + 20, y0 + 37, 7, 1, "#0c1d0f"); px(x0 + 20, y0 + 39, 9, 1, "#0c1d0f"); px(x0 + 20, y0 + 41, 5, 1, "#0c1d0f"); }
-  px(x0 + 22, y0 + 45, 4, 1, "#3a3a3a");
-  drawSprite(x0 + 18, y0 + 53, key, working ? (tick % 2) : 0);
-  px(x0 + 3, y0 + 66, 42, 9, "#0c1316"); px(x0 + 3, y0 + 66, 42, 1, accent);
-  ctx.fillStyle = "#e9efe6"; ctx.font = "bold 12px 'Courier New', monospace";
-  const plate = `${agent.name} · ${agent.role}`;
-  ctx.fillText(plate, (x0 + 24) * S - ctx.measureText(plate).width / 2, (y0 + 72) * S + 4);
-  bubble(x0 + 24, y0 + 20, working ? agent.text : "zzz", working ? "#7bc67e" : "#2b3d42", x0);
-}
-
-function badge(x, y, n, color) {
-  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x * S, y * S, 13, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#08202f"; ctx.font = "bold 16px 'Courier New', monospace"; ctx.textAlign = "center";
-  ctx.fillText(String(n), x * S, y * S + 5); ctx.textAlign = "left";
-}
-
-function drawOffice() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  px(0, 0, W, H, "#0c1316");
-  if (!model) return;
-  model.agents.forEach((a, i) => drawRoom(i, a));
-  for (let i = model.agents.length; i < PER_FLOOR * 2; i++) {       // a spare room: the team lounge
-    const x0 = (i % PER_FLOOR) * ROOM_W, y0 = Math.floor(i / PER_FLOOR) * FLOOR;
-    px(x0, y0, 48, 78, "#16242a"); px(x0, y0, 1, 78, "#0c1316");
-    px(x0 + 8, y0 + 50, 32, 8, "#3b5b6b"); px(x0 + 8, y0 + 46, 32, 4, "#2f4a58");                   // a sofa
-    px(x0 + 30, y0 + 20, 8, 10, "#e8d9b5"); px(x0 + 31, y0 + 21, 6, 3, "#7bc67e");                  // a matcha machine
-    ctx.fillStyle = "#9db0a6"; ctx.font = "bold 12px 'Courier New', monospace";
-    ctx.fillText("Lounge", (x0 + 24) * S - ctx.measureText("Lounge").width / 2, (y0 + 72) * S + 4);
+function renderWorkflow(m) {
+  const box = $("workflow");
+  const sig = JSON.stringify(m.agents.map((a) => [a.key, a.state, a.text]));
+  if (box.dataset.sig === sig) return;
+  const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  box.dataset.sig = sig;
+  const byKey = Object.fromEntries(m.agents.map((a) => [a.key, a]));
+  const svg = svgEl("svg", { viewBox: "0 0 980 380", class: "flow", role: "group", "aria-label": "How work flows between the agents" });
+  svg.append(svgEl("defs", {}, svgEl("marker", { id: "arrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" },
+    svgEl("path", { d: "M0,0 L10,5 L0,10 z", fill: "#7b8f99" }))));
+  const centre = (k, side) => { const [x, y] = FLOW.pos[k]; return side === "r" ? [x + CW, y + CH / 2] : side === "l" ? [x, y + CH / 2] : side === "b" ? [x + CW / 2, y + CH] : [x + CW / 2, y]; };
+  for (const [from, to] of FLOW.edges) {
+    if (!FLOW.pos[from] || !FLOW.pos[to]) continue;
+    const [fx, fy] = FLOW.pos[from], [tx, ty] = FLOW.pos[to];
+    let a, b;
+    if (fy === ty) { a = centre(from, tx > fx ? "r" : "l"); b = centre(to, tx > fx ? "l" : "r"); }
+    else if (fx === tx) { a = centre(from, ty > fy ? "b" : "t"); b = centre(to, ty > fy ? "t" : "b"); }
+    else { a = centre(from, tx > fx ? "r" : "l"); b = centre(to, tx > fx ? "l" : "r"); }
+    const live = [from, to].some((k) => byKey[k] && byKey[k].state === "working");
+    const mid = (a[0] + b[0]) / 2;
+    svg.append(svgEl("path", { d: `M${a[0]},${a[1]} C${mid},${a[1]} ${mid},${b[1]} ${b[0]},${b[1]}`, class: live ? "edge live" : "edge", "marker-end": "url(#arrow)" }));
   }
-  const busy = model.agents.some((a) => a.state === "working");
-  for (const y of [78, FLOOR + 78]) {                             // the belts that carry a post from room to room
-    px(0, y, W, 4, "#1d2c30");
-    for (let k = 0; k < 12; k++) px((k * 20 + (busy ? tick * 5 : 0)) % W, y + 1, 6, 2, busy ? "#e8d9b5" : "#2b3d42");
+  // Chief watches everyone
+  const [cx, cy] = centre("chief", "r");
+  for (const k of Object.keys(FLOW.pos)) if (k !== "chief" && byKey[k]) { const [x, y] = centre(k, "b"); svg.append(svgEl("line", { x1: cx, y1: cy, x2: x, y2: y, class: "watch" })); }
+  for (const [k, [x, y]] of Object.entries(FLOW.pos)) {
+    const a = byKey[k]; if (!a) continue;
+    const working = a.state === "working";
+    const g = svgEl("g", { class: working ? "node working" : "node", tabindex: "0", role: "button", "data-key": k,
+      "aria-label": `${a.name}, ${a.role}: ${working ? a.text : "idle"}. Open card` });
+    g.append(svgEl("rect", { x, y, width: CW, height: CH, rx: 12, class: "card-bg" }),
+      svgEl("rect", { x: x + 10, y: y + 14, width: 36, height: 36, rx: 9, fill: FLOW.colors[k] || "#888" }),
+      svgEl("rect", { x: x + 17, y: y + 24, width: 22, height: 12, rx: 3, fill: "#1b2233" }),
+      svgEl("circle", { cx: x + 23, cy: y + 30, r: 2.5, fill: "#7ff6ff" }), svgEl("circle", { cx: x + 33, cy: y + 30, r: 2.5, fill: "#7ff6ff" }));
+    const name = svgEl("text", { x: x + 56, y: y + 28, class: "n" }); name.textContent = a.name;
+    const role = svgEl("text", { x: x + 56, y: y + 46, class: "r" }); role.textContent = working ? (a.text.length > 18 ? a.text.slice(0, 17) + "…" : a.text) : a.role;
+    g.append(name, role);
+    g.addEventListener("click", () => openCard(k));
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCard(k); } });
+    svg.append(g);
   }
-  const at = (key) => model.agents.findIndex((a) => a.key === key);
-  const spot = (key) => { const i = at(key); return [(i % PER_FLOOR) * ROOM_W + 40, Math.floor(i / PER_FLOOR) * FLOOR + 30]; };
-  if (model.needs_you > 0) { const [x, y] = spot("judge"); badge(x, y, model.needs_you, "#6cb6ff"); }
-  if ((model.counts.posted || 0) > 0) { const [x, y] = spot("postie"); badge(x, y, model.counts.posted, "#7bc67e"); }
-  const warns = (model.chief.findings || []).filter((f) => f.level === "warn").length;
-  if (warns) { const [x, y] = spot("chief"); badge(x, y, warns, "#f2c14e"); }
+  box.replaceChildren(svg);
+  if (focused) { const again = box.querySelector(`[data-key="${focused}"]`); if (again) again.focus(); }
 }
 
-setInterval(() => { tick++; drawOffice(); }, 400);
+// ---- the agent card --------------------------------------------------------------------------------------------------------------
+function statusOf(key) {
+  if (office) return office.status(key);
+  const a = model && model.agents.find((x) => x.key === key);
+  return a ? (a.state === "working" ? `Working: ${a.text}` : "Idle, waiting for work") : "";
+}
+
+function openCard(key) {
+  const a = model && model.agents.find((x) => x.key === key);
+  if (!a) return;
+  const score = ((model.chief || {}).scorecard || []).find((x) => x.key === key);
+  const box = $("agentcard"), body = $("agentcardbody");
+  const list = (title, items) => el("div", {}, el("h4", { textContent: title }), el("ul", {}, ...items.map((t) => el("li", { textContent: t }))));
+  const status = el("p", { className: "status-line", textContent: statusOf(key) });
+  const hi = el("button", { type: "button", className: "primary", textContent: "Say hi" });
+  hi.onclick = () => { if (office) office.say(key, `Hi! I'm ${a.name}. ${a.alone[0]}.`); box.close(); showView(office ? "office" : "workflow"); };
+  const close = el("button", { type: "button", textContent: "Close" });
+  close.onclick = () => box.close();
+  body.replaceChildren(
+    el("h3", { id: "agentcardtitle", textContent: `${a.name} · ${a.role}` }),
+    el("p", { className: "when", textContent: a.room }), status,
+    list("Does on its own", a.alone), list("Asks you first", a.ask),
+    score ? el("p", { className: "when", textContent: `Last 24 hours: ${score.done_24h} done, ${score.errors_24h} errors · last active ${ago(score.last)}` }) : "",
+    el("div", { className: "row" }, hi, close),
+  );
+  if (!box.open) box.showModal();
+  const live = setInterval(() => { if (!box.open) clearInterval(live); else status.textContent = statusOf(key); }, 1000);
+}
+
+// for the browser tests: where everyone is (no data beyond what the page already shows)
+window.agentHQ = { agents: () => (office ? office.agents() : []), screenPos: (key) => (office ? office.screenPos(key) : null), ready: () => !!office };
 
 // ---- small DOM helpers ------------------------------------------------------------------------------------------------
 function el(tag, props = {}, ...kids) {
@@ -182,8 +194,14 @@ function renderTop(m) {
     chip("You approve every post", true),
   );
   const low = (t) => t[0].toLowerCase() + t.slice(1);     // keep names like YouTube and TikTok as they are
-  $("legend").replaceChildren(...m.agents.map((a) => el("li", {}, el("b", { textContent: a.name }),
-    ` does: ${low(a.alone[0])}. Asks you first: ${low(a.ask[0])}.`)));
+  const legendSig = m.agents.map((a) => a.key).join();
+  if ($("legend").dataset.sig === legendSig) return;   // rebuild only when the team changes (keeps keyboard focus)
+  $("legend").dataset.sig = legendSig;
+  $("legend").replaceChildren(...m.agents.map((a) => {
+    const open = el("button", { type: "button", className: "linkish", textContent: a.name, "aria-label": `${a.name}, ${a.role}: open card` });
+    open.onclick = () => openCard(a.key);
+    return el("li", {}, open, ` does: ${low(a.alone[0])}. Asks you first: ${low(a.ask[0])}.`);
+  }));
 }
 
 function renderFeed(events) {
@@ -415,7 +433,7 @@ async function refresh(force) {
   try {
     model = await api("/api/state");
     if (force) lastShown = "";
-    renderTop(model); renderFeed(model.events); renderPlatforms(model); renderChief(model.chief); renderPosts(model.posts); drawOffice();
+    renderTop(model); renderFeed(model.events); renderPlatforms(model); renderChief(model.chief); renderPosts(model.posts); syncOffice(model);
   } catch (e) { /* the next poll will try again; a missing key opens the key box */ }
 }
 
@@ -468,7 +486,7 @@ $("new").addEventListener("submit", async (ev) => {
 
 $("checknow").addEventListener("click", async (ev) => {
   const b = ev.currentTarget; b.disabled = true;
-  try { const r = await api("/api/chief/check", "POST"); model.chief = r.chief; renderChief(r.chief); drawOffice(); }
+  try { const r = await api("/api/chief/check", "POST"); model.chief = r.chief; renderChief(r.chief); }
   catch (e) { /* shown on the next poll */ }
   finally { b.disabled = false; }
 });

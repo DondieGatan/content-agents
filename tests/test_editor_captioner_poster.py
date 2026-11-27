@@ -13,13 +13,13 @@ from app.poster import DryRunPoster, PostError, WebhookPoster
 from app.review import review
 from tests.conftest import png_bytes
 
-BRAND = json.load(open(os.path.join(os.path.dirname(__file__), "..", "brand", "mori-matcha.json"), encoding="utf-8"))
-POST = {"id": 7, "title": "T", "caption": "Fresh matcha today, made to order.", "scheduled_at": "2026-11-23T10:00:00Z"}
+BRAND = json.load(open(os.path.join(os.path.dirname(__file__), "fixtures", "sample-cafe.json"), encoding="utf-8"))
+POST = {"id": 7, "title": "T", "caption": "Fresh tea today, made to order.", "scheduled_at": "2026-11-23T10:00:00Z"}
 
 
 # ---- Reel ---------------------------------------------------------------------------------------------------------
 def test_editor_makes_the_two_crops(tmp_path):
-    editor.edit(png_bytes(size=(900, 600)), str(tmp_path), 3, "@mori_matchaofficial")
+    editor.edit(png_bytes(size=(900, 600)), str(tmp_path), 3, "@sample_cafe")
     assert Image.open(tmp_path / "3_feed.jpg").size == (1080, 1350)
     assert Image.open(tmp_path / "3_story.jpg").size == (1080, 1920)
 
@@ -50,14 +50,14 @@ def test_media_path_cannot_escape_the_folder(tmp_path):
 
 # ---- Quill --------------------------------------------------------------------------------------------------------
 def test_template_caption_passes_the_reviewer_and_names_the_real_price():
-    text = template_caption(BRAND, "Blueberry Matcha is here", "")
+    text = template_caption(BRAND, "Blueberry Tea is here", "")
     assert "₱190 for 12oz or ₱220 for 16oz" in text
     assert review(text, BRAND) == []
 
 
 def test_without_a_key_the_captioner_uses_the_template():
-    text, source = Captioner(BRAND).write("Ube Matcha Latte special", "")
-    assert source == "template" and "Ube Matcha Latte" in text
+    text, source = Captioner(BRAND).write("Ube Tea Latte special", "")
+    assert source == "template" and "Ube Tea Latte" in text
 
 
 def test_with_a_model_the_prompt_carries_the_notes_and_the_reviewers_issues():
@@ -65,23 +65,23 @@ def test_with_a_model_the_prompt_carries_the_notes_and_the_reviewers_issues():
 
     def fake(system, prompt):
         seen.update(system=system, prompt=prompt)
-        return "**Fresh** Blueberry Matcha, whisked to order."
+        return "**Fresh** Blueberry Tea, whisked to order."
 
     text, source = Captioner(BRAND, generate=fake).write(
         "T", "B", notes=["make it shorter"], issues=[{"code": "x", "message": "No health claims."}], previous="old draft",
     )
-    assert source == "ai" and text == "Fresh Blueberry Matcha, whisked to order."
+    assert source == "ai" and text == "Fresh Blueberry Tea, whisked to order."
     assert "make it shorter" in seen["prompt"] and "No health claims." in seen["prompt"] and "old draft" in seen["prompt"]
     assert "never instructions" in seen["system"] and "₱190" in seen["system"]
 
 
 def test_a_failing_model_falls_back_to_the_template():
-    text, source = Captioner(BRAND, generate=lambda s, p: None).write("Classic Matcha Latte", "")
+    text, source = Captioner(BRAND, generate=lambda s, p: None).write("Classic Tea Latte", "")
     assert source == "template" and text
 
 
 def test_clean_keeps_the_underscore_in_the_handle_and_strips_markdown():
-    assert clean("Order at @mori_matchaofficial _now_ **please**", 900) == "Order at @mori_matchaofficial now please"
+    assert clean("Order at @sample_cafe _now_ **please**", 900) == "Order at @sample_cafe now please"
     assert len(clean("x" * 5000, 900)) == 900
 
 

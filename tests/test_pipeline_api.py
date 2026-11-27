@@ -7,7 +7,7 @@ import pytest
 
 from tests.conftest import HDR, png_bytes, upload
 
-GOOD = "Blueberry Matcha is here 🍵 ₱190 for 12oz or ₱220 for 16oz. Order through our Instagram DM. #MoriMatcha"
+GOOD = "Blueberry Tea is here 🍵 ₱190 for 12oz or ₱220 for 16oz. Order through our Instagram DM. #SampleCafe"
 
 
 def post_of(client, pid):
@@ -73,7 +73,7 @@ def test_unapproved_posts_are_never_posted(client, app, clock):
 
 def test_a_bad_caption_cannot_be_approved_even_if_the_owner_tries(client, app):
     pid = new_post(client)
-    app.extensions["hq"]["store"].update_post(pid, caption="Healthy matcha, only ₱99, www.deal.com")
+    app.extensions["hq"]["store"].update_post(pid, caption="Healthy tea, only ₱99, www.deal.com")
     r = client.post(f"/api/posts/{pid}/approve", headers=HDR)
     assert r.status_code == 409 and "no longer passes" in r.get_json()["error"]
     assert post_of(client, pid)["status"] == "blocked"
@@ -93,7 +93,7 @@ def test_asking_for_changes_sends_the_note_to_quill_and_back_through_the_reviewe
 
     def fake(system, prompt):
         prompts.append(prompt)
-        return GOOD if "shorter" in prompt else "Healthy matcha for you today, enjoy!"
+        return GOOD if "shorter" in prompt else "Healthy tea for you today, enjoy!"
 
     app = make_app(GENERATE=fake)
     client = app.test_client()
@@ -111,7 +111,7 @@ def test_asking_for_changes_sends_the_note_to_quill_and_back_through_the_reviewe
 
 def test_three_failed_drafts_stop_and_wait_for_a_person_instead_of_looping(make_app):
     calls = []
-    app = make_app(GENERATE=lambda s, p: calls.append(1) or "Healthy matcha detox for you today!")
+    app = make_app(GENERATE=lambda s, p: calls.append(1) or "Healthy tea detox for you today!")
     client = app.test_client()
     client.environ_base["REMOTE_ADDR"] = "127.0.0.1"
     pid = new_post(client)
@@ -120,7 +120,7 @@ def test_three_failed_drafts_stop_and_wait_for_a_person_instead_of_looping(make_
 
 def test_the_owner_can_edit_the_caption_and_the_reviewer_still_checks_it(client):
     pid = new_post(client)
-    r = client.post(f"/api/posts/{pid}/caption", headers=HDR, json={"caption": "Best seller! ₱99 matcha"})
+    r = client.post(f"/api/posts/{pid}/caption", headers=HDR, json={"caption": "Best seller! ₱99 tea"})
     assert post_of(client, pid)["status"] == "blocked"
     client.post(f"/api/posts/{pid}/caption", headers=HDR, json={"caption": GOOD})
     assert post_of(client, pid)["status"] == "ready_for_approval"

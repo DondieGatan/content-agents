@@ -57,7 +57,7 @@ def youtube_routes(thumb_status=200):
     return [
         ("oauth2.googleapis.com/token", lambda m, u, k: Resp(200, {"access_token": "AT-" + k["data"]["grant_type"], "expires_in": 3600,
                                                                    "refresh_token": "RT-secret"})),
-        ("youtube/v3/channels", lambda m, u, k: Resp(200, {"items": [{"snippet": {"title": "Mori Matcha"}}]})),
+        ("youtube/v3/channels", lambda m, u, k: Resp(200, {"items": [{"snippet": {"title": "Sample Cafe"}}]})),
         ("upload/youtube/v3/videos", lambda m, u, k: Resp(200, {}, {"Location": "https://upload.example/session1"})),
         ("upload.example/session1", lambda m, u, k: Resp(200, {"id": "VID123"})),
         ("thumbnails/set", lambda m, u, k: Resp(thumb_status, {} if thumb_status == 200 else {"error": {"code": 403, "message": "forbidden"}})),
@@ -67,7 +67,7 @@ def youtube_routes(thumb_status=200):
 def tiktok_routes(options=("SELF_ONLY",), fail_init=False, max_seconds=600):
     return [
         ("oauth/token", lambda m, u, k: Resp(200, {"access_token": "TT-AT", "expires_in": 86400, "refresh_token": "TT-RT-secret", "open_id": "o1"})),
-        ("user/info", lambda m, u, k: Resp(200, {"data": {"user": {"display_name": "morimatcha"}}})),
+        ("user/info", lambda m, u, k: Resp(200, {"data": {"user": {"display_name": "sampletea"}}})),
         ("creator_info/query", lambda m, u, k: Resp(200, {"data": {"privacy_level_options": list(options), "max_video_post_duration_sec": max_seconds},
                                                          "error": {"code": "ok"}})),
         ("video/init", lambda m, u, k: Resp(500, {"error": {"code": "internal_error", "message": "try later"}}) if fail_init
@@ -105,7 +105,7 @@ def test_connecting_youtube_uses_pkce_and_a_one_time_state_and_keeps_the_tokens_
     token_call = next(k for m, u, k in http.calls if "oauth2.googleapis.com/token" in u)
     assert token_call["data"]["code_verifier"] and token_call["data"]["redirect_uri"].endswith("/connect/youtube/callback")
     s = state(client)
-    assert s["platforms"]["youtube"]["connected"] and s["platforms"]["youtube"]["account"] == "Mori Matcha"
+    assert s["platforms"]["youtube"]["connected"] and s["platforms"]["youtube"]["account"] == "Sample Cafe"
     text = client.get("/api/state").get_data(as_text=True)
     for secret in ("RT-secret", "AT-authorization_code", "yt-secret"):
         assert secret not in text
@@ -134,7 +134,7 @@ def test_tiktok_connect_and_a_declined_consent(live):
     assert q["scope"] == ["user.info.basic,video.publish"] and q["client_key"] == ["tt-key"]
     assert "connect=declined" in client.get(f"/connect/tiktok/callback?state={q['state'][0]}&error=access_denied").headers["Location"]
     connect(client, "tiktok")
-    assert state(client)["platforms"]["tiktok"]["account"] == "morimatcha"
+    assert state(client)["platforms"]["tiktok"]["account"] == "sampletea"
 
 
 # ---- the platform desks on their own -----------------------------------------------------------------------------------
@@ -149,13 +149,13 @@ def video_file(tmp_path):
 
 def a_post():
     return {"id": 7, "title": "Blueberry", "seo": {"youtube": {"title": "T", "description": "D", "tags": ["a"]},
-                                                  "tiktok": {"caption": "C #MoriMatcha"}},
+                                                  "tiktok": {"caption": "C #SampleCafe"}},
             "thumb": {"at": 2.5}, "edit": {"measured": {"seconds": 20}}}
 
 
 def test_youtube_uploads_privately_resumably_then_sets_the_thumbnail(tmp_path, video_file):
     store = Store(str(tmp_path / "s.db"))
-    store.save_connection("youtube", {"refresh_token": "RT", "access_token": "", "expires_at": 0}, "Mori Matcha")
+    store.save_connection("youtube", {"refresh_token": "RT", "access_token": "", "expires_at": 0}, "Sample Cafe")
     http = FakeHTTP(youtube_routes())
     ref = YouTube(store, "id", "secret", "http://x/cb", http=http).post(a_post(), "youtube", {}, video_file)
     assert ref.startswith("youtube:VID123 private") and "thumbnail not set" not in ref
@@ -228,7 +228,7 @@ def test_chief_pauses_a_platform_after_three_failures_and_the_owner_resumes_it(l
     connect(client, "tiktok")
     ids = []
     for i in range(3):
-        pid = send(client, clip, title=f"Matcha clip {i}", platforms=("tiktok",)).get_json()["id"]
+        pid = send(client, clip, title=f"Tea clip {i}", platforms=("tiktok",)).get_json()["id"]
         client.post(f"/api/posts/{pid}/approve", headers=HDR)
         ids.append(pid)
     clock.now += timedelta(days=5)
@@ -313,3 +313,15 @@ def test_media_names_are_fixed_and_unknown_kinds_are_refused(client):
     assert client.get("/api/media/1/../../agents.db").status_code == 404
     assert client.get("/api/media/1/source").status_code == 404
     assert client.get("/api/media/999/video").status_code == 404
+
+
+def test_the_board_remembers_a_task_that_ended_between_two_refreshes():
+    from app.agents import AgentBoard
+    t = [100.0]
+    board = AgentBoard(clock=lambda: t[0])
+    assert "idle_for" not in board.snapshot()["proof"]
+    with board.working("proof", "Checking #7"):
+        assert board.snapshot()["proof"]["state"] == "working"
+    t[0] += 1.5
+    snap = board.snapshot()["proof"]
+    assert snap["state"] == "idle" and snap["idle_for"] == 1.5 and snap["last_task"] == "Checking #7"

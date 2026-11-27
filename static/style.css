@@ -12,7 +12,7 @@ h1 { margin: 0; font-size: 1.5rem; letter-spacing: 0.02em; }
 .chip.on { color: var(--green); border-color: #3c6a40; }
 main { max-width: 1280px; margin: 0 auto; padding: 0 20px 40px; }
 .office { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px; }
-#office { width: 100%; height: auto; display: block; image-rendering: pixelated; border-radius: 8px; background: #0c1316; }
+/* the office views */
 .legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px 14px; list-style: none; padding: 8px 4px 0; margin: 0; font-size: 0.8rem; color: var(--dim); }
 .legend b { color: var(--text); }
 .cols { display: grid; grid-template-columns: 340px 1fr; gap: 16px; margin-top: 16px; align-items: start; }
@@ -95,3 +95,41 @@ table.score thead th { color: var(--cream); font-weight: 600; }
 .dot.working::before { background: var(--blue); } .dot.attention::before { background: var(--amber); }
 @media (max-width: 520px) { .card.video { grid-template-columns: 1fr; } .card img.ytthumb { float: none; margin: 0 0 6px; } }
 .cols > * { min-width: 0; }   /* let a wide table scroll inside its panel instead of widening the page */
+
+/* ---- the living office ---- */
+.legend button.linkish { background: none; border: none; padding: 0; color: var(--text); font-weight: 700; text-decoration: underline dotted; cursor: pointer; }
+.legend button.linkish:hover { color: var(--green); }
+#agentcard { max-width: 460px; width: calc(100% - 32px); }
+#agentcard h3 { margin: 0 0 2px; }
+#agentcard h4 { margin: 10px 0 4px; font-size: 0.85rem; color: var(--cream); }
+#agentcard ul { margin: 0; padding-left: 18px; font-size: 0.88rem; }
+#agentcard .status-line { margin: 8px 0; color: var(--green); font-weight: 600; }
+#agentcard::backdrop { background: rgba(0, 0, 0, 0.55); }
+
+.viewtabs { display: flex; gap: 6px; margin: 0 0 8px; }
+.viewtabs button[aria-pressed="true"] { background: var(--green); color: #0c1d0f; border-color: var(--green); font-weight: 600; }
+.office3d { position: relative; width: 100%; border-radius: 10px; overflow: hidden; background: #10171a; min-height: 320px; }
+.office3d canvas { display: block; width: 100%; height: auto; }
+.o3-labels { position: absolute; inset: 0; pointer-events: none; }
+.o3-label { position: absolute; left: 0; top: 0; background: rgba(12, 19, 22, 0.78); color: #e9efe6; font: 600 11px "Segoe UI", system-ui, sans-serif;
+  padding: 1px 6px; border-radius: 99px; white-space: nowrap; }
+.o3-label.hot { background: #f2c14e; color: #1b1b1b; }
+.o3-bubble { position: absolute; left: 0; top: 0; max-width: 220px; background: #0c1316; color: #e9efe6; font: 600 12px "Segoe UI", system-ui, sans-serif;
+  padding: 3px 8px; border-radius: 8px; border: 2px solid #2b3d42; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.o3-bubble.work { border-color: #7bc67e; } .o3-bubble.rush { border-color: #f2c14e; } .o3-bubble.say { border-color: #6cb6ff; white-space: normal; }
+.workflowview { overflow-x: auto; background: #10171a; border-radius: 10px; padding: 8px;
+  background-image: radial-gradient(#22343a 1px, transparent 1px); background-size: 18px 18px; }
+svg.flow { width: 100%; min-width: 700px; height: auto; display: block; }
+svg.flow .edge { fill: none; stroke: #4a5d66; stroke-width: 2.5; }
+svg.flow .edge.live { stroke: #f2c14e; stroke-dasharray: 8 6; animation: flowdash 0.8s linear infinite; }
+svg.flow .watch { stroke: #2b3d42; stroke-width: 1.2; stroke-dasharray: 3 5; }
+svg.flow .node { cursor: pointer; }
+svg.flow .card-bg { fill: #1d2b30; stroke: #2b3d42; stroke-width: 2; }
+svg.flow .node.working .card-bg { stroke: #f2c14e; stroke-width: 3; filter: drop-shadow(0 0 6px rgba(242, 193, 78, 0.7)); }
+svg.flow .node:focus-visible .card-bg, svg.flow .node:hover .card-bg { stroke: #6cb6ff; }
+svg.flow .node:focus { outline: none; }
+svg.flow text.n { fill: #e9efe6; font: 700 16px "Segoe UI", system-ui, sans-serif; }
+svg.flow text.r { fill: #9db0a6; font: 13px "Segoe UI", system-ui, sans-serif; }
+svg.flow .node.working text.r { fill: #f2c14e; }
+@keyframes flowdash { to { stroke-dashoffset: -28; } }
+@media (prefers-reduced-motion: reduce) { svg.flow .edge.live { animation: none; } }

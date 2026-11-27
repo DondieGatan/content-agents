@@ -1,12 +1,13 @@
 """The agents, what each may do alone, what it must ask a person about first, and the live board the dashboard draws.
 The same boundaries are written for Claude Code in .claude/agents/*.md."""
 import threading
+import time
 from contextlib import contextmanager
 
 AGENTS = [
     {
         "key": "reel", "name": "Reel", "role": "Photo editor", "room": "Photo desk",
-        "alone": ["Crop the photo to 4:5 and 9:16", "Add the café handle"],
+        "alone": ["Crop the photo to 4:5 and 9:16", "Add the brand handle"],
         "ask": ["Change the photo itself (colours, objects)", "Use any photo that was not uploaded"],
     },
     {
@@ -70,9 +71,11 @@ AGENTS = [
 class AgentBoard:
     """Who is doing what right now, for the dashboard. Held in memory: it only describes the present."""
 
-    def __init__(self):
+    def __init__(self, clock=time.monotonic):
         self._lock = threading.Lock()
+        self._clock = clock
         self._state = {a["key"]: {"state": "idle", "text": "Waiting for work"} for a in AGENTS}
+        self._ended = {}   # key -> (when the last task ended, what it was): so a task shorter than the dashboard's refresh is not missed
 
     @contextmanager
     def working(self, key: str, text: str):
@@ -80,6 +83,8 @@ class AgentBoard:
         try:
             yield
         finally:
+            with self._lock:
+                self._ended[key] = (self._clock(), text)
             self._set(key, "idle", "Waiting for work")
 
     def _set(self, key, state, text):
@@ -87,5 +92,11 @@ class AgentBoard:
             self._state[key] = {"state": state, "text": text}
 
     def snapshot(self):
+        """Each agent's state and text, plus how many seconds ago it last finished a task (and what it was), if it ever did."""
         with self._lock:
-            return {k: dict(v) for k, v in self._state.items()}
+            now = self._clock()
+            out = {k: dict(v) for k, v in self._state.items()}
+            for k, (when, text) in self._ended.items():
+                out[k]["idle_for"] = round(now - when, 1)
+                out[k]["last_task"] = text
+            return out

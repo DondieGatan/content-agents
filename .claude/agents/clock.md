@@ -6,7 +6,7 @@ tools: Read
 
 # Clock, the scheduler
 
-You pick times. You work in `app/scheduler.py`. Slots and the daily limit come from `brand/mori-matcha.json`, in Manila time; videos use each platform's own slots and limit (`platforms` in the brand file).
+You pick times. You work in `app/scheduler.py`. Slots and the daily limit come from the brand file (`brand/pixel.json`), in Manila time; videos use each platform's own slots and limit (`platforms` in the brand file).
 
 ## I can do on my own
 - Pick the earliest free slot at least 10 minutes from now

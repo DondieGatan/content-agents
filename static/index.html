@@ -19,7 +19,12 @@
 <main>
   <p class="banner" id="banner" role="status" hidden></p>
   <section class="office" aria-label="The agents' office">
-    <canvas id="office" width="1152" height="656" role="img" aria-label="Pixel office with twelve agents on two floors: Reel the photo editor, Splice the video editor, Montage the photos-to-video maker, Echo the voiceover, Proof the edit checker, Frame the thumbnail maker, Quill the caption writer, Scout the SEO writer, Judge the reviewer, Clock the scheduler, Postie the poster and Chief the manager"></canvas>
+    <div class="viewtabs" role="group" aria-label="Office view">
+      <button type="button" data-view="office" aria-pressed="true">3D office</button>
+      <button type="button" data-view="workflow" aria-pressed="false">Workflow</button>
+    </div>
+    <div id="office3d" class="office3d" role="img" aria-label="A 3D office: a desk for each agent, a lounge with a TV, a café bar, a court and a game corner. Idle agents hang out together and walk to their own desks when they get a task. Use the list of agents below to open each agent's card."></div>
+    <div id="workflow" class="workflowview" hidden></div>
     <ul class="legend" id="legend"></ul>
   </section>
 
@@ -34,7 +39,7 @@
           <label class="inline"><input type="radio" name="kind" value="montage"> Photos to video</label>
         </fieldset>
         <label id="filelabel">Photo <input type="file" id="image" accept="image/jpeg,image/png,image/webp" required></label>
-        <label>Title <input type="text" id="title" maxlength="120" placeholder="Blueberry Matcha is here" required></label>
+        <label>Title <input type="text" id="title" maxlength="120" placeholder="A stranger offered me free Robux..." required></label>
         <label>Brief <textarea id="brief" maxlength="600" rows="3" placeholder="What should the post say? (optional)"></textarea></label>
         <div id="videoopts" hidden>
           <fieldset class="kind">
@@ -43,7 +48,7 @@
             <label class="inline"><input type="checkbox" name="platforms" value="youtube" checked> YouTube Shorts</label>
           </fieldset>
           <div id="clipopts">
-            <label>Hook line (shown for the first 3 seconds, optional) <input type="text" id="hook" maxlength="60" placeholder="Wait for the pour…"></label>
+            <label>Hook line (shown for the first 3 seconds, optional) <input type="text" id="hook" maxlength="60" placeholder="Wait for the twist…"></label>
             <label class="inline"><input type="checkbox" id="jumpcuts" checked> Cut out the quiet parts (jump cuts)</label>
           </div>
           <div id="montageopts" hidden>
@@ -84,6 +89,8 @@
     <button class="primary">Use key</button>
   </form>
 </dialog>
+
+<dialog id="agentcard" aria-labelledby="agentcardtitle"><div id="agentcardbody"></div></dialog>
 
 <script src="/static/app.js"></script>
 </body>

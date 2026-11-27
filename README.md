@@ -1,7 +1,7 @@
 # Agent HQ
 
 Small agents that turn a photo, a set of photos or a raw video clip into scheduled social media posts, with **a person approving every post** and a
-manager agent checking that the others do their work. The demo brand is Mori Matcha. It is a recreation of the "AI bots that edit, caption
+manager agent checking that the others do their work. The brand is the channel pixel (@talkingpixel01), in `brand/pixel.json`. It is a recreation of the "AI bots that edit, caption
 and post for me" idea from a few Facebook reels, built the way those reels describe it: each bot is a Claude Code subagent with clear
 boundaries, and a pixel-art office shows them working.
 
@@ -31,6 +31,14 @@ video -> Splice -> Proof --(a fixable problem: back to Splice, twice at most)-->
 
 Chief watches all of it.
 ```
+
+## The office
+
+The dashboard opens on a **3D office** (`static/office3d.js`, three.js loaded from a CDN): a desk for each agent, a lounge with a TV,
+a café bar, a court and a game corner. Idle agents hang out together; an agent with a task walks to its own desk, sits down and its
+monitor lights up, then rejoins the others. Click an agent (or its name in the list) for its card: what it does alone, what it asks
+first, its last 24 hours, and a "Say hi" button. The **Workflow** tab shows the same agents as connected cards in the order work flows;
+working agents glow and their links animate. Without a connection the Workflow tab is shown instead of the 3D office.
 
 ## Run it
 

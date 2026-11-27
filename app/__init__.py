@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def create_app(config=None):
     cfg = {
         "DATA_DIR": os.path.join(ROOT, "data"),
-        "BRAND_FILE": os.path.join(ROOT, "brand", "mori-matcha.json"),
+        "BRAND_FILE": os.environ.get("BRAND_FILE") or os.path.join(ROOT, "brand", "pixel.json"),
         "GEMINI_API_KEY": os.environ.get("GEMINI_API_KEY", ""),
         "POSTER": os.environ.get("POSTER", "dry-run"),
         "WEBHOOK_URL": os.environ.get("WEBHOOK_URL", ""),

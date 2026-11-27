@@ -1,0 +1,38 @@
+{
+  "name": "pixel",
+  "handle": "@talkingpixel01",
+  "location": "",
+  "voice": "Hyped, fast and fun, like a gaming storyteller talking to friends. Short punchy lines. At most two emojis.",
+  "call_to_action": "Follow for part 2!",
+  "tagline": "Roblox and stick-man stories, one minute at a time.",
+  "caption_emoji": "😳",
+  "currency": "₱",
+  "drinks": [],
+  "other_prices": [],
+  "hashtags": ["#roblox", "#storytime", "#fyp"],
+  "max_hashtags": 6,
+  "max_emojis": 3,
+  "max_chars": 900,
+  "banned_phrases": [
+    "free robux generator", "robux generator", "free robux link", "giveaway link", "dm me your password", "send me your password",
+    "guaranteed", "100% real", "not clickbait", "click the link"
+  ],
+  "slots": ["12:00", "18:30", "20:00"],
+  "daily_cap": 3,
+  "video": {
+    "max_seconds": 60,
+    "hard_max_seconds": 180,
+    "min_seconds": 3,
+    "jump_cuts": true,
+    "silence_db": -35,
+    "min_silence": 0.6,
+    "loudness": -14
+  },
+  "seo": {
+    "keywords": ["roblox", "roblox story", "storytime", "stickman", "gaming story"]
+  },
+  "platforms": {
+    "tiktok": {"slots": ["12:30", "19:00"], "daily_cap": 2, "max_hashtags": 5},
+    "youtube": {"slots": ["17:00"], "daily_cap": 1, "category_id": "20"}
+  }
+}

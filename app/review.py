@@ -35,10 +35,10 @@ def review(caption: str, brand: dict) -> list:
     lowered = text.lower()
     for phrase in brand.get("banned_phrases", []):
         if re.search(r"(?<!\w)" + re.escape(phrase.lower()) + r"(?!\w)", lowered):
-            add("banned_phrase", f'The phrase "{phrase}" is not allowed (health claim or unproven best-seller claim).')
+            add("banned_phrase", f'The phrase "{phrase}" is not allowed (it is on the banned list in the brand file).')
 
     if LINK.search(text):
-        add("link", "Captions must not contain links. Send people to the Instagram DM instead.")
+        add("link", "Captions must not contain links. Use the call to action instead.")
     def looks_like_phone(raw: str) -> bool:
         digits = sum(ch.isdigit() for ch in raw)
         groups = re.findall(r"\d+", raw)
@@ -55,7 +55,7 @@ def review(caption: str, brand: dict) -> list:
     for m in PESO.finditer(text):
         amount = int(m.group(1).replace(",", ""))
         if amount not in allowed:
-            add("unknown_price", f"{brand.get('currency', '₱')}{amount} is not a price on the menu.")
+            add("unknown_price", f"{brand.get('currency', '₱')}{amount} is not one of the brand's prices.")
 
     if len(HASHTAG.findall(text)) > brand.get("max_hashtags", 6):
         add("too_many_hashtags", f"Use at most {brand.get('max_hashtags', 6)} hashtags.")
@@ -65,6 +65,6 @@ def review(caption: str, brand: dict) -> list:
     handle = brand.get("handle", "").lower()
     for h in HANDLE.findall(text):
         if h.lower() != handle:
-            add("wrong_handle", f"{h} is not the café's handle ({brand.get('handle')}).")
+            add("wrong_handle", f"{h} is not the brand's handle ({brand.get('handle')}).")
 
     return issues

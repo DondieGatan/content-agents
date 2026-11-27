@@ -12,7 +12,7 @@ from app.edit_review import next_settings
 from app.seo import Scout, review_seo, template
 from tests.conftest import HDR, png_bytes
 
-BRAND = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "brand", "mori-matcha.json"), encoding="utf-8"))
+BRAND = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "sample-cafe.json"), encoding="utf-8"))
 
 
 def make_clip(path, seconds=6, size="640x360", quiet=(2.0, 4.0), audio=True, black=0.0):
@@ -42,7 +42,7 @@ def clips(tmp_path_factory):
     }
 
 
-def send(client, data, title="Blueberry Matcha is here", platforms=("tiktok", "youtube"), **extra):
+def send(client, data, title="Blueberry Tea is here", platforms=("tiktok", "youtube"), **extra):
     form = {"title": title, "brief": "Our new purple and green drink.", "platforms": list(platforms),
             "video": (io.BytesIO(data), "clip.mp4"), **extra}
     return client.post("/api/videos", headers=HDR, data=form, content_type="multipart/form-data")
@@ -90,7 +90,7 @@ def test_only_real_videos_are_accepted_and_nothing_is_kept_from_a_bad_one(client
 
 # ---- the whole team, end to end ----------------------------------------------------------------------------------------
 def test_a_clip_becomes_two_scheduled_platform_posts_and_goes_out(client, app, clips, clock):
-    r = send(client, clips["talk"], hook="Blueberry Matcha is here!")
+    r = send(client, clips["talk"], hook="Blueberry Tea is here!")
     assert r.status_code == 202
     pid = r.get_json()["id"]
     p = post_of(client, pid)
@@ -98,7 +98,7 @@ def test_a_clip_becomes_two_scheduled_platform_posts_and_goes_out(client, app, c
     m = p["edit"]["measured"]
     assert m["size"] == "1080x1920" and 3 < m["seconds"] < 6 and abs(m["lufs"] - -14) < 1.5    # 2 s of quiet came out
     assert p["edit"]["report"]["removed_quiet_seconds"] > 1.5
-    assert set(p["seo"]) == {"tiktok", "youtube"} and "Blueberry Matcha" in p["seo"]["youtube"]["title"]
+    assert set(p["seo"]) == {"tiktok", "youtube"} and "Blueberry Tea" in p["seo"]["youtube"]["title"]
     assert len(p["seo"]["youtube"]["title"]) <= 100 and p["issues"] == []
     assert p["thumb"]["looked_at"] == 12 and p["thumb"]["at"] >= 0
     for kind, mime in (("video", "video/mp4"), ("thumbnail", "image/jpeg"), ("cover", "image/jpeg")):
@@ -167,29 +167,29 @@ def test_the_owner_can_recut_pick_a_thumbnail_and_edit_the_text(client, clips):
     assert p["edit"]["measured"]["seconds"] == pytest.approx(5, abs=0.2) and p["edit"]["measured"]["seconds"] > before
     assert client.post(f"/api/posts/{pid}/thumbnail", headers=HDR, json={"at": 1.0}).status_code == 200
     assert post_of(client, pid)["thumb"]["at"] == 1.0
-    r = client.post(f"/api/posts/{pid}/seo", headers=HDR, json={"seo": {"tiktok": {"caption": "Order now at www.example.com #MoriMatcha"}}})
+    r = client.post(f"/api/posts/{pid}/seo", headers=HDR, json={"seo": {"tiktok": {"caption": "Order now at www.example.com #SampleCafe"}}})
     p = post_of(client, pid)
     assert p["status"] == "blocked" and any(i["platform"] == "tiktok" and i["code"] == "link" for i in p["issues"])
     assert client.post(f"/api/posts/{pid}/approve", headers=HDR).status_code == 409
-    client.post(f"/api/posts/{pid}/seo", headers=HDR, json={"seo": {"tiktok": {"caption": "Blueberry Matcha is here. Order through our Instagram DM. #MoriMatcha"}}})
+    client.post(f"/api/posts/{pid}/seo", headers=HDR, json={"seo": {"tiktok": {"caption": "Blueberry Tea is here. Order through our Instagram DM. #SampleCafe"}}})
     assert post_of(client, pid)["status"] == "ready_for_approval"
     assert client.post(f"/api/posts/{pid}/caption", headers=HDR, json={"caption": "x" * 40}).status_code == 409   # videos edit per platform
 
 
 # ---- Scout and Judge on the text ---------------------------------------------------------------------------------------
 def test_scout_templates_put_the_keyword_first_and_stay_in_the_limits():
-    seo = template(BRAND, "Blueberry Matcha is here", "", ["youtube", "tiktok"])
-    assert seo["youtube"]["title"].startswith("Blueberry Matcha is here") and seo["youtube"]["title"].endswith("#Shorts")
-    assert sum(len(t) + 1 for t in seo["youtube"]["tags"]) <= 500 and "Blueberry Matcha" in seo["youtube"]["tags"]
+    seo = template(BRAND, "Blueberry Tea is here", "", ["youtube", "tiktok"])
+    assert seo["youtube"]["title"].startswith("Blueberry Tea is here") and seo["youtube"]["title"].endswith("#Shorts")
+    assert sum(len(t) + 1 for t in seo["youtube"]["tags"]) <= 500 and "Blueberry Tea" in seo["youtube"]["tags"]
     assert "₱190" in seo["youtube"]["description"] and seo["tiktok"]["caption"].count("#") <= 5
     assert review_seo(seo, BRAND) == []
 
 
 def test_scout_uses_the_model_field_by_field_and_judge_catches_what_it_invents():
-    good = {"youtube_title": "Blueberry Matcha in Imus", "youtube_description": "Blueberry Matcha at Mori Matcha. Order through our Instagram DM.",
-            "youtube_tags": ["blueberry matcha", "matcha latte"], "tiktok_caption": "Blueberry Matcha is here #MoriMatcha"}
-    seo, source = Scout(BRAND, generate=lambda s, p: good).write("Blueberry Matcha is here", "", ["youtube", "tiktok"])
-    assert source == "ai" and seo["youtube"]["title"] == "Blueberry Matcha in Imus"
+    good = {"youtube_title": "Blueberry Tea in Riverside", "youtube_description": "Blueberry Tea at Sample Cafe. Order through our Instagram DM.",
+            "youtube_tags": ["blueberry tea", "tea latte"], "tiktok_caption": "Blueberry Tea is here #SampleCafe"}
+    seo, source = Scout(BRAND, generate=lambda s, p: good).write("Blueberry Tea is here", "", ["youtube", "tiktok"])
+    assert source == "ai" and seo["youtube"]["title"] == "Blueberry Tea in Riverside"
     seo, source = Scout(BRAND, generate=lambda s, p: {"youtube_title": "<b>bad</b>", "tiktok_caption": 7}).write("Blueberry", "", ["youtube", "tiktok"])
     assert source == "template"
     seo, source = Scout(BRAND, generate=lambda s, p: "not json").write("Blueberry", "", ["tiktok"])
