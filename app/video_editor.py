@@ -86,13 +86,13 @@ def _band(handle: str) -> Image.Image:
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     if not handle:
         return img
+    # A small handle near the top, outlined instead of on a dark strip: it stays clear of the picture's middle (where the people are
+    # in a drawn story), of the subtitles below it, and of TikTok's caption and buttons at the bottom of the screen.
     draw = ImageDraw.Draw(img)
-    top = 1430
-    for y in range(150):
-        draw.line([(0, top + y), (W, top + y)], fill=(12, 20, 16, int(150 * min(y, 150 - y) / 75)))
-    font = _font(46)
+    font = _font(38)
     box = draw.textbbox((0, 0), handle, font=font)
-    draw.text(((W - (box[2] - box[0])) // 2, top + 48), handle, font=font, fill=(245, 238, 220, 255))
+    draw.text(((W - (box[2] - box[0])) // 2, 236), handle, font=font, fill=(255, 255, 255, 215),
+              stroke_width=3, stroke_fill=(0, 0, 0, 150))
     return img
 
 

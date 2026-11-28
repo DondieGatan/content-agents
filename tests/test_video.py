@@ -225,3 +225,25 @@ def test_a_video_posted_by_hand_leaves_the_schedule_and_keeps_its_links(client, 
     out = os.path.join(app.extensions["hq"]["store"].path.rsplit(os.sep, 1)[0], "outbox")
     assert not os.path.exists(os.path.join(out, f"post_{pid}_youtube.json"))
     assert client.post(f"/api/posts/{pid}/posted", headers=HDR, json={}).status_code == 409   # already posted
+
+
+def test_scout_puts_the_posts_own_keywords_first_and_asks_for_the_next_part():
+    from app.seo import build_prompt, call_to_action, keywords
+    brand = {"seo": {"keywords": ["roblox", "roblox story", "storytime", "stickman"]}, "drinks": [], "call_to_action": "Follow for more!"}
+    assert keywords(brand, "Stick man part 3: the maze", "")[0] == "stickman"            # "Stick man" matches "stickman"
+    assert keywords(brand, "A stranger offered me Robux", "")[0] == "roblox"
+    assert call_to_action(brand, "Stick man part 3: the maze") == "Follow for part 4!"
+    assert call_to_action(brand, "A new story") == "Follow for more!"
+    full = {**brand, "name": "pixel", "handle": "@p", "voice": "fun", "hashtags": ["#a"], "max_hashtags": 3, "banned_phrases": []}
+    system, _ = build_prompt(full, "Stick man part 3: the maze", "", ["tiktok"], [], [], keywords(full, "Stick man part 3", ""))
+    assert "Call to action: Follow for part 4!" in system and "never call the post something it is not" in system
+
+
+def test_a_post_about_one_topic_gets_no_keywords_or_hashtags_from_the_other():
+    from app.seo import fitting_brand, keywords
+    brand = {"seo": {"keywords": ["roblox", "roblox story", "storytime", "stickman"], "topics": ["roblox", "stickman"]}, "drinks": [],
+             "hashtags": ["#roblox", "#stickman", "#storytime"], "call_to_action": "Follow for more!"}
+    assert keywords(brand, "Stick man part 3: the maze", "") == ["stickman", "storytime"]
+    assert fitting_brand(brand, "Stick man part 3", "")["hashtags"] == ["#stickman", "#storytime"]
+    assert fitting_brand(brand, "A Roblox scam story", "")["hashtags"] == ["#roblox", "#storytime"]
+    assert fitting_brand(brand, "A day at the beach", "")["hashtags"] == brand["hashtags"]       # no topic: all of them

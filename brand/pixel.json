@@ -3,13 +3,13 @@
   "handle": "@talkingpixel01",
   "location": "",
   "voice": "Hyped, fast and fun, like a gaming storyteller talking to friends. Short punchy lines. At most two emojis.",
-  "call_to_action": "Follow for part 2!",
+  "call_to_action": "Follow for more stories!",
   "tagline": "Roblox and stick-man stories, one minute at a time.",
   "caption_emoji": "😳",
   "currency": "₱",
   "drinks": [],
   "other_prices": [],
-  "hashtags": ["#roblox", "#storytime", "#fyp"],
+  "hashtags": ["#roblox", "#stickman", "#storytime", "#animation", "#fyp"],
   "max_hashtags": 6,
   "max_emojis": 3,
   "max_chars": 900,
@@ -30,7 +30,8 @@
     "loudness": -14
   },
   "seo": {
-    "keywords": ["roblox", "roblox story", "storytime", "stickman", "gaming story"]
+    "keywords": ["roblox", "roblox story", "storytime", "stickman", "stickman story", "gaming story"],
+    "topics": ["roblox", "stickman"]
   },
   "platforms": {
     "tiktok": {"slots": ["12:30", "19:00"], "daily_cap": 2, "max_hashtags": 5},
