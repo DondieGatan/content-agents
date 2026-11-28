@@ -15,7 +15,7 @@ from . import montage
 from .chief import Chief
 from .editor import BadImage, media_path
 from .pipeline import Pipeline, WorkflowError, video_files
-from .platforms import PLATFORMS, DryRunVideo, TikTok, WebhookVideo, YouTube, new_oauth_state
+from .platforms import PLATFORMS, DryRunVideo, TikTok, WebhookVideo, YouTube, new_oauth_state, check_keys, set_keys
 from .poster import DryRunPoster, PostError, WebhookPoster
 from .seo import Scout
 from . import timezones
@@ -83,6 +83,9 @@ def create_app(config=None):
                     cfg["TIKTOK_REDIRECT_URI"] or cfg["APP_URL"] + "/connect/tiktok/callback", privacy=cfg["TIKTOK_PRIVACY"], http=http,
                     sleep=(lambda s: None) if cfg["SYNC"] else __import__("time").sleep)
     clients = {"youtube": youtube, "tiktok": tiktok}
+    # app keys the owner pasted in the dashboard (kept in the local database, never sent to the page); .env wins when it has them
+    for name, saved in (store.get_setting("platform_keys", {}) or {}).items():
+        set_keys(clients.get(name), saved.get("id", ""), saved.get("secret", ""), only_if_empty=True)
     mode = cfg["VIDEO_POSTING"] if cfg["VIDEO_POSTING"] in ("dry-run", "webhook", "live") else "dry-run"
     if mode == "live":
         video_posters = dict(clients)
@@ -187,7 +190,7 @@ def create_app(config=None):
                    "platform_caps": {k: v.get("daily_cap", brand["daily_cap"]) for k, v in brand.get("platforms", {}).items()},
                    "time_zone": {"name": pipeline.zone_name(), "label": timezones.ZONES[timezones.check(pipeline.zone_name())][0],
                                  "short": timezones.short_label(pipeline.zone_name()), "offset": timezones.ZONES[pipeline.zone_name()][1]},
-                   "time_zones": timezones.listing()},
+                   "time_zones": timezones.listing(), "post_on_approve": pipeline.post_on_approve()},
             poster=poster.name, video_posting=mode, ai=bool(cfg["GEMINI_API_KEY"] or cfg["GENERATE"]),
             voice=echo.available, voice_engine=echo.engine, agents=agents, counts=counts,
             needs_you=needs_you, posts=posts, events=store.events(40), platforms=platforms, chief=chief.last, team=team.state(),
@@ -255,6 +258,28 @@ def create_app(config=None):
         store.set_setting("time_zone", name)
         store.log("clock", None, f"Time zone set to {timezones.ZONES[name][0]}")
         return jsonify(time_zone=name)
+
+    @app.post("/api/platforms/<platform>/keys")
+    @guarded
+    def save_platform_keys(platform):
+        if platform not in PLATFORMS:
+            abort(404)
+        body = request.get_json(silent=True) or {}
+        key_id, secret = check_keys(platform, body.get("id", ""), body.get("secret", ""))
+        keys = store.get_setting("platform_keys", {}) or {}
+        keys[platform] = {"id": key_id, "secret": secret}
+        store.set_setting("platform_keys", keys)
+        set_keys(clients[platform], key_id, secret)
+        store.log("postie", None, f"Owner added the {PLATFORMS[platform]} app keys")
+        return jsonify(ok=True, configured=clients[platform].configured)
+
+    @app.post("/api/settings/post_on_approve")
+    @guarded
+    def set_post_on_approve():
+        on = bool((request.get_json(silent=True) or {}).get("on"))
+        store.set_setting("post_on_approve", on)
+        store.log("clock", None, "Approved videos now go out right away" if on else "Approved videos now wait for the posting times")
+        return jsonify(post_on_approve=on)
 
     @app.post("/api/team/auto")
     @guarded

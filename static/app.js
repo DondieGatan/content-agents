@@ -227,8 +227,8 @@ function renderTop(m) {
 }
 
 function renderSchedule(b) {
-  const box = $("schedule"), sig = JSON.stringify([b.slots, b.platform_slots, b.platform_caps, b.daily_cap, b.time_zone]);
-  if (box.dataset.sig === sig || box.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
+  const box = $("schedule"), sig = JSON.stringify([b.slots, b.platform_slots, b.platform_caps, b.daily_cap, b.time_zone, b.post_on_approve]);
+  if (box.dataset.sig === sig || box.contains(document.activeElement) && ["SELECT", "INPUT"].includes(document.activeElement.tagName)) return;
   box.dataset.sig = sig;
   const tz = b.time_zone || { name: "Asia/Manila", short: "Manila", label: "Philippines: Manila (UTC+8)" };
   const pick = el("select", { id: "tzpick" }, ...(b.time_zones || []).map((z) => el("option", { value: z.name, textContent: z.label, selected: z.name === tz.name })));
@@ -253,6 +253,20 @@ function renderSchedule(b) {
     row("Photos", `up to ${b.daily_cap} a day`, b.slots || []),
     el("p", { className: "foot", textContent: `Times are ${tz.short} time. After you approve a post, Clock gives it the next free time on its list. Change the times in brand/pixel.json.` }),
     el("label", { className: "tzrow", htmlFor: "tzpick" }, "Your time zone", pick),
+    (() => {
+      const box2 = el("input", { type: "checkbox", id: "postnow", checked: !!b.post_on_approve });
+      box2.onchange = async () => {
+        try {
+          await api("/api/settings/post_on_approve", "POST", { on: box2.checked });
+          tzmsg.textContent = box2.checked ? "Approved videos now go out right away on each connected platform."
+            : "Approved videos now wait for the next posting time."; tzmsg.className = "msg ok";
+          await refresh(true);
+        } catch (e) { tzmsg.textContent = e.message; tzmsg.className = "msg err"; box2.checked = !box2.checked; }
+      };
+      return el("label", { className: "switch postnow" }, box2, el("span", { className: "track", "aria-hidden": "true" }),
+        el("span", { className: "sw-text" }, el("b", { textContent: "Upload as soon as I approve" }),
+          el("small", { textContent: "Off: Clock waits for the next posting time above" })));
+    })(),
     tzmsg,
   );
 }
@@ -278,7 +292,7 @@ const SETUP = {
       "Credentials → Create credentials → OAuth client ID → Web application, with this authorised redirect URI:",
     ],
     env: ["YOUTUBE_CLIENT_ID=…", "YOUTUBE_CLIENT_SECRET=…", "VIDEO_POSTING=live"],
-    after: "Restart Agent HQ, press Connect and choose the channel to post to.",
+    after: "Press Connect YouTube Shorts and choose the channel to post to (Google warns the app is unverified: press Continue).",
     limit: "Until Google reviews the app, YouTube keeps every upload from it private: you switch each one to Public in YouTube Studio.",
   },
   tiktok: {
@@ -288,7 +302,7 @@ const SETUP = {
       "Add this redirect URI to Login Kit (TikTok only accepts https addresses):",
     ],
     env: ["TIKTOK_CLIENT_KEY=…", "TIKTOK_CLIENT_SECRET=…", "TIKTOK_REDIRECT_URI=https://…/connect/tiktok/callback", "VIDEO_POSTING=live"],
-    after: "Restart Agent HQ, press Connect and log in to the TikTok account to post to.",
+    after: "Press Connect TikTok and log in to the TikTok account to post to.",
     limit: "Until TikTok reviews the app, its posts can only be seen by you (Only me).",
   },
 };
@@ -305,6 +319,7 @@ function platformNote(key, p) {
   if (p.connected && p.mode === "live") return `Posting as ${p.account}.`;
   if (p.connected) return `Connected as ${p.account}, but VIDEO_POSTING is "${p.mode}", so nothing is sent to ${name}. Set VIDEO_POSTING=live in .env.`;
   if (p.configured) return `The app keys are set. Press Connect to sign in to ${name}.`;
+  if (p.mode === "live") return `Not connected yet: approved videos skip ${name} until you connect it below (post there by hand meanwhile).`;
   return p.mode === "webhook" ? `Approved posts go to your webhook (n8n, Make or Zapier), not straight to ${name}.`
     : `Test run: approved posts are saved to data/outbox and nothing is sent to ${name}. Upload them yourself, or connect the account below.`;
 }
@@ -327,11 +342,27 @@ function setupGuide(key, p) {
   steps[steps.length - 1].append(el("div", { className: "uri" }, el("code", { textContent: uri }), copyButton(uri)));
   if (!httpsOk) steps[steps.length - 1].append(el("p", { className: "warnline",
     textContent: "This address is http, so TikTok will refuse it. Put Agent HQ behind an https address (a tunnel or a hosted server) and set TIKTOK_REDIRECT_URI to it." }));
-  const envText = g.env.join("\n");
+  const names = key === "youtube" ? ["Client ID", "Client secret"] : ["Client key", "Client secret"];
+  const idBox = el("input", { type: "password", autocomplete: "off", spellcheck: false, "aria-label": `${PLAT[key]} ${names[0]}`, placeholder: names[0] });
+  const secretBox = el("input", { type: "password", autocomplete: "off", spellcheck: false, "aria-label": `${PLAT[key]} ${names[1]}`, placeholder: names[1] });
+  const keyMsg = el("p", { className: "msg", role: "status" });
+  const save = el("button", { type: "submit", className: "small primary", textContent: "Save the keys" });
+  const keyForm = el("form", { className: "keyform" }, el("label", {}, names[0], idBox), el("label", {}, names[1], secretBox), save, keyMsg);
+  keyForm.onsubmit = async (ev) => {
+    ev.preventDefault();
+    save.disabled = true;
+    try {
+      await api(`/api/platforms/${key}/keys`, "POST", { id: idBox.value, secret: secretBox.value });
+      idBox.value = ""; secretBox.value = "";
+      keyMsg.textContent = "Saved. Now press Connect."; keyMsg.className = "msg ok";
+      $("platforms").dataset.sig = ""; await refresh(true);
+    } catch (e) { keyMsg.textContent = e.message; keyMsg.className = "msg err"; }
+    finally { save.disabled = false; }
+  };
   return el("details", { className: "guide" },
     el("summary", { textContent: `How to connect ${PLAT[key]}` }),
     el("ol", {}, ...steps,
-      el("li", {}, "Add the keys to the .env file in the project folder:", el("div", { className: "uri" }, el("pre", { textContent: envText }), copyButton(envText))),
+      el("li", {}, `Paste the app's ${names[0]} and ${names[1]} here. They stay on this computer and are never shown again:`, keyForm),
       el("li", {}, g.after)),
     el("p", { className: "limit", textContent: g.limit }));
 }

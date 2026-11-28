@@ -418,3 +418,7 @@ button.linkbtn:hover { text-decoration: underline; }
 
 .tzrow { display: grid; gap: 4px; margin-top: 10px; font-size: 0.84rem; font-weight: 600; }
 .tzrow select { margin-top: 0; }
+.switch.postnow { margin-top: 12px; }
+.keyform { display: grid; gap: 6px; margin-top: 6px; }
+.keyform label { margin: 0; font-size: 0.82rem; font-weight: 600; }
+.keyform button { justify-self: start; }

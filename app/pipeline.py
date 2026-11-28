@@ -493,18 +493,42 @@ class Pipeline:
             self.store.update_post(post_id, issues=issues, status="blocked")
             raise WorkflowError("The reviewer no longer passes this text: " + issues[0]["message"])
         now, slots = self.clock(), []
+        post_now = self.post_on_approve()
+        left_out = [p for p in post["platforms"] if not self.can_post(p)]
+        if len(left_out) == len(post["platforms"]):
+            raise WorkflowError("None of this post's platforms is connected yet. Connect one under Platforms, or post it by hand and "
+                                "press \"I posted it myself\".")
         with self.board.working("clock", f"Slotting #{post_id}"):
             for p in post["platforms"]:
+                if p in left_out:
+                    continue
                 cfg = self.brand.get("platforms", {}).get(p, {})
-                slot = next_slot(now, self.store.platform_times(p), cfg.get("slots", self.brand["slots"]),
-                                 cfg.get("daily_cap", self.brand["daily_cap"]), tz=self.tz())
+                slot = now if post_now else next_slot(now, self.store.platform_times(p), cfg.get("slots", self.brand["slots"]),
+                                                      cfg.get("daily_cap", self.brand["daily_cap"]), tz=self.tz())
                 self.store.add_delivery(post_id, p, iso(slot))
                 slots.append((p, slot))
         first = min(s for _, s in slots)
         self.store.update_post(post_id, status="scheduled", approved_at=iso(now), scheduled_at=iso(first), error="")
         tz = self.tz()
-        self.store.log("clock", post_id, "Scheduled " + ", ".join(f"{PLATFORMS[p]} {s.astimezone(tz).strftime('%a %b %d, %I:%M %p')}" for p, s in slots)
-                       + f" ({timezones.short_label(self.zone_name())} time)")
+        if post_now:
+            self.store.log("clock", post_id, "Uploading now to " + ", ".join(PLATFORMS[p] for p, _ in slots))
+        else:
+            self.store.log("clock", post_id, "Scheduled " + ", ".join(f"{PLATFORMS[p]} {s.astimezone(tz).strftime('%a %b %d, %I:%M %p')}" for p, s in slots)
+                           + f" ({timezones.short_label(self.zone_name())} time)")
+        for p in left_out:
+            self.store.log("clock", post_id, f"{PLATFORMS[p]} is not connected yet, so it was left out: post it there by hand", level="warn")
+        if post_now:
+            self._run(lambda _pid: self.tick(), post_id)     # Postie sends it now (the tick lock keeps it from going out twice)
+
+    def post_on_approve(self) -> bool:
+        return bool(self.store.get_setting("post_on_approve", False))
+
+    def can_post(self, platform) -> bool:
+        """A live platform client posts only once its account is connected; the practice and webhook posters always can."""
+        poster = self.video_posters.get(platform)
+        if poster is not None and hasattr(poster, "auth_url"):
+            return self.store.get_connection(platform) is not None
+        return True
 
     def _retry_video(self, post):
         now = self.clock()

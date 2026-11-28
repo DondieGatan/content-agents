@@ -295,3 +295,33 @@ class TikTok:
 
 def new_oauth_state():
     return secrets.token_urlsafe(24), secrets.token_urlsafe(48)
+
+
+# ---- app keys pasted in the dashboard ---------------------------------------------------------------------------------------
+def check_keys(platform: str, key_id: str, secret: str) -> tuple:
+    """Light checks on pasted app keys, so a copy-paste slip is caught before the owner tries to connect. Returns (id, secret)."""
+    key_id, secret = "".join(str(key_id or "").split()), "".join(str(secret or "").split())
+    if platform == "youtube":
+        if not key_id.endswith(".apps.googleusercontent.com"):
+            raise ValueError("That is not a Google Client ID: it should end with .apps.googleusercontent.com.")
+        if not secret.startswith("GOCSPX-") or len(secret) < 20:
+            raise ValueError("That is not a Google Client secret: it should start with GOCSPX-.")
+    else:
+        if not key_id.isalnum() or len(key_id) < 8:
+            raise ValueError("That does not look like a TikTok Client key (letters and numbers only).")
+        if len(secret) < 16:
+            raise ValueError("That does not look like a TikTok Client secret.")
+    if key_id == secret:
+        raise ValueError("The ID and the secret are the same: paste each one in its own box.")
+    return key_id, secret
+
+
+def set_keys(client, key_id: str, secret: str, only_if_empty: bool = False):
+    if client is None or not key_id or not secret:
+        return
+    if isinstance(client, YouTube):
+        if not (only_if_empty and client.configured):
+            client.client_id, client.client_secret = key_id, secret
+    elif isinstance(client, TikTok):
+        if not (only_if_empty and client.configured):
+            client.client_key, client.client_secret = key_id, secret

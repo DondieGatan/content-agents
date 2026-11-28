@@ -247,3 +247,29 @@ def test_a_post_about_one_topic_gets_no_keywords_or_hashtags_from_the_other():
     assert fitting_brand(brand, "Stick man part 3", "")["hashtags"] == ["#stickman", "#storytime"]
     assert fitting_brand(brand, "A Roblox scam story", "")["hashtags"] == ["#roblox", "#storytime"]
     assert fitting_brand(brand, "A day at the beach", "")["hashtags"] == brand["hashtags"]       # no topic: all of them
+
+
+def test_upload_as_soon_as_approved_sends_it_right_away(make_app, clips):
+    app = make_app()
+    c = app.test_client(); c.environ_base["REMOTE_ADDR"] = "127.0.0.1"
+    assert c.post("/api/settings/post_on_approve", headers=HDR, json={"on": True}).get_json() == {"post_on_approve": True}
+    assert c.get("/api/state").get_json()["brand"]["post_on_approve"] is True
+    pid = send(c, clips["talk"]).get_json()["id"]
+    assert c.post(f"/api/posts/{pid}/approve", headers=HDR).status_code == 200
+    p = post_of(c, pid)
+    assert p["status"] == "posted" and all(d["status"] == "posted" for d in p["deliveries"])      # no waiting for a slot
+    assert any("Uploading now" in e["message"] for e in state(c)["events"])
+
+
+def test_live_posting_leaves_out_a_platform_that_is_not_connected(make_app, clips):
+    app = make_app(VIDEO_POSTING="live", YOUTUBE_CLIENT_ID="id", YOUTUBE_CLIENT_SECRET="secret", TIKTOK_CLIENT_KEY="k",
+                   TIKTOK_CLIENT_SECRET="s", TIKTOK_REDIRECT_URI="https://example.github.io/cb.html")
+    c = app.test_client(); c.environ_base["REMOTE_ADDR"] = "127.0.0.1"
+    pid = send(c, clips["talk"]).get_json()["id"]
+    r = c.post(f"/api/posts/{pid}/approve", headers=HDR)
+    assert r.status_code == 409 and "None of this post's platforms is connected" in r.get_json()["error"]
+    app.extensions["hq"]["store"].save_connection("youtube", {"access_token": "t"}, "Tan Tan")
+    assert c.post(f"/api/posts/{pid}/approve", headers=HDR).status_code == 200
+    p = post_of(c, pid)
+    assert [d["platform"] for d in p["deliveries"]] == ["youtube"]
+    assert any("TikTok is not connected yet" in e["message"] for e in state(c)["events"])
