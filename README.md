@@ -69,12 +69,33 @@ back first, improved by the team.
   marks it posted and keeps the links you paste (only https links on tiktok.com or youtube.com are accepted).
 - Rejected posts leave *Scheduled and done*; a small link shows them again.
 
+## Editing ads and long clips (Splice)
+
+- **Best moments:** for a clip much longer than the limit, Splice splits it into equal parts and keeps the liveliest few seconds of
+  each (measured from how much the picture changes), always ending on the clip's last shot, so an 8-minute process video becomes
+  a one-minute story from start to finish.
+- **Look:** Natural, Bright (lifts a dim room) or Warm (bright and cosy).
+- **Music:** the clip's own sound, or a bed made here (Chill, Beat, Phonk) under it; no licence needed.
+- **On-screen text** and a **voiceover**, one line per part. Echo reads the voiceover with the voice and tone picked in the form;
+  the music and the clip's sound dip only while a line is spoken. A changed script is always recorded again.
+- All of it can be changed on the card ("Change the cut") and Splice makes a new cut.
+
+## Uploading, spacing and clean-up
+
+- **Upload as soon as I approve** sends a video right away to each connected platform; **Space uploads at least N hours apart**
+  queues the next one on the same platform until N hours after the last.
+- Until TikTok reviews the app it only lets it post straight to private accounts, so for a public account Agent HQ sends the video
+  to the owner's **TikTok inbox** instead ("Upload to TikTok"): open TikTok, tap the notification, paste the caption, Post.
+  Until Google reviews the app, YouTube keeps its uploads private.
+- When a video is posted everywhere it is marked **done** and its big files are deleted (the thumbnail and the links stay); done
+  and rejected posts move under small links, and **Remove** deletes one from Agent HQ (nothing on TikTok or YouTube changes).
+
 ## Run it
 
 ```bash
 pip install -r requirements.txt   # includes imageio-ffmpeg, which brings its own ffmpeg (or set FFMPEG_PATH)
 python run.py                     # http://127.0.0.1:5057
-python -m pytest -q               # 124 tests; the video ones run the real ffmpeg on small generated clips
+python -m pytest -q               # 137 tests; the video ones run the real ffmpeg on small generated clips
 ```
 
 No keys are needed: without `GEMINI_API_KEY` the text comes from templates, and both posters default to a dry run that writes to

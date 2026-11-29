@@ -140,6 +140,13 @@ PHONK = ("0.95*sin(2*PI*(42*mod(t,0.5)+2.2*(1-exp(-12*mod(t,0.5)))))*exp(-3.2*mo
          "+sgn(sin(2*PI*845*(1+0.12*eq(mod(floor(t/2),4),2)-0.06*eq(mod(floor(t/2),4),3))*t)))"
          "*exp(-22*mod(t,0.125))*(eq(mod(floor(t*8),8),0)+eq(mod(floor(t*8),8),3)+eq(mod(floor(t*8),8),6))"
          "+0.07*(2*random(0)-1)*exp(-70*mod(t,0.125))")
+# a soft café bed: a gentle kick at 80 bpm, a light hat, and two warm chords that swell in turn (Fmaj7, Em7; all made here)
+CHILL = ("0.5*sin(2*PI*(48*mod(t,0.75)+2.6*(1-exp(-20*mod(t,0.75)))))*exp(-6*mod(t,0.75))"
+         "+0.04*(2*random(0)-1)*exp(-60*mod(t+0.375,0.75))"
+         "+0.08*(1-exp(-4*mod(t,3)))*exp(-0.35*mod(t,3))*if(lt(mod(t,6),3),"
+         "sin(2*PI*174.61*t)+sin(2*PI*220*t)+sin(2*PI*261.63*t)+sin(2*PI*329.63*t),"
+         "sin(2*PI*164.81*t)+sin(2*PI*196*t)+sin(2*PI*246.94*t)+sin(2*PI*293.66*t))")
+BEDS = {"beat": BEAT, "phonk": PHONK, "chill": CHILL}
 HIT = "0.95*sin(2*PI*(38*t+4*(1-exp(-16*t))))*exp(-3.5*t)+0.35*(2*random(0)-1)*exp(-30*t)"   # the boom under a beat drop
 
 
@@ -222,8 +229,8 @@ def build(photos: list, texts: list, out_path: str, work_dir: str, per_slide: fl
     chain.append(f"{last}format=yuv420p[v]")
     total = round(length, 3)
     n = len(clips)
-    if sound in ("beat", "phonk"):
-        args += ["-f", "lavfi", "-i", f"aevalsrc='{BEAT if sound == 'beat' else PHONK}':s=48000:d={total}"]
+    if sound in BEDS:
+        args += ["-f", "lavfi", "-i", f"aevalsrc='{BEDS[sound]}':s=48000:d={total}"]
         vol = f",volume={BED * (1.6 if sound == 'phonk' else 1)}" if voice else ""
         tone = ",lowpass=f=3500" if sound == "phonk" else ""
         chain.append(f"[{n}:a]afade=t=out:st={max(total - 0.8, 0):.3f}:d=0.8{tone},pan=stereo|c0=c0|c1=c0{vol}[bed]")

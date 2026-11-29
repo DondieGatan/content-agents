@@ -10,9 +10,13 @@ Rules the code enforces, not just the docs:
   * only a person can approve; Judge re-checks the caption at approval time, so a bad caption can never be approved;
   * Postie only ever posts a post that is scheduled AND has an approval time stamped on it;
   * a failed review sends the draft back to Quill at most MAX_AUTO_FIXES times, then it stops and waits for a person."""
+import hashlib
+from datetime import timedelta
+import json
 import os
 from urllib.parse import urlparse
 import secrets
+import shutil
 import threading
 
 import requests
@@ -241,6 +245,7 @@ class Pipeline:
                 if d["status"] != "posted":
                     self.store.update_delivery(d["id"], status="posted", posted_at=now, ref=refs.get(platform) or "posted by hand", error="")
         self.store.update_post(post_id, status="posted", posted_at=now, approved_at=post["approved_at"] or now, error="")
+        self.free_space(post_id)
         self.store.log("postie", post_id, f"Owner posted #{post_id} by hand" + (": " + ", ".join(PLATFORMS[p] for p, u in refs.items() if u) if any(refs.values()) else ""))
 
     def retry(self, post_id):
@@ -293,7 +298,7 @@ class Pipeline:
             raise ValueError("Choose at least one platform: TikTok or YouTube.")
         decoded = montage.check_photos(images)            # every photo is checked before anything is kept
         texts = [montage.clean_text(t) for t in (texts or [])][: len(decoded)]
-        sound = sound if sound in ("beat", "phonk", "none") else "beat"
+        sound = sound if sound in ("beat", "phonk", "chill", "none") else "beat"
         captions = captions if captions in ("lines", "words") else "lines"
         narration = [" ".join(str(n or "").split())[:700] for n in (narration or [])]
         if any(narration):
@@ -367,6 +372,22 @@ class Pipeline:
             self.store.update_post(post_id, status="blocked", error=f"{type(exc).__name__}: {exc}"[:300])
             self.store.log(stage, post_id, "Something went wrong: " + str(exc)[:120], level="error")
 
+    def _video_voiceover(self, post_id, settings):
+        """Echo reads the video's voiceover lines (one per part). A new folder for every new script, voice or tone, so a changed
+        line is never played from an old recording."""
+        lines = settings.get("voiceover") or []
+        if not any(lines):
+            return None
+        if self.echo is None or not self.echo.available:
+            raise ValueError("A voiceover needs the free Kokoro voice files (data/models/kokoro) or a Gemini key (GEMINI_API_KEY).")
+        key = hashlib.sha1(json.dumps([lines, settings.get("voice"), settings.get("tone")]).encode()).hexdigest()[:12]
+        out = os.path.join(self.media_dir, f"{int(post_id)}_vo_{key}")
+        with self.board.working("echo", f"Voicing #{post_id}"):
+            voice = self.echo.speak(lines, out, voice=settings.get("voice", ""), speed=tone_speed(settings.get("tone", "normal")))
+        said = sum(v["seconds"] for v in voice)
+        self.store.log("echo", post_id, f"Recorded {said:.0f} s of voiceover in {sum(1 for v in voice if v.get('path'))} lines")
+        return voice
+
     # ---- 2. Splice cuts, Proof checks, and sends it back when it knows the fix ---------------------------------------
     def _edit_loop(self, post_id) -> bool:
         post = self.store.get_post(post_id)
@@ -377,9 +398,10 @@ class Pipeline:
         settings = edit["settings"]
         for attempt in range(MAX_EDIT_FIXES + 1):
             self.store.update_post(post_id, status="editing", has_media=False)
+            voice = self._video_voiceover(post_id, settings)
             with self.board.working("splice", f"Cutting #{post_id}"):
                 report = video_editor.edit(files["source"], files["video"], settings, self.brand["handle"], files["work"],
-                                           info=edit.get("source"), brand_video=self.brand.get("video", {}))
+                                           info=edit.get("source"), brand_video=self.brand.get("video", {}), voice=voice)
             gone = f", removed {report['removed_quiet_seconds']:.1f} s of quiet" if report["removed_quiet_seconds"] else ""
             self.store.log("splice", post_id, f"Cut it to {report['output_seconds']:.1f} s in 9:16{gone}")
             self.store.update_post(post_id, status="checking_edit")
@@ -503,7 +525,7 @@ class Pipeline:
                 if p in left_out:
                     continue
                 cfg = self.brand.get("platforms", {}).get(p, {})
-                slot = now if post_now else next_slot(now, self.store.platform_times(p), cfg.get("slots", self.brand["slots"]),
+                slot = self.spaced(p, now) if post_now else next_slot(now, self.store.platform_times(p), cfg.get("slots", self.brand["slots"]),
                                                       cfg.get("daily_cap", self.brand["daily_cap"]), tz=self.tz())
                 self.store.add_delivery(post_id, p, iso(slot))
                 slots.append((p, slot))
@@ -511,7 +533,11 @@ class Pipeline:
         self.store.update_post(post_id, status="scheduled", approved_at=iso(now), scheduled_at=iso(first), error="")
         tz = self.tz()
         if post_now:
-            self.store.log("clock", post_id, "Uploading now to " + ", ".join(PLATFORMS[p] for p, _ in slots))
+            right_away = [PLATFORMS[p] for p, s in slots if s <= now]
+            later = [f"{PLATFORMS[p]} at {s.astimezone(tz).strftime('%a %I:%M %p')}" for p, s in slots if s > now]
+            self.store.log("clock", post_id, ("Uploading now to " + ", ".join(right_away) if right_away else "")
+                           + ("; " if right_away and later else "")
+                           + (f"queued {', '.join(later)} ({self.upload_gap():g} h after the last upload there)" if later else ""))
         else:
             self.store.log("clock", post_id, "Scheduled " + ", ".join(f"{PLATFORMS[p]} {s.astimezone(tz).strftime('%a %b %d, %I:%M %p')}" for p, s in slots)
                            + f" ({timezones.short_label(self.zone_name())} time)")
@@ -523,6 +549,24 @@ class Pipeline:
     def post_on_approve(self) -> bool:
         return bool(self.store.get_setting("post_on_approve", False))
 
+    def upload_gap(self) -> float:
+        """The least time between two uploads to the same platform (the owner's setting, in hours; 0 = no spacing)."""
+        try:
+            return min(max(float(self.store.get_setting("upload_gap_hours", 0) or 0), 0.0), 24.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def spaced(self, platform, now, skip=None):
+        """Right away, unless the last upload to this platform (sent or waiting) was less than the gap ago: then the gap after it."""
+        gap = self.upload_gap()
+        if not gap:
+            return now
+        times = [parse_iso(d["scheduled_at"]) for d in self.store.platform_deliveries(platform)
+                 if d["id"] != skip and d["status"] in ("scheduled", "posted") and d["scheduled_at"]]
+        if not times:
+            return now
+        return max(now, max(times) + timedelta(hours=gap))
+
     def can_post(self, platform) -> bool:
         """A live platform client posts only once its account is connected; the practice and webhook posters always can."""
         poster = self.video_posters.get(platform)
@@ -531,15 +575,59 @@ class Pipeline:
         return True
 
     def _retry_video(self, post):
-        now = self.clock()
+        now, post_now = self.clock(), self.post_on_approve()
         for d in self.store.deliveries_for(post["id"]):
             if d["status"] == "failed":
                 cfg = self.brand.get("platforms", {}).get(d["platform"], {})
-                slot = next_slot(now, self.store.platform_times(d["platform"]), cfg.get("slots", self.brand["slots"]),
-                                 cfg.get("daily_cap", self.brand["daily_cap"]), tz=self.tz())
+                slot = self.spaced(d["platform"], now, skip=d["id"]) if post_now else next_slot(now, self.store.platform_times(d["platform"]), cfg.get("slots", self.brand["slots"]),
+                                                      cfg.get("daily_cap", self.brand["daily_cap"]), tz=self.tz())
                 self.store.update_delivery(d["id"], status="scheduled", scheduled_at=iso(slot), error="")
         self.store.update_post(post["id"], status="scheduled", error="")
-        self.store.log("clock", post["id"], "Rescheduled the platforms that failed")
+        self.store.log("clock", post["id"], "Trying the platforms that failed again now" if post_now else "Rescheduled the platforms that failed")
+        if post_now:
+            self._run(lambda _pid: self.tick(), post["id"])
+
+    # ---- done: free the space a posted video takes, or remove a finished post altogether --------------------------------
+    def _post_files(self, post_id):
+        prefix = f"{int(post_id)}_"
+        names = os.listdir(self.media_dir) if os.path.isdir(self.media_dir) else []
+        return [os.path.join(self.media_dir, n) for n in names if n.startswith(prefix)]
+
+    @staticmethod
+    def _size(path):
+        if os.path.isdir(path):
+            return sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
+        return os.path.getsize(path) if os.path.exists(path) else 0
+
+    def free_space(self, post_id) -> int:
+        """A video that is posted everywhere keeps only its thumbnail and cover (and its links); the clip, the edit, the photos and
+        the voice recordings are deleted. Returns the bytes freed."""
+        post = self.store.get_post(post_id)
+        if post is None or post["kind"] != "video" or post["status"] != "posted":
+            return 0
+        keep = {f"{int(post_id)}_thumb.jpg", f"{int(post_id)}_cover.jpg"}
+        freed = 0
+        for path in self._post_files(post_id):
+            if os.path.basename(path) in keep:
+                continue
+            freed += self._size(path)
+            shutil.rmtree(path, ignore_errors=True) if os.path.isdir(path) else os.remove(path)
+        edit = dict(post["edit"] or {})
+        edit["freed"] = True
+        self.store.update_post(post_id, edit=edit)
+        if freed:
+            self.store.log("chief", post_id, f"Done: freed {freed / 1e6:.0f} MB (kept the thumbnail and the links)")
+        return freed
+
+    def remove_post(self, post_id) -> int:
+        """Delete a finished post (done or rejected) and all of its files. Nothing on TikTok or YouTube is touched."""
+        post = self._need(post_id, "posted", "rejected")
+        freed = sum(self._size(p) for p in self._post_files(post_id))
+        for path in self._post_files(post_id):
+            shutil.rmtree(path, ignore_errors=True) if os.path.isdir(path) else os.remove(path)
+        self.store.delete_post(post_id)
+        self.store.log("chief", None, f'Removed "{post["title"][:50]}" from Agent HQ ({freed / 1e6:.0f} MB freed)')
+        return freed
 
     # ---- 6. Postie delivers each platform when its time comes -------------------------------------------------------
     def paused_platforms(self):
@@ -582,6 +670,7 @@ class Pipeline:
         ds = [d for d in self.store.deliveries_for(post_id) if d["status"] != "cancelled"]
         if ds and all(d["status"] == "posted" for d in ds):
             self.store.update_post(post_id, status="posted", posted_at=iso(self.clock()), error="")
+            self.free_space(post_id)
         elif any(d["status"] == "failed" for d in ds):
             failed = [f"{PLATFORMS[d['platform']]}: {d['error']}" for d in ds if d["status"] == "failed"]
             self.store.update_post(post_id, status="failed", error="; ".join(failed)[:300])

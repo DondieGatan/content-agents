@@ -113,11 +113,45 @@
               <label>Hook line <span class="opt">first 3 seconds, optional</span> <input type="text" id="hook" maxlength="60" placeholder="Wait for the twist…"></label>
               <label class="switch"><input type="checkbox" id="jumpcuts" checked><span class="track" aria-hidden="true"></span>
                 <span class="sw-text"><b>Cut out the quiet parts</b><small>Jump cuts remove pauses and silences</small></span></label>
+              <label class="switch"><input type="checkbox" id="highlights"><span class="track" aria-hidden="true"></span>
+                <span class="sw-text"><b>Best moments</b><small>For a long clip: keeps the liveliest seconds of every part and ends on the last shot</small></span></label>
+              <fieldset class="segmented three small-seg">
+                <legend>Look</legend>
+                <label><input type="radio" name="vlook" value="none" checked><span><b>Natural</b><small>As filmed</small></span></label>
+                <label><input type="radio" name="vlook" value="bright"><span><b>Bright</b><small>Lifts a dim room</small></span></label>
+                <label><input type="radio" name="vlook" value="warm"><span><b>Warm</b><small>Bright and cosy</small></span></label>
+              </fieldset>
+              <fieldset class="segmented two small-seg">
+                <legend>Music</legend>
+                <label><input type="radio" name="vmusic" value="none" checked><span><b>Own sound</b><small>Just the clip</small></span></label>
+                <label><input type="radio" name="vmusic" value="chill"><span><b>Chill</b><small>Soft café chords</small></span></label>
+                <label><input type="radio" name="vmusic" value="beat"><span><b>Beat</b><small>Upbeat</small></span></label>
+                <label><input type="radio" name="vmusic" value="phonk"><span><b>Phonk</b><small>Dark and heavy</small></span></label>
+              </fieldset>
+              <label>Voiceover <span class="opt">optional, one line per part, read by Echo (leave a line empty for no voice)</span>
+                <textarea id="vvoiceover" rows="3" maxlength="3000" placeholder="Meet our Iced Hojicha Latte.&#10;&#10;Whisked by hand, every time."></textarea></label>
+              <label>On-screen text <span class="opt">optional, one line per part of the video</span>
+                <textarea id="labels" rows="3" maxlength="1000" placeholder="Fresh roasted hojicha&#10;Whisked by hand&#10;Poured over iced milk"></textarea></label>
             </div>
             <div id="montageopts" hidden>
               <label>On-screen text <span class="opt">one line per photo, optional</span> <textarea id="slidetexts" rows="4" maxlength="1000" placeholder="Things every player has done&#10;Said brb and never came back&#10;Fell off on the LAST jump"></textarea></label>
               <label>Voiceover <span class="opt">one line of narration per photo, read aloud by Echo</span> <textarea id="narration" rows="4" maxlength="12000" placeholder="So a stranger offered me free Robux...&#10;It was a Friday night..."></textarea></label>
-              <section class="voicebox" id="voicebox" aria-labelledby="vb-h">
+              <fieldset class="segmented two small-seg">
+                <legend>Music</legend>
+                <label><input type="radio" name="sound" value="none"><span><b>No music</b><small>Voice only</small></span></label>
+                <label><input type="radio" name="sound" value="beat" checked><span><b>Beat</b><small>Upbeat, made here</small></span></label>
+                <label><input type="radio" name="sound" value="chill"><span><b>Chill</b><small>Soft café chords</small></span></label>
+                <label><input type="radio" name="sound" value="phonk"><span><b>Phonk</b><small>Dark and heavy</small></span></label>
+              </fieldset>
+              <p class="note">The music is made by the app, so there is no copyright or licence to worry about.</p>
+              <fieldset class="segmented two small-seg">
+                <legend>Captions</legend>
+                <label><input type="radio" name="captions" value="lines" checked><span><b>Full lines</b><small>Easy to read</small></span></label>
+                <label><input type="radio" name="captions" value="words"><span><b>One word at a time</b><small>Fast, punchy style</small></span></label>
+              </fieldset>
+              <p class="note">Tip: with one word at a time, a line that is just a shout (like <b>HUSS!</b>) becomes a beat drop.</p>
+            </div>
+            <section class="voicebox" id="voicebox" aria-labelledby="vb-h">
                 <div class="vb-head">
                   <h3 id="vb-h">Voice</h3>
                   <span class="opt">Who reads your voiceover. Free, made on this computer.</span>
@@ -130,20 +164,6 @@
                 <fieldset class="voices" id="vlist"><legend>Pick a voice <span class="opt">press ▶ to hear it first</span></legend><div class="vgrid" id="vgrid"></div></fieldset>
                 <p class="msg" id="vmsg" role="status"></p>
               </section>
-              <fieldset class="segmented three small-seg">
-                <legend>Music</legend>
-                <label><input type="radio" name="sound" value="none"><span><b>No music</b><small>Voice only</small></span></label>
-                <label><input type="radio" name="sound" value="beat" checked><span><b>Beat</b><small>Upbeat, made here</small></span></label>
-                <label><input type="radio" name="sound" value="phonk"><span><b>Phonk</b><small>Dark and heavy</small></span></label>
-              </fieldset>
-              <p class="note">The music is made by the app, so there is no copyright or licence to worry about.</p>
-              <fieldset class="segmented two small-seg">
-                <legend>Captions</legend>
-                <label><input type="radio" name="captions" value="lines" checked><span><b>Full lines</b><small>Easy to read</small></span></label>
-                <label><input type="radio" name="captions" value="words"><span><b>One word at a time</b><small>Fast, punchy style</small></span></label>
-              </fieldset>
-              <p class="note">Tip: with one word at a time, a line that is just a shout (like <b>HUSS!</b>) becomes a beat drop.</p>
-            </div>
           </div>
           <button class="primary big" type="submit">Send to the agents</button>
           <p class="msg" id="formmsg" role="status"></p>

@@ -35,8 +35,9 @@ TT_TOKEN = "https://open.tiktokapis.com/v2/oauth/token/"
 TT_USER = "https://open.tiktokapis.com/v2/user/info/"
 TT_CREATOR = "https://open.tiktokapis.com/v2/post/publish/creator_info/query/"
 TT_INIT = "https://open.tiktokapis.com/v2/post/publish/video/init/"
+TT_INBOX_INIT = "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"   # "Upload to TikTok": a draft in the owner's TikTok inbox
 TT_STATUS = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
-TT_SCOPES = "user.info.basic,video.publish"
+TT_SCOPES = "user.info.basic,video.publish,video.upload"
 
 MB = 1024 * 1024
 
@@ -244,10 +245,11 @@ class TikTok:
         return out.get("data") or {}
 
     def plan_chunks(self, size):
-        """TikTok's chunk rules: a video under 5 MB goes in one piece; otherwise equal chunks of 5-64 MB, the last one taking the rest."""
-        if size < 5 * MB:
-            return size, 1
+        """TikTok's chunk rules: equal chunks of 5-64 MB, the last one taking the rest. A video no bigger than one chunk goes in one
+        piece the size of the file: a chunk size bigger than the video itself is refused ("The chunk size is invalid")."""
         chunk = min(max(self.chunk, 5 * MB), 64 * MB)
+        if size <= chunk:
+            return size, 1
         return chunk, max(1, size // chunk)
 
     def post(self, post, platform, brand, files) -> str:
@@ -263,24 +265,23 @@ class TikTok:
         size = os.path.getsize(files["video"])
         chunk, count = self.plan_chunks(size)
         cover_ms = int(((post.get("thumb") or {}).get("at") or 0) * 1000)
-        init = self._call(TT_INIT, token, {
-            "post_info": {"title": post["seo"]["tiktok"]["caption"], "privacy_level": self.privacy, "disable_duet": False,
-                          "disable_comment": False, "disable_stitch": False, "video_cover_timestamp_ms": cover_ms},
-            "source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk, "total_chunk_count": count},
-        })
+        source = {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk, "total_chunk_count": count}
+        try:
+            init = self._call(TT_INIT, token, {
+                "post_info": {"title": post["seo"]["tiktok"]["caption"], "privacy_level": self.privacy, "disable_duet": False,
+                              "disable_comment": False, "disable_stitch": False, "video_cover_timestamp_ms": cover_ms},
+                "source_info": source,
+            })
+        except PostError as exc:
+            # Until TikTok has reviewed the app it may only post straight to a private account. "Upload to TikTok" is allowed
+            # for any account: the video waits in the owner's TikTok inbox, and they tap Post in the app.
+            if "unaudited_client" not in str(exc):
+                raise
+            return self._to_inbox(token, files["video"], size, chunk, count, source)
         publish_id, upload_url = init.get("publish_id"), init.get("upload_url")
         if not publish_id or not upload_url:
             raise PostError("TikTok did not return an upload address.")
-        with open(files["video"], "rb") as f:
-            for i in range(count):
-                first = i * chunk
-                last = size - 1 if i == count - 1 else first + chunk - 1
-                f.seek(first)
-                part = f.read(last - first + 1)
-                r = self.http.put(upload_url, data=part, timeout=300, headers={
-                    "Content-Type": "video/mp4", "Content-Length": str(len(part)), "Content-Range": f"bytes {first}-{last}/{size}"})
-                if r.status_code not in (200, 201, 206):
-                    raise PostError(f"The video upload to TikTok failed at part {i + 1} of {count} (HTTP {r.status_code}).")
+        self._upload(upload_url, files["video"], size, chunk, count)
         state = "PROCESSING"
         for _ in range(6):
             status = self._call(TT_STATUS, token, {"publish_id": publish_id})
@@ -291,6 +292,40 @@ class TikTok:
                 break
             self.sleep(5)
         return f"tiktok:{publish_id} {self.privacy} {state.lower()}"
+
+    def _to_inbox(self, token, path, size, chunk, count, source):
+        try:
+            init = self._call(TT_INBOX_INIT, token, {"source_info": source})
+        except PostError as exc:
+            if "scope" in str(exc).lower():
+                raise PostError("TikTok only lets this app post to private accounts until it is reviewed, and sending a draft to "
+                                "your TikTok inbox needs one more permission: press Disconnect, then Connect TikTok again.") from None
+            raise
+        publish_id, upload_url = init.get("publish_id"), init.get("upload_url")
+        if not publish_id or not upload_url:
+            raise PostError("TikTok did not return an upload address.")
+        self._upload(upload_url, path, size, chunk, count)
+        for _ in range(6):
+            status = self._call(TT_STATUS, token, {"publish_id": publish_id})
+            state = status.get("status", "")
+            if state == "FAILED":
+                raise PostError("TikTok could not take the draft: " + str(status.get("fail_reason", "unknown reason"))[:120])
+            if state in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
+                break
+            self.sleep(5)
+        return f"tiktok:{publish_id} sent to your TikTok inbox: open TikTok, tap the notification and Post it (paste the caption)"
+
+    def _upload(self, upload_url, path, size, chunk, count):
+        with open(path, "rb") as f:
+            for i in range(count):
+                first = i * chunk
+                last = size - 1 if i == count - 1 else first + chunk - 1
+                f.seek(first)
+                part = f.read(last - first + 1)
+                r = self.http.put(upload_url, data=part, timeout=300, headers={
+                    "Content-Type": "video/mp4", "Content-Length": str(len(part)), "Content-Range": f"bytes {first}-{last}/{size}"})
+                if r.status_code not in (200, 201, 206):
+                    raise PostError(f"The video upload to TikTok failed at part {i + 1} of {count} (HTTP {r.status_code}).")
 
 
 def new_oauth_state():

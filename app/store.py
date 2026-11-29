@@ -259,6 +259,10 @@ class Store:
                              "AND status IN ('scheduled', 'posted', 'failed')", (platform,)).fetchall()
         return [parse_iso(r["scheduled_at"]) for r in rows]
 
+    def platform_deliveries(self, platform: str):
+        with self._conn() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM deliveries WHERE platform = ?", (platform,))]
+
     def recent_deliveries(self, platform: str, limit: int = 5):
         with self._conn() as c:
             rows = c.execute("SELECT * FROM deliveries WHERE platform = ? AND status IN ('posted', 'failed') "
@@ -348,6 +352,11 @@ class Store:
         with self._conn() as c:
             rows = c.execute(f"SELECT * FROM ideas WHERE status IN ({marks}) ORDER BY meeting_id DESC, id ASC LIMIT ?", (*statuses, limit))
             return [self._idea(r) for r in rows]
+
+    def delete_post(self, post_id: int):
+        with self._conn() as c:
+            c.execute("DELETE FROM deliveries WHERE post_id = ?", (post_id,))
+            c.execute("DELETE FROM posts WHERE id = ?", (post_id,))
 
     def set_idea_status(self, idea_id: int, status: str):
         with self._conn() as c:

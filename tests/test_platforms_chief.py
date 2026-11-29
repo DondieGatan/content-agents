@@ -131,7 +131,7 @@ def test_tiktok_connect_and_a_declined_consent(live):
     app, client, http = live(tiktok_routes())
     url = client.post("/api/connect/tiktok", headers=HDR).get_json()["url"]
     q = parse_qs(urlparse(url).query)
-    assert q["scope"] == ["user.info.basic,video.publish"] and q["client_key"] == ["tt-key"]
+    assert q["scope"] == ["user.info.basic,video.publish,video.upload"] and q["client_key"] == ["tt-key"]
     assert "connect=declined" in client.get(f"/connect/tiktok/callback?state={q['state'][0]}&error=access_denied").headers["Location"]
     connect(client, "tiktok")
     assert state(client)["platforms"]["tiktok"]["account"] == "sampletea"
@@ -189,6 +189,9 @@ def test_tiktok_uploads_in_chunks_with_the_cover_moment_and_private_by_default(t
     puts = [k["headers"]["Content-Range"] for m, u, k in http.calls if m == "PUT"]
     assert puts == [f"bytes 0-{5 * MB - 1}/{12 * MB + 5}", f"bytes {5 * MB}-{12 * MB + 4}/{12 * MB + 5}"]   # the last chunk takes the rest
     assert tt.plan_chunks(3 * MB) == (3 * MB, 1)
+    assert TikTok(store, "k", "s", "https://x/cb").plan_chunks(7 * MB + 123) == (7 * MB + 123, 1)   # smaller than a 10 MB chunk: one piece
+    chunk, count = tt.plan_chunks(150 * MB)
+    assert 5 * MB <= chunk <= 64 * MB and count == (150 * MB) // chunk and 150 * MB - chunk * (count - 1) <= 128 * MB
 
 
 def test_tiktok_refuses_what_the_account_does_not_allow(tmp_path, video_file):
@@ -325,3 +328,24 @@ def test_the_board_remembers_a_task_that_ended_between_two_refreshes():
     t[0] += 1.5
     snap = board.snapshot()["proof"]
     assert snap["state"] == "idle" and snap["idle_for"] == 1.5 and snap["last_task"] == "Checking #7"
+
+
+def test_tiktok_sends_a_draft_to_the_inbox_when_the_app_may_not_post_to_a_public_account(tmp_path, video_file):
+    store = Store(str(tmp_path / "s.db"))
+    store.save_connection("tiktok", {"access_token": "TT", "expires_at": 9e12}, "m")
+    refused = Resp(403, {"error": {"code": "unaudited_client_can_only_post_to_private_accounts", "message": "review first"}})
+    routes = [("inbox/video/init", lambda m, u, k: Resp(200, {"data": {"publish_id": "P9", "upload_url": "https://upload.tiktok.example/u9"},
+                                                            "error": {"code": "ok"}})),
+              ("video/init", lambda m, u, k: refused),
+              ("status/fetch", lambda m, u, k: Resp(200, {"data": {"status": "SEND_TO_USER_INBOX"}, "error": {"code": "ok"}})),
+              *tiktok_routes()]
+    http = FakeHTTP(routes)
+    ref = TikTok(store, "k", "s", "https://x/cb", http=http, sleep=lambda s: None).post(a_post(), "tiktok", {}, video_file)
+    assert ref.startswith("tiktok:P9 sent to your TikTok inbox")
+    inbox = next(k for m, u, k in http.calls if "inbox/video/init" in u)["json"]
+    assert inbox == {"source_info": {"source": "FILE_UPLOAD", "video_size": 12 * MB + 5, "chunk_size": 10 * MB, "total_chunk_count": 1}}
+    assert any(m == "PUT" and "u9" in u for m, u, k in http.calls)
+    no_scope = [("inbox/video/init", lambda m, u, k: Resp(401, {"error": {"code": "scope_not_authorized", "message": "x"}})),
+                ("video/init", lambda m, u, k: refused), *tiktok_routes()]
+    with pytest.raises(PostError, match="Connect TikTok again"):
+        TikTok(store, "k", "s", "https://x/cb", http=FakeHTTP(no_scope), sleep=lambda s: None).post(a_post(), "tiktok", {}, video_file)

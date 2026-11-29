@@ -140,3 +140,18 @@ def grab_frame(path: str, at: float, out_path: str, width: int = 540) -> bool:
     proc = run(["-protocol_whitelist", "file", "-ss", f"{max(0.0, at):.3f}", "-i", path, "-frames:v", "1",
                 "-vf", f"scale={width}:-2", "-q:v", "3", "-y", out_path], timeout=60)
     return proc.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 0
+
+
+def motion(path: str, fps: int = 2) -> list:
+    """How much the picture changes at each sample (fps per second), from tiny grey frames: a cheap way to find the busy moments
+    (whisking, pouring) in a long clip. Returns one number per sample; the first is 0."""
+    w, h = 32, 56
+    proc = run([*input_args(path), "-vf", f"fps={fps},scale={w}:{h},format=gray", "-f", "rawvideo", "-"])
+    data = proc.stdout or b""
+    size = w * h
+    frames = [data[i:i + size] for i in range(0, len(data) - size + 1, size)]
+    out, prev = [], None
+    for f in frames:
+        out.append(0.0 if prev is None else sum(abs(a - b) for a, b in zip(f[::3], prev[::3])) / (size / 3))
+        prev = f
+    return out

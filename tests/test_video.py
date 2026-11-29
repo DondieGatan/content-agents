@@ -273,3 +273,103 @@ def test_live_posting_leaves_out_a_platform_that_is_not_connected(make_app, clip
     p = post_of(c, pid)
     assert [d["platform"] for d in p["deliveries"]] == ["youtube"]
     assert any("TikTok is not connected yet" in e["message"] for e in state(c)["events"])
+
+
+def test_best_moments_cover_the_whole_clip_and_end_on_its_last_shot():
+    s = video_editor.clean_settings({"highlights": True, "max_seconds": 60}, {"video": {"max_seconds": 60}})
+    motion = [0.0] * (2 * 513)
+    for i in range(860, 880):          # something happens around 430-440 s (the pour)
+        motion[i] = 50.0
+    pieces = video_editor.highlight_plan(513.0, motion, s)
+    assert len(pieces) == 13 and abs(sum(b - a for a, b in pieces) - 60) < 0.05
+    assert pieces[0][0] < 40 and pieces[-1][1] == 513.0                       # from the start to the very end
+    assert sum(max(0, min(b, 440) - max(a, 430)) for a, b in pieces) >= 3       # the busy moment is kept
+    assert all(b0 <= a1 for (_, b0), (a1, _) in zip(pieces, pieces[1:]))      # in order, no overlaps
+    assert video_editor.highlight_plan(40.0, [], s) == [(0.0, 40.0)]           # short enough: kept whole
+
+
+def test_ad_settings_are_checked():
+    s = video_editor.clean_settings({"highlights": "1", "music": "jazz", "labels": "Line one\n\n  Line   two  \n" + "x" * 90},
+                                    {"video": {}})
+    assert s["highlights"] is True and s["music"] == "none" and s["labels"] == ["Line one", "Line two", "x" * 70]
+    assert video_editor.clean_settings({"highlights": "0", "music": "phonk"}, {"video": {}})["highlights"] is False
+
+
+def test_a_long_clip_becomes_its_best_moments_with_music_and_text(client, clips):
+    pid = send(client, clips["mostly_quiet"], max_seconds="5", highlights="1", music="beat", labels="Part one\nPart two").get_json()["id"]
+    p = post_of(client, pid)
+    assert p["status"] == "ready_for_approval", (p["status"], p["error"])
+    r = p["edit"]["report"]
+    assert r["best_moments"] is True and r["music"] == "beat" and r["labels"] == 2
+    assert 4.5 <= p["edit"]["measured"]["seconds"] <= 5.5 and abs(p["edit"]["measured"]["lufs"] - -14) < 2
+
+
+def test_look_music_and_voiceover_settings_are_checked():
+    s = video_editor.clean_settings({"look": "warm", "music": "chill", "voiceover": "First line\n\nThird line\n\n", "voice": "af_heart!",
+                                     "tone": "calm"}, {"video": {}})
+    assert s["look"] == "warm" and s["music"] == "chill" and s["voiceover"] == ["First line", "", "Third line"]
+    assert s["voice"] == "af_heart" and s["tone"] == "calm"
+    assert video_editor.clean_settings({"look": "neon", "voiceover": "\n\n"}, {"video": {}})["look"] == "none"
+    assert video_editor.clean_settings({"voiceover": "\n\n"}, {"video": {}})["voiceover"] == []
+
+
+def test_a_video_gets_its_look_music_and_a_voiceover_from_echo(make_app, clips):
+    from tests.test_montage import tone
+    said = []
+    app = make_app(VOICE_ENGINE="kokoro", GENERATE_VOICE=lambda t: said.append(t) or tone(0.8))
+    c = app.test_client(); c.environ_base["REMOTE_ADDR"] = "127.0.0.1"
+    pid = send(c, clips["mostly_quiet"], max_seconds="5", highlights="1", music="chill", look="warm",
+               voiceover="Meet our new drink.\n\nOrder in our DM.").get_json()["id"]
+    p = post_of(c, pid)
+    assert p["status"] == "ready_for_approval", (p["status"], p["error"])
+    r = p["edit"]["report"]
+    assert r["look"] == "warm" and r["music"] == "chill" and r["voiceover_lines"] == 2
+    assert said == ["Meet our new drink.", "Order in our DM."]                     # the empty line is no voice, not an empty recording
+    assert any("Recorded" in e["message"] and e["agent"] == "echo" for e in state(c)["events"])
+    assert abs(p["edit"]["measured"]["lufs"] - -14) <= 3                       # Proof's tolerance (a 5 s test tone is a hard case)
+    # a changed script is recorded again, never played from the old recording
+    assert c.post(f"/api/posts/{pid}/recut", headers=HDR, json={"settings": {"voiceover": "A different line."}}).status_code == 200
+    assert said[-1] == "A different line."
+
+
+def test_a_posted_video_frees_its_space_and_a_finished_post_can_be_removed(client, app, clips, clock):
+    pid = send(client, clips["talk"]).get_json()["id"]
+    media = app.extensions["hq"]["media_dir"]
+    assert client.post(f"/api/posts/{pid}/approve", headers=HDR).status_code == 200
+    clock.now += timedelta(days=2)
+    client.post("/api/tick", headers=HDR)
+    p = post_of(client, pid)
+    left = sorted(n for n in os.listdir(media) if n.startswith(f"{pid}_"))
+    assert p["status"] == "posted" and p["edit"]["freed"] is True
+    assert left == [f"{pid}_cover.jpg", f"{pid}_thumb.jpg"]                     # the clip and the edit are gone, the picture stays
+    assert any("Done: freed" in e["message"] for e in state(client)["events"])
+    assert client.post(f"/api/posts/{pid}/remove", headers=HDR).get_json() == {"ok": True, "removed": pid}
+    assert all(q["id"] != pid for q in state(client)["posts"]) and not any(n.startswith(f"{pid}_") for n in os.listdir(media))
+    other = send(client, clips["talk"]).get_json()["id"]
+    assert client.post(f"/api/posts/{other}/remove", headers=HDR).status_code == 409   # only done or rejected posts can be removed
+
+
+def test_approved_videos_are_spaced_out_on_each_platform(client, app, clips, clock):
+    assert client.post("/api/settings/post_on_approve", headers=HDR, json={"on": True}).status_code == 200
+    assert client.post("/api/settings/upload_gap", headers=HDR, json={"hours": 4}).get_json() == {"upload_gap_hours": 4.0}
+    assert state(client)["brand"]["upload_gap_hours"] == 4.0
+    first = send(client, clips["talk"], title="First").get_json()["id"]
+    second = send(client, clips["talk"], title="Second").get_json()["id"]
+    client.post(f"/api/posts/{first}/approve", headers=HDR)
+    client.post(f"/api/posts/{second}/approve", headers=HDR)
+    a, b = post_of(client, first), post_of(client, second)
+    assert a["status"] == "posted"                                               # the first goes out right away
+    assert b["status"] == "scheduled" and all(d["status"] == "scheduled" for d in b["deliveries"])
+    for d in b["deliveries"]:
+        gap = video_editor_parse(d["scheduled_at"]) - video_editor_parse(next(x for x in a["deliveries"] if x["platform"] == d["platform"])["scheduled_at"])
+        assert abs(gap.total_seconds() - 4 * 3600) < 5                            # 4 hours after the first, on the same platform
+    assert any("queued" in e["message"] for e in state(client)["events"])
+    clock.now += timedelta(hours=4, minutes=1)
+    client.post("/api/tick", headers=HDR)
+    assert post_of(client, second)["status"] == "posted"
+    assert client.post("/api/settings/upload_gap", headers=HDR, json={"hours": "lots"}).status_code == 400
+
+
+def video_editor_parse(ts):
+    from app.store import parse_iso
+    return parse_iso(ts)

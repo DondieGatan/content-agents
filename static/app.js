@@ -8,7 +8,7 @@ const getKey = () => { try { return sessionStorage.getItem(KEY_STORE) || ""; } c
 const NEEDS = ["ready_for_approval", "blocked"];
 const LABEL = {
   new: "received", editing: "editing", checking_edit: "checking the edit", thumbnail: "making thumbnails", drafting: "writing",
-  reviewing: "reviewing", ready_for_approval: "needs your OK", blocked: "needs you", scheduled: "scheduled", posted: "posted",
+  reviewing: "reviewing", ready_for_approval: "needs your OK", blocked: "needs you", scheduled: "scheduled", posted: "done ✓",
   failed: "failed", rejected: "rejected",
 };
 const PLAT = { tiktok: "TikTok", youtube: "YouTube Shorts" };
@@ -227,7 +227,7 @@ function renderTop(m) {
 }
 
 function renderSchedule(b) {
-  const box = $("schedule"), sig = JSON.stringify([b.slots, b.platform_slots, b.platform_caps, b.daily_cap, b.time_zone, b.post_on_approve]);
+  const box = $("schedule"), sig = JSON.stringify([b.slots, b.platform_slots, b.platform_caps, b.daily_cap, b.time_zone, b.post_on_approve, b.upload_gap_hours]);
   if (box.dataset.sig === sig || box.contains(document.activeElement) && ["SELECT", "INPUT"].includes(document.activeElement.tagName)) return;
   box.dataset.sig = sig;
   const tz = b.time_zone || { name: "Asia/Manila", short: "Manila", label: "Philippines: Manila (UTC+8)" };
@@ -266,6 +266,19 @@ function renderSchedule(b) {
       return el("label", { className: "switch postnow" }, box2, el("span", { className: "track", "aria-hidden": "true" }),
         el("span", { className: "sw-text" }, el("b", { textContent: "Upload as soon as I approve" }),
           el("small", { textContent: "Off: Clock waits for the next posting time above" })));
+    })(),
+    (() => {
+      const gap = el("input", { type: "number", min: 0, max: 24, step: 0.5, value: b.upload_gap_hours || 0, className: "num", id: "uploadgap" });
+      const save = el("button", { type: "button", className: "small", textContent: "Save" });
+      save.onclick = async () => {
+        try {
+          const r = await api("/api/settings/upload_gap", "POST", { hours: gap.value });
+          tzmsg.textContent = r.upload_gap_hours ? `Uploads to the same platform now wait at least ${r.upload_gap_hours} hours after the last one.`
+            : "Uploads are no longer spaced out."; tzmsg.className = "msg ok";
+          await refresh(true);
+        } catch (e) { tzmsg.textContent = e.message; tzmsg.className = "msg err"; }
+      };
+      return el("div", { className: "row gaprow" }, el("label", { className: "inline", htmlFor: "uploadgap" }, "Space uploads at least ", gap, " hours apart"), save);
     })(),
     tzmsg,
   );
@@ -480,6 +493,12 @@ function tailButtons(p, body, msg) {
     row.append(mine);
   }
   if (p.status === "scheduled") { const r = el("button", { className: "danger small", textContent: "Cancel" }); r.onclick = () => act(r, `/api/posts/${p.id}/reject`, null, msg); row.append(r); }
+  if (["posted", "rejected"].includes(p.status)) {
+    const r = el("button", { type: "button", className: "small", textContent: "Remove" });
+    r.title = "Delete it from Agent HQ (nothing on TikTok or YouTube is touched)";
+    r.onclick = () => act(r, `/api/posts/${p.id}/remove`, null, msg);
+    row.append(r);
+  }
   if (row.childNodes.length) body.append(row);
 }
 
@@ -520,7 +539,7 @@ function videoCard(p, full) {
   const framed = p.has_media && p.thumb && p.thumb.at !== undefined;   // Frame has made the cover and thumbnail
   if (framed) setSrc(cover, `/api/media/${p.id}/cover`, bust);
   const left = el("div", { className: "media" }, cover);
-  if (p.has_media) {
+  if (p.has_media && !(p.edit || {}).freed) {   // a done video keeps only its thumbnail and links
     const watch = el("button", { type: "button", className: "small", textContent: "Watch the edit" });
     watch.onclick = async () => {
       watch.disabled = true;
@@ -543,7 +562,8 @@ function videoCard(p, full) {
     el("b", { textContent: PLAT[d.platform] }),
     ` ${d.status}${d.posted_at ? " " + when.format(new Date(d.posted_at)) : d.scheduled_at ? " for " + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`,
     ...(d.status === "posted" && /^https:\/\//.test(d.ref || "") ? [" · ", el("a", { href: d.ref, target: "_blank", rel: "noopener", textContent: "Open" })]
-      : d.status === "posted" && d.ref === "posted by hand" ? [" (by hand)"] : []))));
+      : d.status === "posted" && d.ref === "posted by hand" ? [" (by hand)"]
+      : d.status === "posted" && /inbox/.test(d.ref || "") ? [" · waiting in your TikTok inbox: open TikTok and tap Post"] : []))));
 
   if (full) {
     const seo = p.seo || {}, fields = {};
@@ -587,11 +607,22 @@ function videoCard(p, full) {
     const te = el("input", { type: "number", min: 0, step: 0.5, value: s.trim_end || 0, className: "num", "aria-label": "Seconds to cut from the end" });
     const jc = el("input", { type: "checkbox", checked: s.jump_cuts !== false });
     const hook = el("input", { type: "text", maxLength: 60, value: s.hook || "", placeholder: "Hook line", "aria-label": "Hook line" });
+    const labels = el("textarea", { rows: 4, maxLength: 1000, value: (s.labels || []).join(String.fromCharCode(10)), placeholder: "On-screen text, one line per part",
+      "aria-label": "On-screen text, one line per part of the video" });
+    const vo = el("textarea", { rows: 4, maxLength: 3000, value: (s.voiceover || []).join(String.fromCharCode(10)),
+      placeholder: "Voiceover, one line per part", "aria-label": "Voiceover, one line per part (an empty line means no voice)" });
+    const pick = (name, value, opts) => el("select", { "aria-label": name }, ...opts.map(([v, t]) => el("option", { value: v, textContent: t, selected: v === value })));
+    const lookSel = pick("Look", s.look || "none", [["none", "Natural"], ["bright", "Bright"], ["warm", "Warm"]]);
+    const musicSel = pick("Music", s.music || "none", [["none", "Own sound"], ["chill", "Chill"], ["beat", "Beat"], ["phonk", "Phonk"]]);
     const recut = el("button", { textContent: "Ask Splice for a new cut" });
-    recut.onclick = () => act(recut, `/api/posts/${p.id}/recut`, { settings: { trim_start: ts.value, trim_end: te.value, jump_cuts: jc.checked, hook: hook.value } }, msg);
+    recut.onclick = () => act(recut, `/api/posts/${p.id}/recut`, { settings: { trim_start: ts.value, trim_end: te.value, jump_cuts: jc.checked, hook: hook.value,
+      labels: labels.value, voiceover: vo.value, look: lookSel.value, music: musicSel.value } }, msg);
     body.append(el("details", { className: "recut" }, el("summary", { textContent: "Change the cut or the thumbnail" }),
       el("div", { className: "row" }, el("label", { className: "inline" }, "Cut from start (s) ", ts), el("label", { className: "inline" }, "from end (s) ", te),
         el("label", { className: "inline" }, jc, " jump cuts")),
+      el("label", {}, "On-screen text ", el("span", { className: "opt", textContent: "one line per part" }), labels),
+      el("label", {}, "Voiceover ", el("span", { className: "opt", textContent: "one line per part, read by Echo" }), vo),
+      el("div", { className: "row" }, el("label", { className: "inline" }, "Look ", lookSel), el("label", { className: "inline" }, "Music ", musicSel)),
       el("div", { className: "row" }, hook, recut),
       (() => {
         const at = el("input", { type: "number", min: 0, step: 0.5, value: (p.thumb || {}).at || 0, className: "num", "aria-label": "Thumbnail moment in seconds" });
@@ -610,13 +641,15 @@ const card = (p, full) => (p.kind === "video" ? videoCard(p, full) : photoCard(p
 
 let lastShown = "";
 let showRejected = false;
+let showDone = false;
 function renderPosts(posts) {
   const needs = posts.filter((p) => NEEDS.includes(p.status));
   const rejected = posts.filter((p) => p.status === "rejected");
-  const rest = posts.filter((p) => !NEEDS.includes(p.status) && (showRejected || p.status !== "rejected"));
+  const done = posts.filter((p) => p.status === "posted");
+  const rest = posts.filter((p) => !NEEDS.includes(p.status) && (showRejected || p.status !== "rejected") && (showDone || p.status !== "posted"));
   $("needcount").textContent = needs.length;
   $("navcount").textContent = needs.length;
-  const sig = JSON.stringify([showRejected, ...posts.map((p) => [p.id, p.status, p.caption, p.issues, p.scheduled_at, p.posted_at, p.error, p.notes, p.seo, p.edit, p.thumb, p.deliveries, p.revisions])]);
+  const sig = JSON.stringify([showRejected, showDone, ...posts.map((p) => [p.id, p.status, p.caption, p.issues, p.scheduled_at, p.posted_at, p.error, p.notes, p.seo, p.edit, p.thumb, p.deliveries, p.revisions])]);
   if (sig === lastShown) return;
   const active = document.activeElement;
   if (active && ($("needs").contains(active) || $("rest").contains(active)) && ["TEXTAREA", "INPUT"].includes(active.tagName)) return; // do not wipe what you are typing
@@ -625,12 +658,19 @@ function renderPosts(posts) {
   const nodes = (list, full, empty) => (list.length ? list.map((p) => card(p, full)) : [el("p", { className: "empty", textContent: empty })]);
   $("needs").replaceChildren(...nodes(needs, true, "Nothing is waiting for you."));
   $("rest").replaceChildren(...nodes(rest, false, "Nothing scheduled yet."));
+  const links = el("div", { className: "row" });
+  if (done.length) {
+    const t = el("button", { type: "button", className: "small linkbtn", textContent: showDone ? "Hide done posts" : `Show done posts (${done.length})` });
+    t.onclick = () => { showDone = !showDone; lastShown = ""; renderPosts(model.posts); };
+    links.append(t);
+  }
   if (rejected.length) {
     const t = el("button", { type: "button", className: "small linkbtn",
       textContent: showRejected ? "Hide rejected posts" : `Show rejected posts (${rejected.length})` });
     t.onclick = () => { showRejected = !showRejected; lastShown = ""; renderPosts(model.posts); };
-    $("rest").append(t);
+    links.append(t);
   }
+  if (links.childNodes.length) $("rest").append(links);
 }
 
 async function refresh(force) {
@@ -649,6 +689,7 @@ function showKind() {
   $("videoopts").hidden = k === "photo";
   $("clipopts").hidden = k !== "video";
   $("montageopts").hidden = k !== "montage";
+  $("translate").hidden = k !== "montage";
   file.multiple = k === "montage";
   file.accept = k === "video" ? "video/mp4,video/quicktime,video/webm" : "image/jpeg,image/png,image/webp";
   $("filelabel").querySelector(".dz-title").textContent = { photo: "Photo", video: "Video (MP4, MOV or WebM, up to 200 MB)", montage: "Photos (2 to 30, in order)" }[k];
@@ -689,6 +730,15 @@ $("new").addEventListener("submit", async (ev) => {
     fd.append("video", file);
     document.querySelectorAll("input[name=platforms]:checked").forEach((c) => fd.append("platforms", c.value));
     fd.append("hook", $("hook").value); fd.append("jump_cuts", $("jumpcuts").checked ? "1" : "0");
+    fd.append("highlights", $("highlights").checked ? "1" : "0");
+    fd.append("look", document.querySelector("input[name=vlook]:checked").value);
+    if ($("vvoiceover").value.trim()) {
+      fd.append("voiceover", $("vvoiceover").value);
+      if (pickedVoice()) fd.append("voice", pickedVoice());
+      fd.append("tone", pickedTone());
+    }
+    fd.append("music", document.querySelector("input[name=vmusic]:checked").value);
+    if ($("labels").value.trim()) fd.append("labels", $("labels").value);
     msg.className = "msg"; msg.textContent = "Uploading to Splice…";
   } else {
     fd.append("image", file);

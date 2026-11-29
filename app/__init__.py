@@ -108,6 +108,9 @@ def create_app(config=None):
     team = TeamRoom(store, board, brand, cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_TEAM"], clock=cfg["CLOCK"],
                     synchronous=cfg["SYNC"], chief=chief)
     team.recover()
+    for done in store.posts_in(("posted",)):   # videos posted before "done frees the space" existed
+        if done["kind"] == "video" and not (done["edit"] or {}).get("freed"):
+            pipeline.free_space(done["id"])
     oauth_states = {}  # state -> (platform, verifier, created): single use, ten minutes
     app.extensions["hq"] = {"store": store, "board": board, "pipeline": pipeline, "brand": brand, "media_dir": media_dir, "poster": poster,
                             "chief": chief, "clients": clients, "video_mode": mode,
@@ -190,7 +193,8 @@ def create_app(config=None):
                    "platform_caps": {k: v.get("daily_cap", brand["daily_cap"]) for k, v in brand.get("platforms", {}).items()},
                    "time_zone": {"name": pipeline.zone_name(), "label": timezones.ZONES[timezones.check(pipeline.zone_name())][0],
                                  "short": timezones.short_label(pipeline.zone_name()), "offset": timezones.ZONES[pipeline.zone_name()][1]},
-                   "time_zones": timezones.listing(), "post_on_approve": pipeline.post_on_approve()},
+                   "time_zones": timezones.listing(), "post_on_approve": pipeline.post_on_approve(),
+                   "upload_gap_hours": pipeline.upload_gap()},
             poster=poster.name, video_posting=mode, ai=bool(cfg["GEMINI_API_KEY"] or cfg["GENERATE"]),
             voice=echo.available, voice_engine=echo.engine, agents=agents, counts=counts,
             needs_you=needs_you, posts=posts, events=store.events(40), platforms=platforms, chief=chief.last, team=team.state(),
@@ -235,6 +239,15 @@ def create_app(config=None):
             settings["jump_cuts"] = request.form["jump_cuts"] == "1"
         if request.form.get("max_seconds"):
             settings["max_seconds"] = request.form["max_seconds"]
+        if request.form.get("highlights") in ("0", "1"):
+            settings["highlights"] = request.form["highlights"] == "1"
+        if request.form.get("music"):
+            settings["music"] = request.form["music"]
+        if request.form.get("labels"):
+            settings["labels"] = request.form["labels"]
+        for key in ("look", "voiceover", "voice", "tone"):
+            if request.form.get(key):
+                settings[key] = request.form[key]
         post_id = pipeline.submit_video(request.form.get("title", ""), request.form.get("brief", ""), upload.read(),
                                         request.form.getlist("platforms"), settings)
         return jsonify(id=post_id), 202
@@ -272,6 +285,17 @@ def create_app(config=None):
         set_keys(clients[platform], key_id, secret)
         store.log("postie", None, f"Owner added the {PLATFORMS[platform]} app keys")
         return jsonify(ok=True, configured=clients[platform].configured)
+
+    @app.post("/api/settings/upload_gap")
+    @guarded
+    def set_upload_gap():
+        try:
+            hours = min(max(float((request.get_json(silent=True) or {}).get("hours", 0)), 0.0), 24.0)
+        except (TypeError, ValueError):
+            raise ValueError("The spacing must be a number of hours (0 to 24).") from None
+        store.set_setting("upload_gap_hours", hours)
+        store.log("clock", None, f"Uploads to the same platform are now at least {hours:g} h apart" if hours else "Uploads are no longer spaced out")
+        return jsonify(upload_gap_hours=hours)
 
     @app.post("/api/settings/post_on_approve")
     @guarded
@@ -371,10 +395,13 @@ def create_app(config=None):
                 pipeline.edit_seo(post_id, body.get("seo") or {})
             elif name == "posted":
                 pipeline.mark_posted(post_id, body.get("links") or {})
+            elif name == "remove":
+                pipeline.remove_post(post_id)
+                return jsonify(ok=True, removed=post_id)
             return jsonify(ok=True, post=store.get_post(post_id))
         return run
 
-    for n in ("approve", "revise", "caption", "reject", "retry", "recut", "thumbnail", "seo", "posted"):
+    for n in ("approve", "revise", "caption", "reject", "retry", "recut", "thumbnail", "seo", "posted", "remove"):
         action(n)
 
     # ---- the manager -------------------------------------------------------------------------------------------
