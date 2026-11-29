@@ -35,6 +35,7 @@ TT_TOKEN = "https://open.tiktokapis.com/v2/oauth/token/"
 TT_USER = "https://open.tiktokapis.com/v2/user/info/"
 TT_CREATOR = "https://open.tiktokapis.com/v2/post/publish/creator_info/query/"
 TT_INIT = "https://open.tiktokapis.com/v2/post/publish/video/init/"
+INBOX_REF = "sent to your TikTok inbox: open TikTok, tap the notification and Post it (paste the caption)"
 TT_INBOX_INIT = "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"   # "Upload to TikTok": a draft in the owner's TikTok inbox
 TT_STATUS = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
 TT_SCOPES = "user.info.basic,video.publish,video.upload"
@@ -256,8 +257,6 @@ class TikTok:
         token = self._token()
         info = self._call(TT_CREATOR, token, {})
         options = info.get("privacy_level_options") or []
-        if self.privacy not in options:
-            raise PostError(f"TikTok does not offer {self.privacy} for this account (it offers {', '.join(options) or 'nothing'}).")
         seconds = (post.get("edit") or {}).get("measured", {}).get("seconds", 0)
         limit = info.get("max_video_post_duration_sec")
         if limit and seconds > limit:
@@ -266,6 +265,10 @@ class TikTok:
         chunk, count = self.plan_chunks(size)
         cover_ms = int(((post.get("thumb") or {}).get("at") or 0) * 1000)
         source = {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk, "total_chunk_count": count}
+        if self.privacy not in options:
+            # TikTok does not let this app post with the chosen privacy yet (a public post needs TikTok's review of the app):
+            # the video goes to the owner's TikTok inbox, where they post it with any privacy they like.
+            return self._to_inbox(token, files["video"], size, chunk, count, source)
         try:
             init = self._call(TT_INIT, token, {
                 "post_info": {"title": post["seo"]["tiktok"]["caption"], "privacy_level": self.privacy, "disable_duet": False,
@@ -313,7 +316,7 @@ class TikTok:
             if state in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
                 break
             self.sleep(5)
-        return f"tiktok:{publish_id} sent to your TikTok inbox: open TikTok, tap the notification and Post it (paste the caption)"
+        return f"tiktok:{publish_id} {INBOX_REF}"
 
     def _upload(self, upload_url, path, size, chunk, count):
         with open(path, "rb") as f:

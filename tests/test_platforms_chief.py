@@ -197,8 +197,9 @@ def test_tiktok_uploads_in_chunks_with_the_cover_moment_and_private_by_default(t
 def test_tiktok_refuses_what_the_account_does_not_allow(tmp_path, video_file):
     store = Store(str(tmp_path / "s.db"))
     store.save_connection("tiktok", {"access_token": "TT", "expires_at": 9e12}, "m")
-    with pytest.raises(PostError, match="does not offer SELF_ONLY"):
-        TikTok(store, "k", "s", "u", http=FakeHTTP(tiktok_routes(options=("PUBLIC_TO_EVERYONE",)))).post(a_post(), "tiktok", {}, video_file)
+    public = TikTok(store, "k", "s", "u", privacy="PUBLIC_TO_EVERYONE", http=FakeHTTP(tiktok_routes(options=("SELF_ONLY",))),
+                    sleep=lambda s: None).post(a_post(), "tiktok", {}, video_file)
+    assert "sent to your TikTok inbox" in public          # public is not allowed yet: the owner posts it from the inbox
     with pytest.raises(PostError, match="up to 10 s"):
         TikTok(store, "k", "s", "u", http=FakeHTTP(tiktok_routes(max_seconds=10))).post(a_post(), "tiktok", {}, video_file)
     store.delete_connection("tiktok")

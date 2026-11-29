@@ -108,6 +108,11 @@ def create_app(config=None):
     team = TeamRoom(store, board, brand, cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_TEAM"], clock=cfg["CLOCK"],
                     synchronous=cfg["SYNC"], chief=chief)
     team.recover()
+    for p in store.posts_in(("posted",)):   # TikTok drafts counted as posted before the "inbox" state existed
+        for d in store.deliveries_for(p["id"]):
+            if d["status"] == "posted" and "sent to your TikTok inbox" in (d["ref"] or ""):
+                store.update_delivery(d["id"], status="inbox")
+                store.update_post(p["id"], status="scheduled")
     for done in store.posts_in(("posted",)):   # videos posted before "done frees the space" existed
         if done["kind"] == "video" and not (done["edit"] or {}).get("freed"):
             pipeline.free_space(done["id"])

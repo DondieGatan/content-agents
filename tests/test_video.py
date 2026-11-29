@@ -373,3 +373,28 @@ def test_approved_videos_are_spaced_out_on_each_platform(client, app, clips, clo
 def video_editor_parse(ts):
     from app.store import parse_iso
     return parse_iso(ts)
+
+
+def test_a_tiktok_inbox_draft_waits_for_the_owner_and_keeps_its_files(client, app, clips):
+    from app.platforms import INBOX_REF
+
+    class InboxTikTok:
+        def post(self, post, platform, brand, files):
+            return f"tiktok:P1 {INBOX_REF}"
+
+    app.extensions["hq"]["pipeline"].video_posters["tiktok"] = InboxTikTok()
+    client.post("/api/settings/post_on_approve", headers=HDR, json={"on": True})
+    pid = send(client, clips["talk"]).get_json()["id"]
+    client.post(f"/api/posts/{pid}/approve", headers=HDR)
+    p = post_of(client, pid)
+    status = {d["platform"]: d["status"] for d in p["deliveries"]}
+    assert status == {"tiktok": "inbox", "youtube": "posted"} and p["status"] == "scheduled"   # not done: TikTok still needs the owner
+    media = app.extensions["hq"]["media_dir"]
+    assert os.path.exists(os.path.join(media, f"{pid}_video.mp4")) and not p["edit"].get("freed")
+    assert any("inbox" in e["message"] for e in state(client)["events"])
+    client.post("/api/tick", headers=HDR)
+    assert {d["platform"]: d["status"] for d in post_of(client, pid)["deliveries"]}["tiktok"] == "inbox"   # never sent twice
+    r = client.post(f"/api/posts/{pid}/posted", headers=HDR, json={"links": {"tiktok": "https://www.tiktok.com/@me/video/1"}})
+    assert r.status_code == 200
+    p = post_of(client, pid)
+    assert p["status"] == "posted" and p["edit"]["freed"] is True and not os.path.exists(os.path.join(media, f"{pid}_video.mp4"))

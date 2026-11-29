@@ -560,10 +560,10 @@ function videoCard(p, full) {
   if (p.error && ["blocked", "failed"].includes(p.status)) body.append(el("div", { className: "issues", textContent: p.error }));
   (p.deliveries || []).forEach((d) => body.append(el("div", { className: `deliv ${d.status}` },
     el("b", { textContent: PLAT[d.platform] }),
-    ` ${d.status}${d.posted_at ? " " + when.format(new Date(d.posted_at)) : d.scheduled_at ? " for " + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`,
+    ` ${d.status === "inbox" ? "waiting in your TikTok inbox" : d.status}${d.posted_at ? " " + when.format(new Date(d.posted_at)) : d.scheduled_at ? " for " + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`,
     ...(d.status === "posted" && /^https:\/\//.test(d.ref || "") ? [" · ", el("a", { href: d.ref, target: "_blank", rel: "noopener", textContent: "Open" })]
       : d.status === "posted" && d.ref === "posted by hand" ? [" (by hand)"]
-      : d.status === "posted" && /inbox/.test(d.ref || "") ? [" · waiting in your TikTok inbox: open TikTok and tap Post"] : []))));
+      : d.status === "inbox" ? [": open the TikTok app, tap the Agent HQ notification and Post it, then press \"I posted it myself\""] : []))));
 
   if (full) {
     const seo = p.seo || {}, fields = {};

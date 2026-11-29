@@ -22,7 +22,7 @@ import threading
 import requests
 
 from . import editor, edit_review, media, montage, thumbnail, video_editor
-from .platforms import PLATFORMS
+from .platforms import INBOX_REF, PLATFORMS
 from .review import review
 from .scheduler import next_slot
 from . import timezones
@@ -659,6 +659,12 @@ class Pipeline:
                     self.store.log("postie", post["id"], f"Could not post to {PLATFORMS[d['platform']]}: {str(exc)[:120]}", level="error")
                     self._settle(post["id"])
                     continue
+            if INBOX_REF in ref:   # a TikTok draft: it is not on the profile until the owner posts it in the app
+                self.store.update_delivery(d["id"], status="inbox", ref=ref[:300], error="")
+                self.store.log("postie", post["id"], f"Sent to your {PLATFORMS[d['platform']]} inbox: open TikTok and post it, "
+                                                     "then press \"I posted it myself\"")
+                self._settle(post["id"])
+                continue
             self.store.update_delivery(d["id"], status="posted", posted_at=iso(self.clock()), ref=ref[:300], error="")
             self.store.log("postie", post["id"], f"Posted to {PLATFORMS[d['platform']]} ({ref.split(' ')[0][:60]})")
             self._settle(post["id"])
@@ -671,6 +677,10 @@ class Pipeline:
         if ds and all(d["status"] == "posted" for d in ds):
             self.store.update_post(post_id, status="posted", posted_at=iso(self.clock()), error="")
             self.free_space(post_id)
+        elif any(d["status"] == "inbox" for d in ds) and not any(d["status"] == "failed" for d in ds):
+            if post_status := self.store.get_post(post_id):
+                if post_status["status"] != "scheduled":
+                    self.store.update_post(post_id, status="scheduled", error="")
         elif any(d["status"] == "failed" for d in ds):
             failed = [f"{PLATFORMS[d['platform']]}: {d['error']}" for d in ds if d["status"] == "failed"]
             self.store.update_post(post_id, status="failed", error="; ".join(failed)[:300])

@@ -9,7 +9,7 @@ STATUSES = (
     "scheduled", "posted", "failed", "rejected",
 )
 WORKING = ("new", "editing", "checking_edit", "thumbnail", "drafting", "reviewing")
-DELIVERY_STATUSES = ("scheduled", "posted", "failed", "cancelled")
+DELIVERY_STATUSES = ("scheduled", "posted", "inbox", "failed", "cancelled")   # inbox: a TikTok draft waiting for the owner to post
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS posts (

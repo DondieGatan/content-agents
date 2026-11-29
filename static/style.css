@@ -422,3 +422,4 @@ button.linkbtn:hover { text-decoration: underline; }
 .keyform { display: grid; gap: 6px; margin-top: 6px; }
 .keyform label { margin: 0; font-size: 0.82rem; font-weight: 600; }
 .keyform button { justify-self: start; }
+.deliv.inbox b { color: var(--amber); }
