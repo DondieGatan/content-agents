@@ -21,7 +21,7 @@ import threading
 
 import requests
 
-from . import editor, edit_review, media, montage, music, thumbnail, video_editor
+from . import editor, edit_review, media, montage, music, thumbnail, transcribe, video_editor
 from .platforms import INBOX_REF, PLATFORMS, STUDIO_REF
 from .review import review
 from .scheduler import next_slot
@@ -42,7 +42,8 @@ def video_files(media_dir, post_id):
     source = next((os.path.join(media_dir, f"{pid}_source.{e}") for e in ("mp4", "webm")
                    if os.path.exists(os.path.join(media_dir, f"{pid}_source.{e}"))), None)
     return {"source": source, "video": os.path.join(media_dir, f"{pid}_video.mp4"), "thumbnail": os.path.join(media_dir, f"{pid}_thumb.jpg"),
-            "cover": os.path.join(media_dir, f"{pid}_cover.jpg"), "work": os.path.join(media_dir, f"{pid}_work")}
+            "cover": os.path.join(media_dir, f"{pid}_cover.jpg"), "work": os.path.join(media_dir, f"{pid}_work"),
+            "captions": os.path.join(media_dir, f"{pid}_captions.srt")}
 
 
 class WorkflowError(Exception):
@@ -55,6 +56,7 @@ class Pipeline:
         self.captioner, self.poster = captioner, poster
         self.scout, self.video_posters, self.echo = scout, video_posters or {}, echo
         self.music = None   # the music shelf (app/music.Library), set by create_app
+        self.ear = None     # speech to text (app/transcribe.Transcriber), set by create_app
         self.media_dir, self.clock, self.synchronous = media_dir, clock, synchronous
         self._tick_lock = threading.Lock()
         self._active_lock = threading.Lock()
@@ -362,6 +364,8 @@ class Pipeline:
         try:
             if not self._edit_loop(post_id):
                 return
+            stage = "proof"
+            self._listen(post_id)
             stage = "frame"
             self._make_thumbnail(post_id)
             stage = "scout"
@@ -430,6 +434,40 @@ class Pipeline:
         self.store.update_post(post_id, status="blocked", error="The edit still has problems: " + first["message"])
         self.store.log("proof", post_id, "The edit still has problems. It needs you", level="warn")
         return False
+
+    def _listen(self, post_id):
+        """Proof listens to the finished video (speech to text): does the voice say the script, and timed subtitles for YouTube."""
+        if not (self.ear and self.ear.available):
+            return
+        post = self.store.get_post(post_id)
+        files = video_files(self.media_dir, post_id)
+        try:
+            with self.board.working("proof", f"Listening to #{post_id}"):
+                heard = self.ear.transcribe(files["video"])
+        except Exception as exc:   # listening is a check, never a reason to stop the video
+            self.store.log("proof", post_id, f"Could not listen to the video: {type(exc).__name__}", level="warn")
+            return
+        edit = dict(post["edit"])
+        script = " ".join((edit.get("montage") or {}).get("narration") or (edit.get("settings") or {}).get("voiceover") or [])
+        found = {"language": heard.get("language", ""), "text": str(heard.get("text", ""))[:4000], "segments": len(heard.get("segments") or [])}
+        issues = [i for i in edit.get("issues", []) if i.get("code") != "voice_mismatch"]
+        if script.strip():
+            found["match"] = transcribe.match(script, heard.get("text", ""))
+            if found["match"] < transcribe.MIN_MATCH:
+                issues.append({"code": "voice_mismatch", "blocking": False,
+                               "message": f"Proof listened to it: the voice matches the script only {round(found['match'] * 100)}%. "
+                                          "Watch it before you approve."})
+        if heard.get("segments"):
+            with open(files["captions"], "w", encoding="utf-8") as f:
+                f.write(transcribe.srt(heard["segments"]))
+            found["captions"] = True
+        edit.update(transcript=found, issues=issues)
+        self.store.update_post(post_id, edit=edit)
+        if "match" in found:
+            self.store.log("proof", post_id, f"Listened to it: the voice says {round(found['match'] * 100)}% of the script"
+                           + (", subtitles made" if found.get("captions") else ""))
+        elif found.get("captions"):
+            self.store.log("proof", post_id, "Listened to it and made subtitles")
 
     # ---- 3. Frame picks the thumbnail ------------------------------------------------------------------------------
     def _make_thumbnail(self, post_id, at=None):

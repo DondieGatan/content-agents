@@ -37,6 +37,7 @@ def windows_toast(title: str, text: str, url: str) -> bool:
 class Notifier:
     def __init__(self, store, url="http://127.0.0.1:5057/", send=windows_toast):
         self.store, self.url, self.send = store, url, send
+        self.hooks = []   # more ways to tell the owner (WhatsApp): each gets (ready posts, failed posts)
 
     @property
     def on(self) -> bool:
@@ -51,6 +52,11 @@ class Notifier:
             return 0
         self.store.set_setting("notified", (seen + [f"{p['id']}:ready" for p in ready]
                                             + [f"{p['id']}:{p['status']}" for p in failed])[-SEEN_LIMIT:])
+        for hook in self.hooks:
+            try:
+                hook(ready, failed)
+            except Exception:
+                pass
         if not self.on:
             return 0
         if ready:

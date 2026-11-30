@@ -28,10 +28,13 @@ from app.envfile import load_env  # noqa: E402
 
 load_env()   # the keys in .env (GEMINI_API_KEY, ...), before the app reads its settings
 
-from app import create_app, start_ticker  # noqa: E402
+from werkzeug.serving import run_simple  # noqa: E402
 
-app = create_app()
+from app.hub import create_hub  # noqa: E402
+
+hub = create_hub()   # sign-in, workspaces and WhatsApp in front of every workspace's Agent HQ
+app = hub.apps["main"]
 
 if __name__ == "__main__":
-    start_ticker(app, 30)
-    app.run(host="127.0.0.1", port=PORT, debug=False)
+    hub.start()      # each workspace's timer (posting, the manager, Autopilot, learning)
+    run_simple("127.0.0.1", PORT, hub, threaded=True, use_reloader=False)

@@ -22,6 +22,7 @@
       <p class="tagline">Your AI content team</p>
     </div>
   </div>
+  <label class="wspick" id="wspick" hidden>Workspace <select id="wsselect" aria-label="Workspace"></select></label>
   <nav class="sidenav" aria-label="Screens">
     <button type="button" data-go="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
     <button type="button" data-go="review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg><span>Review</span> <span class="count" id="navcount">0</span></button>
@@ -33,6 +34,7 @@
     <button type="button" data-go="music"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>Music</span></button>
     <button type="button" data-go="platforms"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span>Platforms</span></button>
     <button type="button" data-go="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Activity</span></button>
+    <button type="button" data-go="account" id="nav-account" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Account</span></button>
   </nav>
   <div class="channel" id="brand">Loading…</div>
 </aside>
@@ -225,7 +227,8 @@
             <p class="hint">Every approve, reject, change request and edit teaches the team. Chief turns your decisions into lessons that
               every writer follows (Scout, Quill, Montage's stories, the meetings), and Autopilot leans towards what you approve.</p>
           </div>
-          <button type="button" class="small" id="learn-now">Learn now</button>
+          <div class="row"><button type="button" class="small" id="learn-results">Read YouTube results</button>
+            <button type="button" class="small" id="learn-now">Learn now</button></div>
         </div>
         <div class="learncols">
           <div>
@@ -235,11 +238,68 @@
           <div>
             <h3>Your taste so far</h3>
             <div class="taste" id="taste"></div>
+            <h3>How your videos did <span class="opt">YouTube views; hits and flops teach the team twice as much</span></h3>
+            <ul class="decisions" id="results"></ul>
             <h3>Latest decisions</h3>
             <ul class="decisions" id="decisions"></ul>
           </div>
         </div>
         <p class="msg" id="learnmsg" role="status"></p>
+      </section>
+
+      <section class="panel account" id="account-sec" data-views="account" aria-labelledby="acct-h">
+        <h2 id="acct-h">Your account</h2>
+        <div class="acctgrid">
+          <div class="acctcard">
+            <h3>Signed in</h3>
+            <p id="acct-who" class="hint"></p>
+            <button type="button" class="small" id="acct-out">Sign out</button>
+            <form id="pwform" class="stackform" autocomplete="off">
+              <h3>Change password</h3>
+              <label>Current password <input type="password" id="pw-old" autocomplete="current-password"></label>
+              <label>New password <span class="opt">at least 10 characters</span> <input type="password" id="pw-new" autocomplete="new-password"></label>
+              <button class="small" type="submit">Save password</button>
+            </form>
+          </div>
+          <div class="acctcard">
+            <h3>Two-step sign-in</h3>
+            <p class="hint">After your password, a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, Authy).</p>
+            <div id="tfa"></div>
+          </div>
+          <div class="acctcard">
+            <h3>Approve on WhatsApp</h3>
+            <p class="hint">Get every finished video on WhatsApp with Approve, Reject and Change buttons.</p>
+            <div id="wa"></div>
+          </div>
+        </div>
+        <div id="admin" hidden>
+          <h2>People</h2>
+          <div class="tablewrap"><table class="people"><thead><tr><th>Person</th><th id="people-ws">Roles</th><th></th></tr></thead><tbody id="people"></tbody></table></div>
+          <form id="personform" class="rowform" autocomplete="off">
+            <input type="text" id="p-email" placeholder="E-mail" aria-label="E-mail">
+            <input type="text" id="p-name" placeholder="Name" aria-label="Name">
+            <input type="password" id="p-pass" placeholder="Temporary password (10+)" aria-label="Temporary password" autocomplete="new-password">
+            <select id="p-role" aria-label="Role in this workspace"><option value="approver">Approver</option><option value="editor">Editor</option><option value="viewer">Viewer</option><option value="owner">Owner</option></select>
+            <button class="small primary" type="submit">Add person</button>
+          </form>
+          <h2>Brands (workspaces)</h2>
+          <p class="hint">Each brand gets its own Agent HQ: its own posts, voice, music, lessons, schedule and platform connections.</p>
+          <ul class="wslist" id="wslist"></ul>
+          <form id="wsform" class="stackform" autocomplete="off">
+            <div class="rowform">
+              <input type="text" id="ws-name" placeholder="Brand name" aria-label="Brand name" maxlength="60">
+              <input type="text" id="ws-handle" placeholder="@handle" aria-label="Handle" maxlength="40">
+            </div>
+            <input type="text" id="ws-voice" placeholder="Voice: e.g. Warm, cosy and short. One emoji at most." aria-label="Brand voice" maxlength="300">
+            <div class="rowform">
+              <input type="text" id="ws-cta" placeholder="Call to action: e.g. Visit us today!" aria-label="Call to action" maxlength="120">
+              <input type="text" id="ws-tags" placeholder="#hashtags #like #these" aria-label="Hashtags">
+            </div>
+            <input type="text" id="ws-keys" placeholder="Search keywords, comma separated" aria-label="Keywords">
+            <button class="small primary" type="submit">Create the brand</button>
+          </form>
+        </div>
+        <p class="msg" id="acctmsg" role="status"></p>
       </section>
 
       <section class="panel" id="music-sec" data-views="music" aria-labelledby="music-h">
@@ -291,6 +351,7 @@
 
 <dialog id="agentcard" aria-labelledby="agentcardtitle"><div id="agentcardbody"></div></dialog>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

@@ -12,6 +12,8 @@ Twelve small agents turn a photo, a set of photos or a raw video clip into sched
 - `.claude/agents/*.md` describe each agent's boundaries. Keep them in step with the code: if you change what an agent may do alone, change both.
 - `static/` is the dashboard: `office3d.js` (the 3D office, three.js from a CDN), the Workflow view and the rest in `app.js` (approval queue, platforms, manager's report). It only ever uses `textContent`, never `innerHTML`. `AgentBoard` in `app/agents.py` feeds the office (`state`, `text`, `idle_for`, `last_task`).
 
+- In front of it all: `app/hub.py` (sign-in, people, brands as workspaces at `/w/<slug>/`, routing), `app/accounts.py` (accounts with scrypt hashes, TOTP two-step, roles per workspace, `required_role`), `app/whatsapp.py` (approvals on WhatsApp through Meta's Cloud API, signed webhook), `app/transcribe.py` (Proof listens: speech to text, script match, subtitles). `run.py` serves the hub; `create_app` alone (as in the tests) has no accounts.
+
 ## Rules that must never break (each has a test in `tests/`)
 1. Nothing is posted unless a person approved it. `Pipeline.tick` refuses a photo post with no `approved_at` and cancels a video delivery whose post has none.
 2. Judge re-checks the text at approval time, so a bad caption or video text cannot be approved; a video cannot be approved before Proof passes its edit.
@@ -21,6 +23,7 @@ Twelve small agents turn a photo, a set of photos or a raw video clip into sched
 6. The API only answers this computer (or a caller with `ADMIN_KEY`), and changes need the `X-Requested-With: agent-hq` header. The OAuth callback is accepted only with a single-use state made by a guarded call.
 7. API keys come from the environment only. Platform tokens from the Connect buttons live only in the local database (`connections`). Neither ever appears in API responses, logs or the repo.
 8. Chief may only restart abandoned work once and pause a platform after three failures in a row. It never approves, posts, edits, rejects or deletes.
+10. Behind the hub every API call needs a signed-in member of that workspace with a high enough role (viewer < approver < editor < owner); only `/webhooks/whatsapp` answers from outside, and only with a valid Meta signature; WhatsApp buttons act only for linked numbers with the approver role or higher.
 9. Autopilot only makes videos while the owner has it on, at most the owner's number a day, never while 3 or more posts wait for the owner, and everything it makes stops at ready_for_approval. Its story passes the same word rules (banned phrases, links, handles, phone numbers). Uploaded music is recognised by its bytes and re-encoded with the container named for ffmpeg.
 
 ## Working here

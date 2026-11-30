@@ -3,17 +3,22 @@ TikTok and YouTube Shorts videos), with a manager agent watching the team and a 
 import hmac
 import json
 import os
+import secrets
 import threading
 import time
 from functools import wraps
 
-from flask import Flask, abort, jsonify, redirect, request, send_file, send_from_directory
+from datetime import timedelta
 
+from flask import Flask, abort, jsonify, redirect, request, send_file, send_from_directory, session
+
+from .accounts import RANK, required_role
 from .agents import AGENTS, AgentBoard
 from .captioner import Captioner
 from . import montage, music
 from .autopilot import Autopilot
 from .learning import Learner
+from .transcribe import Transcriber
 from .notify import Notifier
 from .chief import Chief
 from .editor import BadImage, media_path
@@ -61,11 +66,22 @@ def create_app(config=None):
         "TIKTOK_PRIVACY": os.environ.get("TIKTOK_PRIVACY", "SELF_ONLY"),
         "HTTP": None,
         "NOTIFY_SEND": None,
+        "EAR": os.environ.get("EAR", "on") != "off",
+        "ACCOUNTS": None,       # app/accounts.Accounts when the hub runs this workspace: then every call needs a signed-in member
+        "WORKSPACE": "main",
+        "SECRET_KEY": None,
+        "OAUTH_ROUTES": None,   # shared with the other workspaces: which one started a TikTok/YouTube sign-in
+        "ALLOW_REMOTE": os.environ.get("ALLOW_REMOTE", "") == "1",   # Proof listens to every video (speech to text, on this computer)
+        "TRANSCRIBE": None,
     }
     cfg.update(config or {})
 
     app = Flask(__name__, static_folder=os.path.join(ROOT, "static"), static_url_path="/static")
     app.config["MAX_CONTENT_LENGTH"] = 210 * 1024 * 1024
+    app.secret_key = cfg["SECRET_KEY"] or secrets.token_hex(32)
+    app.config.update(SESSION_COOKIE_NAME="agenthq_session", SESSION_COOKIE_PATH="/", SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=timedelta(days=30))
+    accounts, workspace = cfg["ACCOUNTS"], cfg["WORKSPACE"]
     app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0   # the browser re-checks the dashboard files, so an update shows without a hard refresh
 
     @app.after_request
@@ -132,6 +148,10 @@ def create_app(config=None):
     autopilot = Autopilot(store, board, brand, pipeline, team, cfg["CLOCK"], synchronous=cfg["SYNC"], ask=team._ask)
     learner = Learner(store, brand, cfg["CLOCK"], ask=team._ask if team.engine == "gemini" else None)
     autopilot.learner = learner
+    pipeline.ear = Transcriber(os.path.join(cfg["DATA_DIR"], "models", "whisper"), transcribe=cfg["TRANSCRIBE"]) if cfg["EAR"] else None
+
+    def youtube_stats():   # what the learner reads once a day; None when YouTube is not connected
+        return youtube.stats if store.get_connection("youtube") and youtube.configured else None
     notifier = Notifier(store, cfg["APP_URL"] + "/", **({"send": cfg["NOTIFY_SEND"]} if cfg["NOTIFY_SEND"] else {}))
     for p in store.posts_in(("posted",)):   # TikTok drafts counted as posted before the "inbox" state existed
         for d in store.deliveries_for(p["id"]):
@@ -144,24 +164,47 @@ def create_app(config=None):
     oauth_states = {}  # state -> (platform, verifier, created): single use, ten minutes
     app.extensions["hq"] = {"store": store, "board": board, "pipeline": pipeline, "brand": brand, "media_dir": media_dir, "poster": poster,
                             "chief": chief, "clients": clients, "video_mode": mode,
-                            "team": team, "autopilot": autopilot, "notifier": notifier, "music": library, "learner": learner}
+                            "team": team, "autopilot": autopilot, "notifier": notifier, "music": library, "learner": learner,
+                            "youtube_stats": youtube_stats}
 
     # ---- access control ----------------------------------------------------------------------------------------
     # With ADMIN_KEY set, every API call needs it in the X-Admin-Key header. Without one, only this computer may call the API.
     # Changes also need a custom header, which a web page on another site cannot add, so a stray page cannot post to localhost.
+    # Behind the hub (accounts on): a signed-in member of this workspace, with a role high enough for the request.
+    def signed_in():
+        uid = session.get("uid") if accounts else None
+        return accounts.user(uid) if uid else None
+
     def guarded(fn):
         @wraps(fn)
         def wrapper(*args, **kwargs):
             key = cfg["ADMIN_KEY"]
-            if key:
-                if not hmac.compare_digest(request.headers.get("X-Admin-Key", ""), key):
+            keyed = bool(key) and hmac.compare_digest(request.headers.get("X-Admin-Key", ""), key)
+            if accounts is None:
+                if key and not keyed:
                     abort(401)
-            elif request.remote_addr not in ("127.0.0.1", "::1"):
-                abort(403)
+                if not key and request.remote_addr not in ("127.0.0.1", "::1"):
+                    abort(403)
+            elif not keyed:
+                if not cfg["ALLOW_REMOTE"] and request.remote_addr not in ("127.0.0.1", "::1"):
+                    abort(403)
+                user = signed_in()
+                if not user:
+                    return jsonify(error="Sign in first.", login=True), 401
+                role, need = accounts.role(user["id"], workspace), required_role(request.method, request.path)
+                if role is None or RANK[role] < RANK[need]:
+                    return jsonify(error=f"Your role here ({role or 'none'}) cannot do that: it needs {need}."), 403
             if request.method != "GET" and request.headers.get("X-Requested-With") != "agent-hq":
                 abort(403)
             return fn(*args, **kwargs)
         return wrapper
+
+    def me_info():
+        user = signed_in()
+        if not user:
+            return None
+        spaces = [dict(w, url="/" if w["slug"] == "main" else f"/w/{w['slug']}/") for w in accounts.my_workspaces(user["id"])]
+        return {**user, "role": accounts.role(user["id"], workspace), "workspace": workspace, "workspaces": spaces}
 
     @app.errorhandler(WorkflowError)
     def _workflow(err):
@@ -195,6 +238,8 @@ def create_app(config=None):
     # ---- pages and data ----------------------------------------------------------------------------------------
     @app.get("/")
     def index():
+        if accounts is not None and not signed_in():
+            return redirect(f"/login?next={request.script_root}/")
         return send_from_directory(app.static_folder, "index.html")
 
     @app.get("/api/state")
@@ -229,6 +274,7 @@ def create_app(config=None):
             autopilot=autopilot.status(), music=library.catalog(),
             learning={"lessons": len(learner.lessons()), "decisions": learner._count()},
             poster=poster.name, video_posting=mode, ai=bool(cfg["GEMINI_API_KEY"] or cfg["GENERATE"]),
+            me=me_info(),
             voice=echo.available, voice_engine=echo.engine, agents=agents, counts=counts,
             needs_you=needs_you, posts=posts, events=store.events(40), platforms=platforms, chief=chief.last, team=team.state(),
         )
@@ -368,6 +414,16 @@ def create_app(config=None):
     @app.get("/api/learning")
     @guarded
     def learning_state():
+        return jsonify(learner.state())
+
+    @app.post("/api/learning/results")
+    @guarded
+    def learning_results():
+        stats = youtube_stats()
+        if stats is None:
+            raise WorkflowError("Connect YouTube first: the results come from your own videos there.")
+        read = learner.check_performance(stats)
+        store.log("chief", None, f"Read the results of {read} video(s) on YouTube")
         return jsonify(learner.state())
 
     @app.post("/api/learning/reflect")
@@ -576,22 +632,31 @@ def create_app(config=None):
             oauth_states.pop(k, None)
         state, verifier = new_oauth_state()
         oauth_states[state] = (platform, verifier, now)
+        if cfg["OAUTH_ROUTES"] is not None:   # TikTok and Google send everyone back to the first workspace: remember who asked
+            cfg["OAUTH_ROUTES"][state] = request.script_root
         return jsonify(url=client.auth_url(state, verifier))
 
     @app.get("/connect/<platform>/callback")
     def connect_callback(platform):
         # no admin header can ride on a redirect from TikTok or Google, so the one-time state (made by a guarded call) is the check
-        saved = oauth_states.pop(request.args.get("state", ""), None)
+        state = request.args.get("state", "")
+        routes = cfg["OAUTH_ROUTES"]
+        if state not in oauth_states and routes is not None and routes.get(state) and routes[state] != request.script_root:
+            return redirect(routes.pop(state) + request.full_path)   # another workspace started this sign-in
+        if routes is not None:
+            routes.pop(state, None)
+        saved = oauth_states.pop(state, None)
+        here = request.script_root
         if platform not in PLATFORMS or saved is None or saved[0] != platform or time.time() - saved[2] > 600:
-            return redirect("/?connect=expired")
+            return redirect(f"{here}/?connect=expired")
         if request.args.get("error") or not request.args.get("code"):
-            return redirect(f"/?connect=declined&platform={platform}")
+            return redirect(f"{here}/?connect=declined&platform={platform}")
         try:
             clients[platform].finish(request.args["code"], saved[1])
         except PostError:
-            return redirect(f"/?connect=failed&platform={platform}")
+            return redirect(f"{here}/?connect=failed&platform={platform}")
         store.log("postie", None, f"Connected {PLATFORMS[platform]}")
-        return redirect(f"/?connect=ok&platform={platform}")
+        return redirect(f"{here}/?connect=ok&platform={platform}")
 
     @app.post("/api/connections/<platform>/disconnect")
     @guarded
@@ -614,11 +679,12 @@ def start_ticker(app, interval: int = 30):
     """Background timer: posts whatever is due, then the manager checks on the team, every `interval` seconds."""
     hq = app.extensions["hq"]
     pipeline, chief, team, autopilot, notifier = hq["pipeline"], hq["chief"], hq["team"], hq["autopilot"], hq["notifier"]
-    learner = hq["learner"]
+    learner, youtube_stats = hq["learner"], hq["youtube_stats"]
 
     def loop():
         while True:
-            for job in (pipeline.tick, chief.inspect, team.maybe_auto, autopilot.maybe_run, notifier.check, learner.maybe_reflect):
+            for job in (pipeline.tick, chief.inspect, team.maybe_auto, autopilot.maybe_run, notifier.check, learner.maybe_reflect,
+                        lambda: learner.maybe_check_performance(youtube_stats())):
                 try:
                     job()
                 except Exception:

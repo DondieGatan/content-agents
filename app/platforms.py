@@ -25,7 +25,10 @@ PLATFORMS = {"tiktok": "TikTok", "youtube": "YouTube Shorts"}
 
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
-YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
+YT_SCOPES = ("https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly "
+             "https://www.googleapis.com/auth/youtube.force-ssl")   # force-ssl: needed to add subtitles to our own videos
+YT_CAPTIONS = "https://www.googleapis.com/upload/youtube/v3/captions"
+YT_VIDEOS = "https://www.googleapis.com/youtube/v3/videos"
 YT_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
 YT_THUMB = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 YT_CHANNELS = "https://www.googleapis.com/youtube/v3/channels"
@@ -181,7 +184,43 @@ class YouTube:
                                     headers={"Authorization": f"Bearer {token}", "Content-Type": "image/jpeg"}, timeout=60)
             if th.status_code != 200:
                 note = " (thumbnail not set: custom thumbnails need a verified channel)"
+        if files.get("captions") and os.path.exists(files["captions"]):
+            note += self._captions(token, video_id, files["captions"], (post.get("edit") or {}).get("transcript", {}).get("language") or "en")
         return f"youtube:{video_id} {self.privacy}{note}"
+
+    def _captions(self, token, video_id, path, language):
+        """Subtitles from Proof's listening, added to the video. A missing permission is a note, never a failed post."""
+        boundary = "agenthq" + hashlib.sha1(video_id.encode()).hexdigest()[:12]
+        meta = {"snippet": {"videoId": video_id, "language": language[:8], "name": "", "isDraft": False}}
+        with open(path, "rb") as f:
+            body = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{json.dumps(meta)}\r\n"
+                    f"--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n").encode() + f.read() + f"\r\n--{boundary}--".encode()
+        try:
+            r = self.http.post(YT_CAPTIONS, params={"uploadType": "multipart", "part": "snippet"}, data=body, timeout=60,
+                               headers={"Authorization": f"Bearer {token}", "Content-Type": f"multipart/related; boundary={boundary}"})
+        except requests.RequestException:
+            return " (subtitles not added: YouTube did not answer)"
+        if r.status_code == 200:
+            return " +subtitles"
+        if r.status_code in (401, 403):
+            return " (subtitles not added: press Disconnect, then Connect YouTube again to allow them)"
+        return f" (subtitles not added: HTTP {r.status_code})"
+
+    def stats(self, video_ids):
+        """{video_id: {"views", "likes", "comments"}} for our own videos (the readonly permission is enough)."""
+        ids = [v for v in dict.fromkeys(video_ids) if v][:50]
+        if not ids:
+            return {}
+        r = self.http.get(YT_VIDEOS, params={"part": "statistics", "id": ",".join(ids)},
+                          headers={"Authorization": f"Bearer {self._token()}"}, timeout=20)
+        if r.status_code != 200:
+            raise PostError("YouTube would not share the numbers: " + _safe(r))
+        out = {}
+        for item in r.json().get("items", []):
+            st = item.get("statistics", {})
+            out[item["id"]] = {"views": int(st.get("viewCount", 0) or 0), "likes": int(st.get("likeCount", 0) or 0),
+                               "comments": int(st.get("commentCount", 0) or 0)}
+        return out
 
 
 # ---- TikTok ------------------------------------------------------------------------------------------------------------------

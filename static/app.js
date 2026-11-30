@@ -31,14 +31,21 @@ const ago = (ts) => {
   return `${Math.round(s / 86400)} days ago`;
 };
 
+// Each workspace lives at its own address (/w/<name>/); the first one stays at /. Every call goes to this page's workspace.
+const BASE = (location.pathname.match(/^\/w\/[a-z0-9][a-z0-9-]{1,30}/) || [""])[0];
+const at = (p) => (typeof p === "string" && p.startsWith("/") && !p.startsWith("/static/") && !p.startsWith("/api/hub/") && !p.startsWith("/auth/") && !p.startsWith("/login") ? BASE + p : p);
 async function api(path, method = "GET", body) {
   const headers = { "X-Requested-With": "agent-hq" };
   if (getKey()) headers["X-Admin-Key"] = getKey();
   let payload;
   if (body instanceof FormData) payload = body;
   else if (body) { headers["Content-Type"] = "application/json"; payload = JSON.stringify(body); }
-  const res = await fetch(path, { method, headers, body: payload });
-  if (res.status === 401) { askKey(); throw new Error("An admin key is needed."); }
+  const res = await fetch(at(path), { method, headers, body: payload });
+  if (res.status === 401) {
+    const why = await res.clone().json().catch(() => ({}));
+    if (why.login) { location.href = `/login?next=${encodeURIComponent(BASE + "/")}`; throw new Error("Sign in first."); }
+    askKey(); throw new Error("An admin key is needed.");
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
@@ -474,7 +481,7 @@ function renderChief(c) {
 const blobs = new Map();
 function blobUrl(path) {
   if (!blobs.has(path)) {
-    blobs.set(path, fetch(path, { headers: getKey() ? { "X-Admin-Key": getKey() } : {} })
+    blobs.set(path, fetch(at(path), { headers: getKey() ? { "X-Admin-Key": getKey() } : {} })
       .then((r) => (r.ok ? r.blob() : null)).then((b) => (b ? URL.createObjectURL(b) : null)).catch(() => null));
   }
   return blobs.get(path);
@@ -561,6 +568,9 @@ function editSummary(p) {
   if (e.montage && e.montage.report) bits.push(`made from ${e.montage.report.photos} photos${e.montage.report.voice ? " with a voiceover" : ""}`);
   if (r.removed_quiet_seconds) bits.push(`${r.removed_quiet_seconds.toFixed(1)} s of quiet cut out`);
   if (r.cut_to_limit) bits.push("cut to the length limit");
+  const t = e.transcript || {};
+  if (t.match != null) bits.push(`voice says ${Math.round(t.match * 100)}% of the script`);
+  if (t.captions) bits.push("subtitles ready");
   return `Edit: ${bits.join(" · ")}`;
 }
 
@@ -576,7 +586,7 @@ function videoCard(p, full) {
       watch.disabled = true;
       const v = el("video", { controls: true, playsInline: true, width: 120, "aria-label": `Edited video for ${p.title}` });
       // straight from the address (Safari/WebKit will not play a video from a blob: link); a blob only when the admin key must ride along
-      const url = getKey() ? await blobUrl(`/api/media/${p.id}/video?v=${bust}`) : `/api/media/${p.id}/video?v=${bust}`;
+      const url = getKey() ? await blobUrl(`/api/media/${p.id}/video?v=${bust}`) : at(`/api/media/${p.id}/video?v=${bust}`);
       if (url) { v.src = url; cover.replaceWith(v); watch.remove(); v.play().catch(() => {}); } else watch.disabled = false;
     };
     left.append(watch);
@@ -712,7 +722,7 @@ async function refresh(force) {
     if (useZone(model.brand.time_zone)) { lastShown = ""; teamSig = ""; }
     if (force) lastShown = "";
     renderTop(model); renderFeed(model.events); renderPlatforms(model); renderChief(model.chief); renderPosts(model.posts); syncOffice(model); renderTeam(model.team);
-    renderMusic(model.music); renderPilot(model.autopilot, model.brand); renderHome(model);
+    renderMusic(model.music); renderPilot(model.autopilot, model.brand); renderHome(model); renderMe(model.me);
     if (document.body.dataset.view === "learning" && model.learning && model.learning.decisions !== learnSeen) loadLearning();
   } catch (e) { /* the next poll will try again; a missing key opens the key box */ }
 }
@@ -803,7 +813,7 @@ $("checknow").addEventListener("click", async (ev) => {
   const text = { ok: `${name} is connected.`, declined: `${name} was not connected: permission was not given.`,
     failed: `${name} could not be connected. Check the app keys and try again.`, expired: "That connection attempt expired. Try again." }[result];
   if (text) { const b = $("banner"); b.textContent = text; b.hidden = false; b.className = result === "ok" ? "banner" : "banner err"; }
-  history.replaceState(null, "", "/");
+  history.replaceState(null, "", BASE + "/");
 })();
 
 refresh(true);
@@ -855,7 +865,7 @@ async function playSample(btn) {
   voiceState.playing = btn; btn.classList.add("loading"); btn.textContent = "…"; voiceMsg("");
   try {
     if (!voiceState.urls.has(key)) {
-      const r = await fetch(`/api/voices/${encodeURIComponent(btn.dataset.voice)}/sample?tone=${encodeURIComponent(pickedTone())}`, { headers: keyHeaders() });
+      const r = await fetch(at(`/api/voices/${encodeURIComponent(btn.dataset.voice)}/sample?tone=${encodeURIComponent(pickedTone())}`), { headers: keyHeaders() });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "The preview could not be made.");
       voiceState.urls.set(key, URL.createObjectURL(await r.blob()));
     }
@@ -1090,7 +1100,7 @@ async function playMusic(btn) {
   musicPlaying = btn; btn.classList.add("loading"); btn.textContent = "…";
   try {
     if (!musicUrls.has(key)) {
-      const r = await fetch(`/api/music/${encodeURIComponent(key)}/sample`, { headers: keyHeaders() });
+      const r = await fetch(at(`/api/music/${encodeURIComponent(key)}/sample`), { headers: keyHeaders() });
       if (!r.ok) throw new Error("The preview could not be made.");
       musicUrls.set(key, URL.createObjectURL(await r.blob()));
     }
@@ -1257,6 +1267,7 @@ const SCREENS = {
   team: ["Team room", "The agents talk it through and pitch ideas. Earlier meetings are under Past meetings."],
   autopilot: ["Autopilot", "Let the team make videos by itself. You only approve."],
   learning: ["Learning", "How the team adapts to you: lessons from your own decisions."],
+  account: ["Account", "Your sign-in, two-step codes, WhatsApp approvals, and (for the admin) people and brands."],
   schedule: ["Schedule", "When posts go out, your time zone and upload spacing."],
   music: ["Music", "The tracks the agents choose from, and your own."],
   platforms: ["Platforms", "Connect TikTok and YouTube."],
@@ -1277,6 +1288,7 @@ function goTo(view, push = true) {
   window.scrollTo({ top: 0 });
   if (view === "home") window.dispatchEvent(new Event("resize"));   // the 3D office sizes itself to its screen
   if (view === "learning") loadLearning();
+  if (view === "account") loadAccount();
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-go]");
@@ -1319,11 +1331,22 @@ async function loadLearning() {
       ...(s.taste.likes.length ? s.taste.likes.map((i) => chip(i, "like")) : []),
       ...(s.taste.dislikes.length ? s.taste.dislikes.map((i) => chip(i, "dislike")) : []),
       ...(!s.taste.likes.length && !s.taste.dislikes.length ? [el("p", { className: "empty", textContent: "It shows after two or more decisions about the same thing." })] : []));
+    const res = s.results || [];
+    $("results").replaceChildren(...(res.length ? res.map((r) => el("li", {}, el("b", { textContent: `${r.views.toLocaleString()} views` }),
+      el("span", { textContent: ` ${r.title || "a video"} · ${r.likes} likes` }),
+      r.judged && r.judged !== "usual" ? el("span", { className: `tchip ${r.judged === "hit" ? "like" : "dislike"}`, textContent: r.judged === "hit" ? "hit" : "flop" }) : "")) :
+      [el("li", { className: "empty", textContent: "No numbers yet: they come from YouTube once a day, or press Read YouTube results." })]));
     $("decisions").replaceChildren(...(s.recent.length ? s.recent.map((d) => el("li", {}, el("b", { textContent: EVENT_LABEL[d.event] || d.event }),
       el("span", { textContent: ` ${d.title}` }), d.note ? el("em", { textContent: ` "${d.note}"` }) : "", el("small", { textContent: ` · ${ago(d.created_at)}` })))
       : [el("li", { className: "empty", textContent: "Nothing yet." })]));
   } catch (e) { $("learnmsg").textContent = e.message; $("learnmsg").className = "msg err"; }
 }
+$("learn-results").addEventListener("click", async () => {
+  const b = $("learn-results"); b.disabled = true;
+  try { await api("/api/learning/results", "POST"); $("learnmsg").textContent = "Read the latest numbers from YouTube."; $("learnmsg").className = "msg ok"; await loadLearning(); }
+  catch (e) { $("learnmsg").textContent = e.message; $("learnmsg").className = "msg err"; }
+  b.disabled = false;
+});
 $("learn-now").addEventListener("click", async () => {
   const b = $("learn-now"); b.disabled = true;
   try { await api("/api/learning/reflect", "POST"); $("learnmsg").textContent = "Chief looked at your decisions again."; $("learnmsg").className = "msg ok"; await loadLearning(); }
@@ -1331,3 +1354,127 @@ $("learn-now").addEventListener("click", async () => {
   b.disabled = false;
 });
 if (document.body.dataset.view === "learning") loadLearning();
+
+// ---- account: sign-in, two-step codes, WhatsApp, and (for the admin) people and brands ------------------------------------------
+let meSig = "";
+function renderMe(me) {
+  const sig = JSON.stringify(me || null);
+  if (sig === meSig) return;
+  meSig = sig;
+  $("nav-account").hidden = !me;
+  const pick = $("wspick");
+  if (!me || !me.workspaces || me.workspaces.length < 2) { pick.hidden = true; return; }
+  pick.hidden = false;
+  $("wsselect").replaceChildren(...me.workspaces.map((w) => el("option", { value: w.url, textContent: `${w.name} · ${w.role}`, selected: w.slug === me.workspace })));
+}
+$("wsselect").addEventListener("change", (e) => { location.href = e.target.value; });
+const hub = (path, method = "GET", body) => api(path, method, body);
+function acctMsg(t, bad) { $("acctmsg").textContent = t; $("acctmsg").className = "msg" + (bad ? " err" : " ok"); }
+async function loadAccount() {
+  let me;
+  try { me = await hub("/api/hub/me"); } catch (e) { return acctMsg(e.message, true); }
+  if (!me.user) { location.href = "/login"; return; }
+  const u = me.user;
+  $("acct-who").textContent = `${u.name || u.email} (${u.email})${u.admin ? " · admin" : ""}`;
+  // two-step
+  const tfa = $("tfa");
+  if (u.totp_on) {
+    const code = el("input", { type: "text", placeholder: "Code to turn it off", maxLength: 6, inputMode: "numeric" });
+    const off = el("button", { type: "button", className: "small", textContent: "Turn off" });
+    off.onclick = async () => { try { await hub("/api/hub/2fa/off", "POST", { code: code.value }); acctMsg("Two-step sign-in is off."); loadAccount(); } catch (e) { acctMsg(e.message, true); } };
+    tfa.replaceChildren(el("p", { className: "on", textContent: "✓ On: your sign-in needs a code." }), el("div", { className: "rowform" }, code, off));
+  } else {
+    const start = el("button", { type: "button", className: "small primary", textContent: "Turn on" });
+    start.onclick = async () => {
+      try {
+        const r = await hub("/api/hub/2fa/start", "POST");
+        const qr = el("div", { className: "qr" });
+        if (window.QRCode) new QRCode(qr, { text: r.uri, width: 168, height: 168, colorDark: "#050505", colorLight: "#ffffff" });
+        const code = el("input", { type: "text", placeholder: "6-digit code", maxLength: 6, inputMode: "numeric" });
+        const ok = el("button", { type: "button", className: "small primary", textContent: "Confirm" });
+        ok.onclick = async () => { try { await hub("/api/hub/2fa/confirm", "POST", { code: code.value }); acctMsg("Two-step sign-in is on."); loadAccount(); } catch (e) { acctMsg(e.message, true); } };
+        tfa.replaceChildren(el("p", { className: "hint", textContent: "Scan this with your authenticator app (or type the key), then enter the code it shows." }),
+          qr, el("p", { className: "mono", textContent: r.secret }), el("div", { className: "rowform" }, code, ok));
+      } catch (e) { acctMsg(e.message, true); }
+    };
+    tfa.replaceChildren(el("p", { className: "hint", textContent: "Off." }), start);
+  }
+  // WhatsApp
+  const wa = $("wa"), st = me.whatsapp || {};
+  const parts = [];
+  if (u.admin) {
+    const token = el("input", { type: "password", placeholder: st.has_token ? "Access token (saved)" : "Access token", autocomplete: "off" });
+    const phone = el("input", { type: "text", placeholder: st.has_phone_id ? "Phone number ID (saved)" : "Phone number ID", autocomplete: "off" });
+    const secret = el("input", { type: "password", placeholder: st.has_secret ? "App secret (saved)" : "App secret", autocomplete: "off" });
+    const save = el("button", { type: "button", className: "small", textContent: "Save keys" });
+    save.onclick = async () => { try { await hub("/api/hub/whatsapp/keys", "POST", { token: token.value, phone_id: phone.value, secret: secret.value }); acctMsg("WhatsApp keys saved."); loadAccount(); } catch (e) { acctMsg(e.message, true); } };
+    parts.push(el("details", { className: "guide", open: !st.ready }, el("summary", { textContent: st.ready ? "WhatsApp keys (saved)" : "Set up WhatsApp (once)" }),
+      el("ol", {}, ...["At developers.facebook.com create an app (type Business), add the WhatsApp product.",
+        "In WhatsApp > API Setup: add your own number as a recipient (up to 5, free), and copy the Phone number ID.",
+        "Make a permanent access token (Business settings > System users, with whatsapp_business_messaging) and copy the App secret from App settings > Basic.",
+        "Give this laptop a public address with a free tunnel (for example ngrok with its free static domain) pointing at port 5057.",
+        `In WhatsApp > Configuration set the webhook URL to https://<your tunnel address>${st.webhook_path || "/webhooks/whatsapp"}, the verify token below, and subscribe to "messages".`]
+        .map((t) => el("li", { textContent: t }))),
+      el("p", { className: "mono", textContent: `Verify token: ${st.verify_token || ""}` }), token, phone, secret, save));
+  }
+  if (st.ready) {
+    if (u.whatsapp) {
+      const unlink = el("button", { type: "button", className: "small", textContent: "Unlink my WhatsApp" });
+      unlink.onclick = async () => { await hub("/api/hub/whatsapp/unlink", "POST"); loadAccount(); };
+      parts.push(el("p", { className: "on", textContent: "✓ Your WhatsApp is linked. Write \"hi\" to the business number to see what's waiting." }), unlink);
+    } else {
+      const link = el("button", { type: "button", className: "small primary", textContent: "Link my WhatsApp" });
+      link.onclick = async () => {
+        try { const r = await hub("/api/hub/whatsapp/link", "POST"); acctMsg(""); link.replaceWith(el("p", { className: "big", textContent: `Send "LINK ${r.code}" to the business WhatsApp number within 15 minutes.` })); }
+        catch (e) { acctMsg(e.message, true); }
+      };
+      parts.push(link);
+    }
+  } else if (!u.admin) parts.push(el("p", { className: "hint", textContent: "The admin has not set up WhatsApp yet." }));
+  wa.replaceChildren(...parts);
+  // admin: people and brands
+  $("admin").hidden = !u.admin;
+  if (u.admin) loadPeople();
+}
+async function loadPeople() {
+  try {
+    const r = await hub("/api/hub/people");
+    const roleSel = (user, slug) => {
+      const s = el("select", { "aria-label": `Role in ${slug}` }, el("option", { value: "none", textContent: "No access" }),
+        ...r.roles.map((x) => el("option", { value: x, textContent: x, selected: user.roles[slug] === x })));
+      s.onchange = async () => { try { await hub(`/api/hub/people/${user.id}/role`, "POST", { slug, role: s.value }); acctMsg("Role saved."); } catch (e) { acctMsg(e.message, true); } };
+      return el("label", { className: "inline" }, `${slug} `, s);
+    };
+    $("people").replaceChildren(...r.users.map((u) => {
+      const rm = el("button", { type: "button", className: "small linkbtn", textContent: "Remove" });
+      rm.onclick = async () => { try { await hub(`/api/hub/people/${u.id}/remove`, "POST"); loadPeople(); } catch (e) { acctMsg(e.message, true); } };
+      return el("tr", {}, el("td", {}, el("b", { textContent: u.name || u.email }), el("small", { textContent: ` ${u.email}${u.admin ? " · admin" : ""}${u.totp_on ? " · 2-step" : ""}${u.whatsapp ? " · WhatsApp" : ""}` })),
+        el("td", {}, ...(u.admin ? [el("span", { className: "hint", textContent: "Owner everywhere" })] : r.workspaces.map((w) => roleSel(u, w.slug)))), el("td", {}, u.admin ? "" : rm));
+    }));
+    $("wslist").replaceChildren(...r.workspaces.map((w) => el("li", {}, el("b", { textContent: w.name }), " ",
+      el("a", { href: w.slug === "main" ? "/" : `/w/${w.slug}/`, textContent: "open" }))));
+  } catch (e) { acctMsg(e.message, true); }
+}
+$("acct-out").addEventListener("click", async () => { await hub("/auth/logout", "POST").catch(() => {}); location.href = "/login"; });
+$("pwform").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try { await hub("/api/hub/password", "POST", { old: $("pw-old").value, new: $("pw-new").value }); $("pwform").reset(); acctMsg("Password changed."); }
+  catch (e) { acctMsg(e.message, true); }
+});
+$("personform").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const slug = (model && model.me && model.me.workspace) || "main";
+  try {
+    await hub("/api/hub/people", "POST", { email: $("p-email").value, name: $("p-name").value, password: $("p-pass").value, roles: { [slug]: $("p-role").value } });
+    $("personform").reset(); acctMsg("Person added. Give them their e-mail and temporary password."); loadPeople();
+  } catch (e) { acctMsg(e.message, true); }
+});
+$("wsform").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    const r = await hub("/api/hub/workspaces", "POST", { name: $("ws-name").value, handle: $("ws-handle").value, voice: $("ws-voice").value,
+      call_to_action: $("ws-cta").value, hashtags: $("ws-tags").value, keywords: $("ws-keys").value });
+    $("wsform").reset(); acctMsg(`Brand created. Open it at ${r.url}`); loadPeople(); meSig = ""; refresh(false);
+  } catch (e) { acctMsg(e.message, true); }
+});
+if (document.body.dataset.view === "account") loadAccount();

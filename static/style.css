@@ -638,3 +638,28 @@ body::before { background: radial-gradient(circle at center, transparent 0 1.9px
 /* the logo: a bit bigger, with a soft white glow so it stands out on black */
 .sidebar .logo { width: 44px; height: 44px; border-radius: 12px; filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.35)) drop-shadow(0 0 22px rgba(159, 191, 224, 0.3)); }
 .sidebar .brandmark { gap: 12px; }
+
+/* account */
+.acctgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+.acctcard { border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; background: rgba(0, 0, 0, 0.35); display: grid; gap: 8px; align-content: start; }
+.acctcard h3 { margin: 0; font-size: 0.98rem; }
+.acctcard .on { color: var(--green); margin: 0; }
+.acctcard .big { font-size: 1rem; font-weight: 600; }
+.acctcard input { margin: 0; }
+.stackform { display: grid; gap: 8px; }
+.rowform { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.rowform input, .rowform select { flex: 1 1 160px; margin: 0; }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; word-break: break-all; color: var(--dim); margin: 0; }
+.qr { background: #fff; padding: 8px; border-radius: 10px; width: max-content; }
+.people { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.people td, .people th { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.people small { color: var(--faint); }
+.wslist { list-style: none; padding: 0; margin: 0 0 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+.wslist li { border: 1px solid var(--line2); border-radius: 999px; padding: 4px 12px; }
+.wspick { display: grid; gap: 4px; font-size: 0.74rem; color: var(--faint); padding: 0 6px; }
+.wspick select { width: 100%; }
+#admin h2 { margin-top: 18px; }
+@media (max-width: 980px) { .acctgrid { grid-template-columns: 1fr; } }
+
+/* anything marked hidden stays hidden, whatever its display style */
+[hidden] { display: none !important; }

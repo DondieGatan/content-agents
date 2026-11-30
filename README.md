@@ -119,6 +119,45 @@ No keys are needed: without `GEMINI_API_KEY` the text comes from templates, and 
 `data/outbox/` and sends nothing. Copy `.env.example` to `.env` for the options; `run.py` reads it at start-up (a variable set in
 the shell wins).
 
+## Sign-in, people and brands
+
+`python run.py` starts the hub in front of the dashboard. The first visit asks you to make the **admin** account (owner of every
+brand). On the **Account** screen you can:
+
+* turn on **two-step sign-in** (a 6-digit code from an authenticator app; scan the QR code);
+* change your password; five wrong tries lock an account for ten minutes;
+* (admin) add **people** with a role per brand: *owner* (everything, including settings and platform keys), *editor* (make posts,
+  run the team, Autopilot, music), *approver* (approve, reject, ask for changes) or *viewer*;
+* (admin) create another **brand**: it gets its own Agent HQ at `/w/<name>/` with its own posts, voice, music, lessons, schedule and
+  connections. The workspace menu in the sidebar switches between them.
+
+TikTok and Google send every sign-in back to the first brand; the hub forwards it to the brand that started it, so one redirect
+address in each developer portal is enough.
+
+## Approve on WhatsApp
+
+Meta's official WhatsApp Business Cloud API (no unofficial WhatsApp Web bots, which can get a number banned). Set it up once:
+
+1. developers.facebook.com: create a Business app, add WhatsApp. Under API Setup add your own number as a recipient (Meta's free
+   test number may message up to 5 numbers) and copy the *Phone number ID*.
+2. Make a permanent access token (a system user with `whatsapp_business_messaging`) and copy the *App secret*.
+3. Give the laptop a public address with a free tunnel (for example ngrok's free static domain) to port 5057.
+4. In WhatsApp > Configuration set the webhook to `https://<tunnel>/webhooks/whatsapp`, the verify token shown on the Account
+   screen, and subscribe to `messages`. Paste the token, phone number ID and app secret on the Account screen.
+5. Everyone presses *Link my WhatsApp* and sends `LINK 123456` to the business number.
+
+Every finished video then arrives with **Approve / Reject / Change** buttons ("Change" asks what to change; your next message is the
+note). WhatsApp lets a business reply for 24 hours after you last wrote, so write "hi" once a day: anything waiting is sent at once.
+Only the webhook is reachable from outside, and every call is checked against the app secret.
+
+## Proof listens, and the team learns from real results
+
+* After every edit Proof turns the video's sound back into words (the open Whisper model on this computer, `faster-whisper`, free):
+  it scores how much of the script the voice really says (a note under 70%) and makes timed subtitles that go up to YouTube with
+  the video. Subtitles need YouTube's `force-ssl` permission: press Disconnect, then Connect YouTube once.
+* Once a day the team reads each YouTube video's views, likes and comments. Two days after a video goes out it is judged against
+  your usual views: a **hit** (1.5x or more) or a **flop** (half or less) teaches the Learning screen twice as much as an approval.
+
 ## Posting videos to TikTok and YouTube
 
 `VIDEO_POSTING` chooses how: `dry-run` (default), `webhook` (your n8n/Make/Zapier flow, signed with `X-Signature`), or `live` (the official
