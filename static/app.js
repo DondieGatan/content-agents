@@ -202,7 +202,9 @@ function renderTop(m) {
     $("brand").replaceChildren(el("span", { className: "avatar", textContent: (b.name || "?")[0].toUpperCase(), "aria-hidden": "true" }),
       el("span", {}, el("b", { textContent: b.name }), el("small", { textContent: b.handle })));
   }
-  const video = { "dry-run": "Videos: practice mode (nothing is posted)", webhook: "Videos: sent to your webhook", live: "Videos: posting live (private)" }[m.video_posting];
+  const pub = Object.values(m.platforms || {}).some((p) => /public/i.test(p.privacy || ""));
+  const video = { "dry-run": "Videos: practice mode (nothing is posted)", webhook: "Videos: sent to your webhook",
+    live: `Videos: posting live (${pub ? "public" : "private"})` }[m.video_posting];
   const chips = [
     chip(m.ai ? "AI captions on" : "Captions from templates", m.ai),
     chip(m.voice ? `Voice: ${m.voice_engine === "kokoro" ? "free local voice" : "Gemini"}` : "No voice set up", m.voice),
@@ -629,7 +631,7 @@ function videoCard(p, full) {
       placeholder: "Voiceover, one line per part", "aria-label": "Voiceover, one line per part (an empty line means no voice)" });
     const pick = (name, value, opts) => el("select", { "aria-label": name }, ...opts.map(([v, t]) => el("option", { value: v, textContent: t, selected: v === value })));
     const lookSel = pick("Look", s.look || "none", [["none", "Natural"], ["bright", "Bright"], ["warm", "Warm"]]);
-    const musicSel = pick("Music", s.music || "none", [["none", "Own sound"], ["chill", "Chill"], ["beat", "Beat"], ["phonk", "Phonk"]]);
+    const musicSel = pick("Music", s.music || "none", [["none", "Own sound"], ...(model.music || []).map((t) => [t.key, t.own ? `${t.label} (yours)` : t.label])]);
     const recut = el("button", { textContent: "Ask Splice for a new cut" });
     recut.onclick = () => act(recut, `/api/posts/${p.id}/recut`, { settings: { trim_start: ts.value, trim_end: te.value, jump_cuts: jc.checked, hook: hook.value,
       labels: labels.value, voiceover: vo.value, look: lookSel.value, music: musicSel.value } }, msg);
@@ -695,6 +697,7 @@ async function refresh(force) {
     if (useZone(model.brand.time_zone)) { lastShown = ""; teamSig = ""; }
     if (force) lastShown = "";
     renderTop(model); renderFeed(model.events); renderPlatforms(model); renderChief(model.chief); renderPosts(model.posts); syncOffice(model); renderTeam(model.team);
+    renderMusic(model.music); renderPilot(model.autopilot, model.brand);
   } catch (e) { /* the next poll will try again; a missing key opens the key box */ }
 }
 
@@ -986,7 +989,14 @@ function ideaCard(idea) {
     };
     const later = el("button", { type: "button", className: "small", textContent: "Not now" });
     later.onclick = () => act(later, `/api/ideas/${idea.id}/dismiss`, null, msg);
-    row.append(use, later);
+    const make = el("button", { type: "button", className: "small", textContent: "Let the team make it" });
+    make.title = "Montage writes and draws it, Echo reads it, and it comes to you for approval";
+    make.onclick = async () => {
+      make.disabled = true;
+      try { await api("/api/autopilot/run", "POST", { idea: idea.id }); msg.textContent = "The team is making it: it will wait for your OK under Needs you."; msg.className = "msg ok"; }
+      catch (e) { msg.textContent = e.message; msg.className = "msg err"; make.disabled = false; }
+    };
+    row.append(use, make, later);
   }
   return el("article", { className: `idea ${idea.status}` }, ...parts, row, msg);
 }
@@ -1037,3 +1047,141 @@ $("meetauto").addEventListener("change", async (ev) => {
     msg.className = "msg ok";
   } catch (e) { msg.textContent = e.message; msg.className = "msg err"; ev.target.checked = !ev.target.checked; }
 });
+
+// ---- the music shelf: pick a track (with a preview), add your own --------------------------------------------------------
+let musicSig = "";
+const musicUrls = new Map();
+let musicPlaying = null;
+function stopMusic() {
+  player.pause();
+  if (musicPlaying) { musicPlaying.textContent = "▶"; musicPlaying.classList.remove("playing", "loading"); }
+  musicPlaying = null;
+}
+player.addEventListener("ended", () => { if (musicPlaying) stopMusic(); });
+async function playMusic(btn) {
+  const same = musicPlaying === btn;
+  stopSample(); stopMusic();
+  if (same) return;
+  const key = btn.dataset.track;
+  musicPlaying = btn; btn.classList.add("loading"); btn.textContent = "…";
+  try {
+    if (!musicUrls.has(key)) {
+      const r = await fetch(`/api/music/${encodeURIComponent(key)}/sample`, { headers: keyHeaders() });
+      if (!r.ok) throw new Error("The preview could not be made.");
+      musicUrls.set(key, URL.createObjectURL(await r.blob()));
+    }
+    if (musicPlaying !== btn) return;
+    player.src = musicUrls.get(key);
+    await player.play();
+    btn.classList.remove("loading"); btn.classList.add("playing"); btn.textContent = "■";
+  } catch (e) { if (musicPlaying === btn) stopMusic(); $("musicmsg").textContent = e.message; $("musicmsg").className = "msg err"; }
+}
+const MOOD_LABEL = { upbeat: "Upbeat", chill: "Chill", inspiring: "Inspiring", epic: "Epic", hype: "Hype", dark: "Dark", calm: "Calm", funny: "Funny" };
+function playBtn(key, label) {
+  const b = el("button", { type: "button", className: "play", textContent: "▶", title: `Hear ${label}` });
+  b.dataset.track = key; b.setAttribute("aria-label", `Hear ${label}`);
+  b.onclick = () => playMusic(b);
+  return b;
+}
+function renderMusicGrid(grid, tracks) {
+  const name = grid.dataset.name, current = (document.querySelector(`input[name=${name}]:checked`) || {}).value || grid.dataset.default;
+  const option = (value, label, small, track) => {
+    const input = el("input", { type: "radio", name, value, checked: value === current });
+    return el("div", { className: "mcard" + (track && track.own ? " own" : "") }, el("label", {}, input, el("b", { textContent: label }), el("small", { textContent: small })),
+      ...(track ? [playBtn(value, label)] : []));
+  };
+  const opts = [option("auto", "Auto", "Fits the story's mood"), option("none", grid.dataset.none, name === "vmusic" ? "Just the clip" : "Voice only"),
+    ...tracks.map((t) => option(t.key, t.label, (MOOD_LABEL[t.mood] || t.mood) + (t.own ? " · yours" : ""), t))];
+  grid.replaceChildren(...opts);
+  if (!grid.querySelector("input:checked")) grid.querySelector(`input[value="${grid.dataset.default}"]`).checked = true;
+}
+function renderMusic(tracks) {
+  if (!tracks) return;
+  const sig = JSON.stringify(tracks);
+  if (sig === musicSig) return;
+  musicSig = sig;
+  renderMusicGrid($("vmusicgrid"), tracks); renderMusicGrid($("soundgrid"), tracks);
+  const own = tracks.filter((t) => t.own);
+  $("musiclist").replaceChildren(...tracks.map((t) => {
+    const li = el("li", { className: t.own ? "own" : "" }, playBtn(t.key, t.label),
+      el("span", { className: "mname", textContent: t.label }), el("span", { className: "mmood", textContent: MOOD_LABEL[t.mood] || t.mood }),
+      el("span", { className: "mwho", textContent: t.own ? `yours${t.seconds ? ` · ${Math.round(t.seconds)} s` : ""}` : "built in" }));
+    if (t.own) {
+      const rm = el("button", { type: "button", className: "small linkbtn", textContent: "Remove" });
+      rm.onclick = async () => {
+        rm.disabled = true;
+        try { await api(`/api/music/${encodeURIComponent(t.key.slice(4))}/remove`, "POST"); musicSig = ""; refresh(false); }
+        catch (e) { $("musicmsg").textContent = e.message; $("musicmsg").className = "msg err"; rm.disabled = false; }
+      };
+      li.append(rm);
+    }
+    return li;
+  }));
+  if (!own.length) $("musiclist").append(el("li", { className: "empty", textContent: "No tracks of your own yet." }));
+}
+(function setupMusicForm() {
+  const moods = Object.keys(MOOD_LABEL);
+  $("musicmood").replaceChildren(...moods.map((m) => el("option", { value: m, textContent: MOOD_LABEL[m] })));
+  $("musicform").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const file = $("musicfile").files[0], msg = $("musicmsg");
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("music", file); fd.append("name", $("musicname").value || file.name.replace(/\.[^.]+$/, "")); fd.append("mood", $("musicmood").value);
+    $("musicadd").disabled = true; msg.textContent = "Adding the track…"; msg.className = "msg";
+    try {
+      const r = await api("/api/music", "POST", fd);
+      msg.textContent = `Added "${r.track.name}" (${MOOD_LABEL[r.track.mood]}). The agents will use it for ${MOOD_LABEL[r.track.mood].toLowerCase()} videos.`; msg.className = "msg ok";
+      $("musicform").reset(); musicSig = ""; refresh(false);
+    } catch (e) { msg.textContent = e.message; msg.className = "msg err"; }
+    $("musicadd").disabled = false;
+  });
+})();
+
+// ---- autopilot -------------------------------------------------------------------------------------------------------------
+let pilotSig = "";
+(function setupPilot() {
+  const hours = [...Array(24).keys()];
+  $("pilot-hour").replaceChildren(...hours.map((h) => el("option", { value: h, textContent: `${(h % 12) || 12}:00 ${h < 12 ? "AM" : "PM"}` })));
+  const msg = $("pilotmsg");
+  const save = async (extra) => {
+    try {
+      const r = await api("/api/autopilot", "POST", { on: $("pilot-on").checked, per_day: $("pilot-per").value, hour: $("pilot-hour").value,
+        captions: $("pilot-cap").value, ...(extra || {}) });
+      msg.textContent = r.on ? `Autopilot is on: up to ${r.per_day} video${r.per_day > 1 ? "s" : ""} a day from ${$("pilot-hour").selectedOptions[0].textContent}. Each one waits for your OK.`
+        : "Autopilot is off: the team only makes what you send."; msg.className = "msg ok";
+      pilotSig = ""; refresh(false);
+    } catch (e) { msg.textContent = e.message; msg.className = "msg err"; }
+  };
+  $("pilot-on").addEventListener("change", () => save());
+  $("pilot-save").addEventListener("click", () => save());
+  $("pilot-now").addEventListener("click", async () => {
+    const btn = $("pilot-now"); btn.disabled = true;
+    try { await api("/api/autopilot/run", "POST", {}); msg.textContent = "The team is making a video from the next idea. It will wait for your OK under Needs you."; msg.className = "msg ok"; }
+    catch (e) { msg.textContent = e.message; msg.className = "msg err"; }
+    btn.disabled = false; pilotSig = ""; refresh(false);
+  });
+  $("notify-on").addEventListener("change", async (ev) => {
+    try {
+      await api("/api/settings/notify", "POST", { on: ev.target.checked });
+      msg.textContent = ev.target.checked ? "You will get a Windows notification when a video waits for your OK." : "Notifications are off."; msg.className = "msg ok";
+    } catch (e) { msg.textContent = e.message; msg.className = "msg err"; ev.target.checked = !ev.target.checked; }
+  });
+})();
+function renderPilot(p, b) {
+  if (!p) return;
+  const sig = JSON.stringify([p, b && b.notify]);
+  if (sig === pilotSig) return;
+  pilotSig = sig;
+  const editing = [$("pilot-per"), $("pilot-hour"), $("pilot-cap")].includes(document.activeElement);
+  $("pilot-on").checked = p.on;
+  if (!editing) { $("pilot-per").value = p.per_day; $("pilot-hour").value = String(p.hour); $("pilot-cap").value = p.captions; }
+  if (document.activeElement !== $("notify-on")) $("notify-on").checked = !!(b && b.notify);
+  const chip = $("pilotchip");
+  chip.textContent = p.busy ? "Making a video…" : p.on ? `On · ${p.made_today}/${p.per_day} today` : "Off";
+  chip.className = "chip" + (p.busy || p.on ? " on" : "");
+  const last = p.last && p.last.title ? ` Last: "${p.last.title}".` : "";
+  $("pilot-sub").textContent = (p.on ? `Waiting for you: ${p.waiting} (it pauses at ${p.max_waiting}).` : "Off: the team only makes what you send.")
+    + last + (p.writer === "rules" ? " No Gemini key: it can only make ideas that have an outline." : "");
+  $("pilot-now").disabled = p.busy;
+}

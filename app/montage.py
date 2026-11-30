@@ -4,7 +4,7 @@
     pan left or pan right, so a still photo feels alive;
   * each slide can carry one line of big on-screen text (white with a dark outline, the style short-video viewers read at a glance);
   * slides are joined with quick transitions (fade, slide, wipe, zoom);
-  * the sound is an optional simple beat made here from plain tones (so there is no music licence to worry about), or silence.
+  * the sound is a track from the music shelf (app/music.py): one made here from plain tones, or one of the owner's own, or silence.
 
 The result is a raw clip that goes to Splice like any uploaded video (Splice levels the sound and adds the handle, Proof checks it).
 Montage only uses the photos it is given and the text it is given; it never adds words of its own."""
@@ -13,7 +13,7 @@ import re
 
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
-from . import media
+from . import media, music
 from .editor import _font, load
 
 W, H = 1080, 1920
@@ -83,8 +83,9 @@ def still(img: Image.Image) -> Image.Image:
 WORD_Y = 640  # the middle of the upper half: clear of the faces in the scene and of the platforms' buttons
 
 
-def word_layer(word: str, impact: bool = False) -> Image.Image:
-    """One word, big, in the middle of the screen: the one-word-at-a-time caption style of short meme videos."""
+def word_layer(word: str, impact: bool = False, box: bool = False) -> Image.Image:
+    """One word, big, in the middle of the screen: the one-word-at-a-time caption style of short meme videos.
+    With `box`, the word sits on a dark rounded box, so it stays readable over a busy picture (a screenshot, a crowded scene)."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     word = clean_text(word, 30)
     if not word:
@@ -96,6 +97,10 @@ def word_layer(word: str, impact: bool = False) -> Image.Image:
         size -= 8
         font = _font(size)
     w = draw.textlength(word, font=font)
+    if box:
+        pad_x, pad_y = 34, 20
+        draw.rounded_rectangle([(W - w) / 2 - pad_x, WORD_Y - size // 2 - pad_y + 6, (W + w) / 2 + pad_x, WORD_Y + size // 2 + pad_y + 14],
+                               radius=28, fill=(10, 10, 18, 205))
     draw.text(((W - w) / 2, WORD_Y - size // 2), word, font=font, fill=(255, 214, 64, 255) if impact else (255, 255, 255, 255),
               stroke_width=max(8, size // 11), stroke_fill=(8, 8, 8, 255))
     return img
@@ -129,24 +134,7 @@ def _move(kind: str, frames: int) -> str:
     return f"zoompan=z='1.1':x='(iw-iw/zoom)*(1-on/{n})':y='{centre_y}'"
 
 
-BEAT = ("0.9*sin(2*PI*(52*mod(t,0.5)+3.4*(1-exp(-30*mod(t,0.5)))))*exp(-7*mod(t,0.5))"          # a kick on every beat (120 bpm)
-        "+0.10*(2*random(0)-1)*exp(-55*mod(t+0.25,0.5))"                                     # a soft hi-hat between kicks
-        "+0.18*sin(2*PI*110*t)*exp(-4*mod(t,2))*lt(mod(t,2),1)")                              # a low note every two bars
-
-
-# a darker, heavier bed in the spirit of phonk: a long 808 on every beat, a cowbell riff on the off-steps, a closed hat (all made here)
-PHONK = ("0.95*sin(2*PI*(42*mod(t,0.5)+2.2*(1-exp(-12*mod(t,0.5)))))*exp(-3.2*mod(t,0.5))"
-         "+0.16*(sgn(sin(2*PI*560*(1+0.12*eq(mod(floor(t/2),4),2)-0.06*eq(mod(floor(t/2),4),3))*t))"
-         "+sgn(sin(2*PI*845*(1+0.12*eq(mod(floor(t/2),4),2)-0.06*eq(mod(floor(t/2),4),3))*t)))"
-         "*exp(-22*mod(t,0.125))*(eq(mod(floor(t*8),8),0)+eq(mod(floor(t*8),8),3)+eq(mod(floor(t*8),8),6))"
-         "+0.07*(2*random(0)-1)*exp(-70*mod(t,0.125))")
-# a soft café bed: a gentle kick at 80 bpm, a light hat, and two warm chords that swell in turn (Fmaj7, Em7; all made here)
-CHILL = ("0.5*sin(2*PI*(48*mod(t,0.75)+2.6*(1-exp(-20*mod(t,0.75)))))*exp(-6*mod(t,0.75))"
-         "+0.04*(2*random(0)-1)*exp(-60*mod(t+0.375,0.75))"
-         "+0.08*(1-exp(-4*mod(t,3)))*exp(-0.35*mod(t,3))*if(lt(mod(t,6),3),"
-         "sin(2*PI*174.61*t)+sin(2*PI*220*t)+sin(2*PI*261.63*t)+sin(2*PI*329.63*t),"
-         "sin(2*PI*164.81*t)+sin(2*PI*196*t)+sin(2*PI*246.94*t)+sin(2*PI*293.66*t))")
-BEDS = {"beat": BEAT, "phonk": PHONK, "chill": CHILL}
+BEDS = music.BEDS   # the built-in tracks now live on the music shelf (app/music.py)
 HIT = "0.95*sin(2*PI*(38*t+4*(1-exp(-16*t))))*exp(-3.5*t)+0.35*(2*random(0)-1)*exp(-30*t)"   # the boom under a beat drop
 
 
@@ -161,7 +149,7 @@ def plan_seconds(count: int, per_slide: float, first: float = None) -> list:
 
 
 def build(photos: list, texts: list, out_path: str, work_dir: str, per_slide: float = 2.6, first: float = 2.0, sound: str = "beat",
-          voice: list = None, voice_speed: float = 1.0, captions: str = "lines", impacts=(), hold: float = None) -> dict:
+          voice: list = None, voice_speed: float = 1.0, captions: str = "lines", impacts=(), hold: float = None, library=None) -> dict:
     """Make the raw montage at out_path from photo files (already checked and re-encoded). Returns a report.
 
     With `voice` (Echo's [{"path", "seconds", "subtitles"}] per photo) each slide lasts as long as its narration, the narration's
@@ -186,10 +174,10 @@ def build(photos: list, texts: list, out_path: str, work_dir: str, per_slide: fl
         s.save(s_path, "JPEG", quality=92)
         frames = int(round(seconds[i] * FPS))
         layers = []  # (png, start, end): one line of text for the whole slide, or the narration's subtitles in time
-        if voice and captions == "words":
+        if voice and captions in ("words", "boxed"):
             for k, (word, a, b) in enumerate(word_times(voice[i]["subtitles"])):
                 lp = os.path.join(work_dir, f"s{i}_{k}.png")
-                word_layer(word, impact=i in impacts).save(lp)
+                word_layer(word, impact=i in impacts, box=captions == "boxed").save(lp)
                 layers.append((lp, a + LEAD, b + LEAD))
         elif voice:
             for k, (line, a, b) in enumerate(voice[i]["subtitles"]):
@@ -229,11 +217,11 @@ def build(photos: list, texts: list, out_path: str, work_dir: str, per_slide: fl
     chain.append(f"{last}format=yuv420p[v]")
     total = round(length, 3)
     n = len(clips)
-    if sound in BEDS:
-        args += ["-f", "lavfi", "-i", f"aevalsrc='{BEDS[sound]}':s=48000:d={total}"]
-        vol = f",volume={BED * (1.6 if sound == 'phonk' else 1)}" if voice else ""
-        tone = ",lowpass=f=3500" if sound == "phonk" else ""
-        chain.append(f"[{n}:a]afade=t=out:st={max(total - 0.8, 0):.3f}:d=0.8{tone},pan=stereo|c0=c0|c1=c0{vol}[bed]")
+    track = music.bed(sound, total, library)   # a built-in track or one of the owner's own
+    if track:
+        args += track[0]
+        vol = f",volume={BED * music.under_voice(sound) * (1 if sound in music.BUILTIN else 2.2):.3f}" if voice else ""
+        chain.append(track[1].format(n=n) + f"{vol}[bed]")
     else:
         args += ["-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={total}"]
         chain.append(f"[{n}:a]anull[bed]")

@@ -17,7 +17,8 @@ from PIL import Image, ImageDraw
 
 from . import media
 from .editor import _font
-from .montage import BEDS, text_layer
+from . import music as music_shelf
+from .montage import text_layer
 
 W, H = 1080, 1920
 FPS = 30
@@ -54,7 +55,8 @@ def clean_settings(raw: dict, brand: dict) -> dict:
     if "highlights" in raw:
         out["highlights"] = bool(raw["highlights"]) and str(raw["highlights"]).lower() not in ("0", "false", "off")
     if "music" in raw:
-        out["music"] = raw["music"] if raw["music"] in ("none", *BEDS) else "none"
+        key = str(raw["music"] or "")
+        out["music"] = key if key in music_shelf.BUILTIN or music_shelf.TRACK_ID.match(key[4:]) and key.startswith("lib:") else "none"
     if "look" in raw:
         out["look"] = raw["look"] if raw["look"] in ("none", *LOOKS) else "none"
     if "voiceover" in raw:   # one line per part; an empty line keeps its place (no voice on that part)
@@ -192,7 +194,7 @@ def _between(pieces) -> str:
 
 
 def edit(source: str, out_path: str, settings: dict, handle: str, work_dir: str, info: dict = None, brand_video: dict = None,
-         voice: list = None) -> dict:
+         voice: list = None, library=None) -> dict:
     """Make the edited short at out_path. Returns a report of what was done."""
     brand_video = brand_video or {}
     info = info or media.probe(source)
@@ -263,10 +265,10 @@ def edit(source: str, out_path: str, settings: dict, handle: str, work_dir: str,
         args += ["-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={total:.3f}"]
         graph.append(f"[{n_in}:a]anull[own]")
         own, n_in = "[own]", n_in + 1
-    if music in BEDS:   # the bed is made here (montage's beats), so there is no licence to worry about
-        args += ["-f", "lavfi", "-i", f"aevalsrc='{BEDS[music]}':s=48000:d={total:.3f}"]
-        tone = ",lowpass=f=3500" if music == "phonk" else ""
-        graph.append(f"[{n_in}:a]afade=t=out:st={max(total - 1.0, 0):.3f}:d=1.0{tone},pan=stereo|c0=c0|c1=c0,volume=0.55[bed]")
+    track = music_shelf.bed(music, total, library)   # a built-in track (no licence needed) or one of the owner's own
+    if track:
+        args += track[0]
+        graph.append(track[1].format(n=n_in) + (",volume=0.55" if music in music_shelf.BUILTIN else "") + "[bed]")
         graph.append(f"{own}volume=0.8[ownq];[ownq][bed]amix=inputs=2:normalize=0:duration=first[mix]")
         own, n_in = "[mix]", n_in + 1
     if spoken:   # Echo's lines, each where its part starts; the music and the clip's sound dip only while a line is spoken

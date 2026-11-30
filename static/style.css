@@ -423,3 +423,26 @@ button.linkbtn:hover { text-decoration: underline; }
 .keyform label { margin: 0; font-size: 0.82rem; font-weight: 600; }
 .keyform button { justify-self: start; }
 .deliv.inbox b { color: var(--amber); }
+
+/* autopilot and the music shelf */
+.autopilot .pilotrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.autopilot .pilotrow .switch { margin: 0; }
+.autopilot select, .musicform select { width: auto; }
+.musicpick { margin: 0 0 10px; }
+.mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: 230px; overflow-y: auto; padding: 2px; }
+.mcard { position: relative; display: flex; align-items: center; gap: 6px; border: 1px solid var(--line2); border-radius: var(--radius-sm); background: var(--bg); padding: 7px 8px 7px 10px; }
+.mcard label { flex: 1; margin: 0; cursor: pointer; display: grid; position: relative; }
+.mcard input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.mcard b { font-size: 0.86rem; color: var(--text); }
+.mcard small { font-size: 0.72rem; color: var(--faint); }
+.mcard:has(input:checked) { border-color: var(--violet); background: rgba(124, 92, 255, 0.14); box-shadow: inset 0 0 0 1px var(--violet); }
+.mcard:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+.mcard.own b::after { content: " ★"; color: var(--amber); }
+.mcard .play, .musiclist .play { width: 30px; height: 30px; border-radius: 50%; padding: 0; flex: none; font-size: 0.8rem; }
+.musicform { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.musiclist { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; max-height: 300px; overflow-y: auto; }
+.musiclist li { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); font-size: 0.86rem; }
+.musiclist li.own { border-color: rgba(251, 191, 36, 0.4); }
+.musiclist .mname { flex: 1; font-weight: 600; }
+.musiclist .mmood, .musiclist .mwho { color: var(--faint); font-size: 0.78rem; }
+.musiclist li.empty { color: var(--faint); justify-content: center; }

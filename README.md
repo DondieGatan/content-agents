@@ -95,12 +95,20 @@ back first, improved by the team.
 ```bash
 pip install -r requirements.txt   # includes imageio-ffmpeg, which brings its own ffmpeg (or set FFMPEG_PATH)
 python run.py                     # http://127.0.0.1:5057
-python -m pytest -q               # 142 tests; the video ones run the real ffmpeg on small generated clips
+python -m pytest -q               # 153 tests; the video ones run the real ffmpeg on small generated clips
 python autostart.py install       # Windows: start Agent HQ in the background at log-in (remove / status too)
 ```
 
 Scheduled posts only go out while Agent HQ is running, so `autostart.py` adds it to your own Windows start-up apps (no admin
 rights; output in `data/agent_hq.log`).
+
+**Autopilot** (top of the dashboard) lets the team work by itself: once a day it takes an idea from the Team room (or holds a
+meeting to get one), Montage writes the story and draws a card per scene, Echo reads it with word-by-word captions, the music
+shelf picks a track for the mood, and the video team checks it. It stops at your approval queue, makes at most the number a day
+you set, and pauses while 3 posts already wait for you. A Windows notification tells you when something needs you.
+
+The **Music shelf** has nine built-in tracks made from plain tones (no licence needed) and takes your own MP3, WAV, OGG, FLAC or
+M4A files with a mood; "Auto" picks a track whose mood fits the video, yours first.
 
 TikTok only lets a reviewed app post publicly, and it does not review tools for posting to your own accounts. With
 **Post TikTok from TikTok Studio** switched on (Scheduled tab), Agent HQ sends nothing to TikTok: each approved video keeps its

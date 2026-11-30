@@ -53,6 +53,30 @@
     <ul class="legend" id="legend" aria-label="The team"></ul>
   </section>
 
+  <section class="panel autopilot" id="pilot-sec" aria-labelledby="pilot-h">
+    <div class="panel-head">
+      <div>
+        <h2 id="pilot-h">Autopilot</h2>
+        <p class="hint">The team makes videos by itself: Chief picks an idea from the Team room (or calls a meeting for one), Montage
+          writes and draws the story, Echo reads it, the music shelf gives it a fitting track, and the video team checks it.
+          You only approve. Nothing is posted without your OK.</p>
+      </div>
+      <span class="chip" id="pilotchip"></span>
+    </div>
+    <div class="pilotrow">
+      <label class="switch"><input type="checkbox" id="pilot-on"><span class="track" aria-hidden="true"></span>
+        <span class="sw-text"><b>Make videos by itself</b><small id="pilot-sub">Off</small></span></label>
+      <label class="inline">Videos a day <input type="number" id="pilot-per" class="num" min="1" max="5" step="1" value="1"></label>
+      <label class="inline">From <select id="pilot-hour"></select></label>
+      <label class="inline">Captions <select id="pilot-cap"><option value="words">One word at a time</option><option value="boxed">One word, on a box</option><option value="lines">Full lines</option></select></label>
+      <button type="button" class="small" id="pilot-save">Save</button>
+      <button type="button" class="small primary" id="pilot-now">Make one now</button>
+      <label class="switch"><input type="checkbox" id="notify-on"><span class="track" aria-hidden="true"></span>
+        <span class="sw-text"><b>Tell me when it needs me</b><small>A Windows notification when a video waits for your OK</small></span></label>
+    </div>
+    <p class="msg" id="pilotmsg" role="status"></p>
+  </section>
+
   <section class="panel teamroom" id="room-sec" aria-labelledby="room-h">
     <div class="panel-head">
       <div>
@@ -121,12 +145,9 @@
                 <label><input type="radio" name="vlook" value="bright"><span><b>Bright</b><small>Lifts a dim room</small></span></label>
                 <label><input type="radio" name="vlook" value="warm"><span><b>Warm</b><small>Bright and cosy</small></span></label>
               </fieldset>
-              <fieldset class="segmented two small-seg">
-                <legend>Music</legend>
-                <label><input type="radio" name="vmusic" value="none" checked><span><b>Own sound</b><small>Just the clip</small></span></label>
-                <label><input type="radio" name="vmusic" value="chill"><span><b>Chill</b><small>Soft café chords</small></span></label>
-                <label><input type="radio" name="vmusic" value="beat"><span><b>Beat</b><small>Upbeat</small></span></label>
-                <label><input type="radio" name="vmusic" value="phonk"><span><b>Phonk</b><small>Dark and heavy</small></span></label>
+              <fieldset class="musicpick">
+                <legend>Music <span class="opt">press ▶ to hear it · add your own on the Music shelf</span></legend>
+                <div class="mgrid" id="vmusicgrid" data-name="vmusic" data-default="none" data-none="Own sound"></div>
               </fieldset>
               <label>Voiceover <span class="opt">optional, one line per part, read by Echo (leave a line empty for no voice)</span>
                 <textarea id="vvoiceover" rows="3" maxlength="3000" placeholder="Meet our Iced Hojicha Latte.&#10;&#10;Whisked by hand, every time."></textarea></label>
@@ -136,18 +157,16 @@
             <div id="montageopts" hidden>
               <label>On-screen text <span class="opt">one line per photo, optional</span> <textarea id="slidetexts" rows="4" maxlength="1000" placeholder="Things every player has done&#10;Said brb and never came back&#10;Fell off on the LAST jump"></textarea></label>
               <label>Voiceover <span class="opt">one line of narration per photo, read aloud by Echo</span> <textarea id="narration" rows="4" maxlength="12000" placeholder="So a stranger offered me free Robux...&#10;It was a Friday night..."></textarea></label>
-              <fieldset class="segmented two small-seg">
-                <legend>Music</legend>
-                <label><input type="radio" name="sound" value="none"><span><b>No music</b><small>Voice only</small></span></label>
-                <label><input type="radio" name="sound" value="beat" checked><span><b>Beat</b><small>Upbeat, made here</small></span></label>
-                <label><input type="radio" name="sound" value="chill"><span><b>Chill</b><small>Soft café chords</small></span></label>
-                <label><input type="radio" name="sound" value="phonk"><span><b>Phonk</b><small>Dark and heavy</small></span></label>
+              <fieldset class="musicpick">
+                <legend>Music <span class="opt">press ▶ to hear it · add your own on the Music shelf</span></legend>
+                <div class="mgrid" id="soundgrid" data-name="sound" data-default="auto" data-none="No music"></div>
               </fieldset>
-              <p class="note">The music is made by the app, so there is no copyright or licence to worry about.</p>
-              <fieldset class="segmented two small-seg">
+              <p class="note">The built-in tracks are made by the app, so there is no licence to worry about. For your own tracks, use music you have the right to use.</p>
+              <fieldset class="segmented three small-seg">
                 <legend>Captions</legend>
                 <label><input type="radio" name="captions" value="lines" checked><span><b>Full lines</b><small>Easy to read</small></span></label>
                 <label><input type="radio" name="captions" value="words"><span><b>One word at a time</b><small>Fast, punchy style</small></span></label>
+                <label><input type="radio" name="captions" value="boxed"><span><b>One word, on a box</b><small>Readable on busy pictures</small></span></label>
               </fieldset>
               <p class="note">Tip: with one word at a time, a line that is just a shout (like <b>HUSS!</b>) becomes a beat drop.</p>
             </div>
@@ -173,6 +192,20 @@
       <section class="panel" id="schedule-sec" aria-labelledby="sched-h">
         <h2 id="sched-h">When posts go out</h2>
         <div id="schedule" class="schedule"></div>
+      </section>
+
+      <section class="panel" id="music-sec" aria-labelledby="music-h">
+        <h2 id="music-h">Music shelf</h2>
+        <p class="hint">The tracks the agents choose from. Add your own (MP3, WAV, OGG, FLAC or M4A, up to 25 MB) and give it a mood:
+          when a video's mood matches, the agents use your track first.</p>
+        <form id="musicform" class="musicform" autocomplete="off">
+          <label class="grow">Music file <input type="file" id="musicfile" accept="audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/flac,audio/mp4,audio/x-m4a,.mp3,.wav,.ogg,.flac,.m4a" required></label>
+          <label>Name <input type="text" id="musicname" maxlength="60" placeholder="My theme song"></label>
+          <label>Mood <select id="musicmood"></select></label>
+          <button class="primary" type="submit" id="musicadd">Add to the shelf</button>
+        </form>
+        <p class="msg" id="musicmsg" role="status"></p>
+        <ul class="musiclist" id="musiclist"></ul>
       </section>
 
       <section class="panel" id="plat-sec" aria-labelledby="plat-h">

@@ -11,7 +11,9 @@ from flask import Flask, abort, jsonify, redirect, request, send_file, send_from
 
 from .agents import AGENTS, AgentBoard
 from .captioner import Captioner
-from . import montage
+from . import montage, music
+from .autopilot import Autopilot
+from .notify import Notifier
 from .chief import Chief
 from .editor import BadImage, media_path
 from .pipeline import Pipeline, WorkflowError, video_files
@@ -57,6 +59,7 @@ def create_app(config=None):
         "TIKTOK_REDIRECT_URI": os.environ.get("TIKTOK_REDIRECT_URI", ""),
         "TIKTOK_PRIVACY": os.environ.get("TIKTOK_PRIVACY", "SELF_ONLY"),
         "HTTP": None,
+        "NOTIFY_SEND": None,
     }
     cfg.update(config or {})
 
@@ -102,12 +105,24 @@ def create_app(config=None):
     pipeline = Pipeline(store, board, brand, captioner, poster, media_dir, clock=cfg["CLOCK"], synchronous=cfg["SYNC"],
                         scout=scout, video_posters=video_posters,
                         echo=echo)
+    library = music.Library(store, os.path.join(cfg["DATA_DIR"], "music"))
+    pipeline.music = library
+    if not cfg["SYNC"]:   # make the built-in tracks' previews ahead, so the first ▶ plays at once
+        def warm():
+            for key in music.BUILTIN:
+                try:
+                    music.sample(key, os.path.join(cfg["DATA_DIR"], "voice_samples"))
+                except Exception:
+                    pass
+        __import__("threading").Thread(target=warm, daemon=True, name="music-previews").start()
     translator = Translator(cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_TRANSLATE"])
     samples_dir = os.path.join(cfg["DATA_DIR"], "voice_samples")
     chief = Chief(store, pipeline, board, cfg["CLOCK"])
     team = TeamRoom(store, board, brand, cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_TEAM"], clock=cfg["CLOCK"],
                     synchronous=cfg["SYNC"], chief=chief)
     team.recover()
+    autopilot = Autopilot(store, board, brand, pipeline, team, cfg["CLOCK"], synchronous=cfg["SYNC"], ask=team._ask)
+    notifier = Notifier(store, cfg["APP_URL"] + "/", **({"send": cfg["NOTIFY_SEND"]} if cfg["NOTIFY_SEND"] else {}))
     for p in store.posts_in(("posted",)):   # TikTok drafts counted as posted before the "inbox" state existed
         for d in store.deliveries_for(p["id"]):
             if d["status"] == "posted" and "sent to your TikTok inbox" in (d["ref"] or ""):
@@ -119,7 +134,7 @@ def create_app(config=None):
     oauth_states = {}  # state -> (platform, verifier, created): single use, ten minutes
     app.extensions["hq"] = {"store": store, "board": board, "pipeline": pipeline, "brand": brand, "media_dir": media_dir, "poster": poster,
                             "chief": chief, "clients": clients, "video_mode": mode,
-                            "team": team}
+                            "team": team, "autopilot": autopilot, "notifier": notifier, "music": library}
 
     # ---- access control ----------------------------------------------------------------------------------------
     # With ADMIN_KEY set, every API call needs it in the X-Admin-Key header. Without one, only this computer may call the API.
@@ -199,7 +214,9 @@ def create_app(config=None):
                    "time_zone": {"name": pipeline.zone_name(), "label": timezones.ZONES[timezones.check(pipeline.zone_name())][0],
                                  "short": timezones.short_label(pipeline.zone_name()), "offset": timezones.ZONES[pipeline.zone_name()][1]},
                    "time_zones": timezones.listing(), "post_on_approve": pipeline.post_on_approve(),
-                   "upload_gap_hours": pipeline.upload_gap(), "tiktok_by_hand": pipeline.tiktok_by_hand()},
+                   "upload_gap_hours": pipeline.upload_gap(), "tiktok_by_hand": pipeline.tiktok_by_hand(),
+                   "notify": notifier.on},
+            autopilot=autopilot.status(), music=library.catalog(),
             poster=poster.name, video_posting=mode, ai=bool(cfg["GEMINI_API_KEY"] or cfg["GENERATE"]),
             voice=echo.available, voice_engine=echo.engine, agents=agents, counts=counts,
             needs_you=needs_you, posts=posts, events=store.events(40), platforms=platforms, chief=chief.last, team=team.state(),
@@ -301,6 +318,66 @@ def create_app(config=None):
         store.set_setting("upload_gap_hours", hours)
         store.log("clock", None, f"Uploads to the same platform are now at least {hours:g} h apart" if hours else "Uploads are no longer spaced out")
         return jsonify(upload_gap_hours=hours)
+
+    # ---- autopilot: the team makes videos by itself; the owner only approves -------------------------------------------
+    @app.post("/api/autopilot")
+    @guarded
+    def set_autopilot():
+        before = autopilot.config()["on"]
+        cfg = autopilot.set_config(request.get_json(silent=True) or {})
+        if cfg["on"] != before:
+            store.log("chief", None, f"Autopilot switched {'on: the team makes up to ' + str(cfg['per_day']) + ' video(s) a day by itself' if cfg['on'] else 'off'}")
+        return jsonify(autopilot.status())
+
+    @app.post("/api/autopilot/run")
+    @guarded
+    def run_autopilot():
+        body = request.get_json(silent=True) or {}
+        idea = store.get_idea(int(body["idea"])) if str(body.get("idea", "")).isdigit() else None
+        if body.get("idea") and idea is None:
+            abort(404)
+        if not autopilot.start(idea):
+            raise WorkflowError("The team is already making a video. Wait for it to finish.")
+        return jsonify(autopilot.status()), 202
+
+    @app.post("/api/settings/notify")
+    @guarded
+    def set_notify():
+        on = bool((request.get_json(silent=True) or {}).get("on"))
+        store.set_setting("notify", on)
+        return jsonify(notify=on)
+
+    # ---- the music shelf: built-in tracks and the owner's own ------------------------------------------------------------
+    @app.get("/api/music")
+    @guarded
+    def music_list():
+        return jsonify(tracks=library.catalog(), moods=list(music.MOODS))
+
+    @app.post("/api/music")
+    @guarded
+    def music_add():
+        upload = request.files.get("music")
+        if upload is None:
+            raise ValueError("Choose a music file to upload.")
+        track = library.add(upload.read(), request.form.get("name", ""), request.form.get("mood", ""))
+        store.log("splice", None, f'Owner added the track "{track["name"]}" ({track["mood"]}) to the music shelf')
+        return jsonify(track=track, tracks=library.catalog()), 201
+
+    @app.post("/api/music/<track_id>/remove")
+    @guarded
+    def music_remove(track_id):
+        if not library.remove(track_id):
+            abort(404)
+        return jsonify(tracks=library.catalog())
+
+    @app.get("/api/music/<key>/sample")
+    @guarded
+    def music_sample(key):
+        try:
+            path = music.sample(key, samples_dir, library)
+        except music.BadTrack:
+            abort(404)
+        return send_file(path, mimetype="audio/mp4", max_age=3600, conditional=True)
 
     @app.post("/api/settings/tiktok_by_hand")
     @guarded
@@ -483,11 +560,12 @@ def create_app(config=None):
 
 def start_ticker(app, interval: int = 30):
     """Background timer: posts whatever is due, then the manager checks on the team, every `interval` seconds."""
-    pipeline, chief, team = app.extensions["hq"]["pipeline"], app.extensions["hq"]["chief"], app.extensions["hq"]["team"]
+    hq = app.extensions["hq"]
+    pipeline, chief, team, autopilot, notifier = hq["pipeline"], hq["chief"], hq["team"], hq["autopilot"], hq["notifier"]
 
     def loop():
         while True:
-            for job in (pipeline.tick, chief.inspect, team.maybe_auto):
+            for job in (pipeline.tick, chief.inspect, team.maybe_auto, autopilot.maybe_run, notifier.check):
                 try:
                     job()
                 except Exception:

@@ -17,8 +17,9 @@ AGENTS = [
     },
     {
         "key": "montage", "name": "Montage", "role": "Photos to video", "room": "Montage studio",
-        "alone": ["Turn 2 to 10 photos into a vertical video with camera moves and transitions", "Put the owner's line of text on each slide and add a simple beat"],
-        "ask": ["Use photos or words the owner did not give", "Add music that needs a licence"],
+        "alone": ["Turn photos into a vertical video with camera moves, transitions and a track from the music shelf",
+                  "With Autopilot on: write and draw a story from a team-room idea (it still waits for the owner's OK)"],
+        "ask": ["Use photos or words the owner did not give, when Autopilot is off", "Add music that needs a licence"],
     },
     {
         "key": "echo", "name": "Echo", "role": "Voiceover", "room": "Recording booth",
@@ -63,8 +64,9 @@ AGENTS = [
     {
         "key": "chief", "name": "Chief", "role": "Manager", "room": "Manager's office",
         "alone": ["Check every agent every half minute and report", "Restart abandoned work once, pause a platform that keeps failing",
-                  "Run the team meeting and sum up the project ideas"],
-        "ask": ["Approve, post, edit, reject or delete anything", "Resume a paused platform", "Start making any idea from a meeting"],
+                  "Run the team meeting and sum up the project ideas",
+                  "With Autopilot on: hand an idea to Montage once a day, and tell the owner when something needs them"],
+        "ask": ["Approve, post, edit, reject or delete anything", "Resume a paused platform", "Start making an idea while Autopilot is off"],
     },
 ]
 

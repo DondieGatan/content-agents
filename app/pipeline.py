@@ -21,7 +21,7 @@ import threading
 
 import requests
 
-from . import editor, edit_review, media, montage, thumbnail, video_editor
+from . import editor, edit_review, media, montage, music, thumbnail, video_editor
 from .platforms import INBOX_REF, PLATFORMS, STUDIO_REF
 from .review import review
 from .scheduler import next_slot
@@ -54,6 +54,7 @@ class Pipeline:
         self.store, self.board, self.brand = store, board, brand
         self.captioner, self.poster = captioner, poster
         self.scout, self.video_posters, self.echo = scout, video_posters or {}, echo
+        self.music = None   # the music shelf (app/music.Library), set by create_app
         self.media_dir, self.clock, self.synchronous = media_dir, clock, synchronous
         self._tick_lock = threading.Lock()
         self._active_lock = threading.Lock()
@@ -270,7 +271,10 @@ class Pipeline:
         if not data or len(data) > media.MAX_VIDEO_BYTES:
             raise media.BadVideo("The video is empty or larger than 200 MB.")
         ext = media.sniff(data)
-        cut = video_editor.clean_settings(settings or {}, self.brand)
+        settings = dict(settings or {})
+        if settings.get("music"):
+            settings["music"] = self.pick_music(settings["music"], f"{title} {brief}", default="none")
+        cut = video_editor.clean_settings(settings, self.brand)
         os.makedirs(self.media_dir, exist_ok=True)
         tmp = os.path.join(self.media_dir, f"upload_{secrets.token_hex(8)}.{ext}")
         with open(tmp, "wb") as f:
@@ -289,7 +293,7 @@ class Pipeline:
 
     # ---- 1b. photos to video: Montage makes the clip, then the video team takes over ------------------------------
     def submit_montage(self, title: str, brief: str, images: list, texts, platforms, sound: str = "beat", narration=None,
-                       captions: str = "lines", voice: str = "", tone: str = "normal") -> int:
+                       captions: str = "lines", voice: str = "", tone: str = "normal", origin: dict = None) -> int:
         title, brief = (title or "").strip()[:120], (brief or "").strip()[:600]
         if not title:
             raise ValueError("A title is required.")
@@ -298,8 +302,8 @@ class Pipeline:
             raise ValueError("Choose at least one platform: TikTok or YouTube.")
         decoded = montage.check_photos(images)            # every photo is checked before anything is kept
         texts = [montage.clean_text(t) for t in (texts or [])][: len(decoded)]
-        sound = sound if sound in ("beat", "phonk", "chill", "none") else "beat"
-        captions = captions if captions in ("lines", "words") else "lines"
+        sound = self.pick_music(sound, f"{title} {brief}", default="beat")
+        captions = captions if captions in ("lines", "words", "boxed") else "lines"
         narration = [" ".join(str(n or "").split())[:700] for n in (narration or [])]
         if any(narration):
             if not (self.echo and self.echo.available):
@@ -315,7 +319,8 @@ class Pipeline:
         cut = video_editor.clean_settings({"jump_cuts": False, "hook": "", **({"max_seconds": hard_max} if narration else {})}, self.brand)
         self.store.update_post(post_id, edit={"settings": cut, "montage": {"texts": texts, "sound": sound, "photos": len(decoded),
                                                                            "narration": narration, "captions": captions,
-                                                                           **({"voice": voice_pick} if voice_pick else {})}})
+                                                                           **({"voice": voice_pick} if voice_pick else {})},
+                                       **({"origin": origin} if origin else {})})
         self.store.log("montage", post_id, f'New photos-to-video "{title}" received ({len(decoded)} photos)')
         self._run(self._make_montage, post_id)
         return post_id
@@ -340,7 +345,7 @@ class Pipeline:
             with self.board.working("montage", f"Slides for #{post_id}"):
                 report = montage.build(photos, plan["texts"], source, os.path.join(self.media_dir, f"{int(post_id)}_slides"),
                                        sound=plan["sound"], voice=voice, captions=plan.get("captions", "lines"),
-                                       impacts=montage.beat_drops(plan.get("narration") or []))
+                                       impacts=montage.beat_drops(plan.get("narration") or []), library=self.music)
             edit = dict(post["edit"], source=media.probe(source))
             edit["montage"] = dict(plan, report=report)
             self.store.update_post(post_id, edit=edit)
@@ -401,7 +406,8 @@ class Pipeline:
             voice = self._video_voiceover(post_id, settings)
             with self.board.working("splice", f"Cutting #{post_id}"):
                 report = video_editor.edit(files["source"], files["video"], settings, self.brand["handle"], files["work"],
-                                           info=edit.get("source"), brand_video=self.brand.get("video", {}), voice=voice)
+                                           info=edit.get("source"), brand_video=self.brand.get("video", {}), voice=voice,
+                                           library=self.music)
             gone = f", removed {report['removed_quiet_seconds']:.1f} s of quiet" if report["removed_quiet_seconds"] else ""
             self.store.log("splice", post_id, f"Cut it to {report['output_seconds']:.1f} s in 9:16{gone}")
             self.store.update_post(post_id, status="checking_edit")
@@ -546,6 +552,18 @@ class Pipeline:
         self._hand_off(post_id)
         if post_now:
             self._run(lambda _pid: self.tick(), post_id)     # Postie sends it now (the tick lock keeps it from going out twice)
+
+    def pick_music(self, key, text="", default="none") -> str:
+        """The owner's pick if it is on the shelf; "auto": the track whose mood fits the title and brief (the owner's own first)."""
+        key = str(key or "")
+        if key == "none":
+            return "none"
+        if key == "auto":
+            mood = music.guess_mood(text)
+            return self.music.choose(mood) if self.music else music.MOOD_FALLBACK[mood]
+        if key in music.BUILTIN or (self.music is not None and self.music.valid(key)):
+            return key
+        return default
 
     def post_on_approve(self) -> bool:
         return bool(self.store.get_setting("post_on_approve", False))
