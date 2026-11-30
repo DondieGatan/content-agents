@@ -199,7 +199,7 @@ def create_app(config=None):
                    "time_zone": {"name": pipeline.zone_name(), "label": timezones.ZONES[timezones.check(pipeline.zone_name())][0],
                                  "short": timezones.short_label(pipeline.zone_name()), "offset": timezones.ZONES[pipeline.zone_name()][1]},
                    "time_zones": timezones.listing(), "post_on_approve": pipeline.post_on_approve(),
-                   "upload_gap_hours": pipeline.upload_gap()},
+                   "upload_gap_hours": pipeline.upload_gap(), "tiktok_by_hand": pipeline.tiktok_by_hand()},
             poster=poster.name, video_posting=mode, ai=bool(cfg["GEMINI_API_KEY"] or cfg["GENERATE"]),
             voice=echo.available, voice_engine=echo.engine, agents=agents, counts=counts,
             needs_you=needs_you, posts=posts, events=store.events(40), platforms=platforms, chief=chief.last, team=team.state(),
@@ -301,6 +301,15 @@ def create_app(config=None):
         store.set_setting("upload_gap_hours", hours)
         store.log("clock", None, f"Uploads to the same platform are now at least {hours:g} h apart" if hours else "Uploads are no longer spaced out")
         return jsonify(upload_gap_hours=hours)
+
+    @app.post("/api/settings/tiktok_by_hand")
+    @guarded
+    def set_tiktok_by_hand():
+        on = bool((request.get_json(silent=True) or {}).get("on"))
+        store.set_setting("tiktok_by_hand", on)
+        store.log("postie", None, "TikTok: approved videos now wait for you to schedule them in TikTok Studio" if on
+                  else "TikTok: approved videos are sent through the TikTok app connection again")
+        return jsonify(tiktok_by_hand=on)
 
     @app.post("/api/settings/post_on_approve")
     @guarded

@@ -398,3 +398,34 @@ def test_a_tiktok_inbox_draft_waits_for_the_owner_and_keeps_its_files(client, ap
     assert r.status_code == 200
     p = post_of(client, pid)
     assert p["status"] == "posted" and p["edit"]["freed"] is True and not os.path.exists(os.path.join(media, f"{pid}_video.mp4"))
+
+
+def test_tiktok_from_tiktok_studio_sends_nothing_and_keeps_the_spaced_time(client, app, clips, clock):
+    from app.platforms import STUDIO_REF
+
+    class NeverTikTok:
+        def post(self, post, platform, brand, files):
+            raise AssertionError("nothing may be sent to TikTok in TikTok Studio mode")
+
+    app.extensions["hq"]["pipeline"].video_posters["tiktok"] = NeverTikTok()
+    client.post("/api/settings/post_on_approve", headers=HDR, json={"on": True})
+    client.post("/api/settings/upload_gap", headers=HDR, json={"hours": 4})
+    assert client.post("/api/settings/tiktok_by_hand", headers=HDR, json={"on": True}).get_json() == {"tiktok_by_hand": True}
+    assert state(client)["brand"]["tiktok_by_hand"] is True
+    first = send(client, clips["talk"], title="First").get_json()["id"]
+    second = send(client, clips["talk"], title="Second").get_json()["id"]
+    client.post(f"/api/posts/{first}/approve", headers=HDR)
+    client.post(f"/api/posts/{second}/approve", headers=HDR)
+    a, b = post_of(client, first), post_of(client, second)
+    ta = next(d for d in a["deliveries"] if d["platform"] == "tiktok")
+    tb = next(d for d in b["deliveries"] if d["platform"] == "tiktok")
+    assert ta["status"] == tb["status"] == "inbox" and ta["ref"] == STUDIO_REF
+    assert abs((video_editor_parse(tb["scheduled_at"]) - video_editor_parse(ta["scheduled_at"])).total_seconds() - 4 * 3600) < 5
+    assert next(d for d in a["deliveries"] if d["platform"] == "youtube")["status"] == "posted"   # YouTube still goes by itself
+    assert a["status"] == "scheduled" and not a["edit"].get("freed")                           # the video waits for TikTok Studio
+    assert any("TikTok Studio" in e["message"] for e in state(client)["events"])
+    clock.now += timedelta(hours=5)
+    client.post("/api/tick", headers=HDR)
+    assert next(d for d in post_of(client, second)["deliveries"] if d["platform"] == "tiktok")["status"] == "inbox"
+    assert client.post(f"/api/posts/{first}/posted", headers=HDR, json={}).status_code == 200
+    assert post_of(client, first)["status"] == "posted"

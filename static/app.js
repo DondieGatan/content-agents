@@ -227,7 +227,7 @@ function renderTop(m) {
 }
 
 function renderSchedule(b) {
-  const box = $("schedule"), sig = JSON.stringify([b.slots, b.platform_slots, b.platform_caps, b.daily_cap, b.time_zone, b.post_on_approve, b.upload_gap_hours]);
+  const box = $("schedule"), sig = JSON.stringify([b.slots, b.platform_slots, b.platform_caps, b.daily_cap, b.time_zone, b.post_on_approve, b.upload_gap_hours, b.tiktok_by_hand]);
   if (box.dataset.sig === sig || box.contains(document.activeElement) && ["SELECT", "INPUT"].includes(document.activeElement.tagName)) return;
   box.dataset.sig = sig;
   const tz = b.time_zone || { name: "Asia/Manila", short: "Manila", label: "Philippines: Manila (UTC+8)" };
@@ -266,6 +266,20 @@ function renderSchedule(b) {
       return el("label", { className: "switch postnow" }, box2, el("span", { className: "track", "aria-hidden": "true" }),
         el("span", { className: "sw-text" }, el("b", { textContent: "Upload as soon as I approve" }),
           el("small", { textContent: "Off: Clock waits for the next posting time above" })));
+    })(),
+    (() => {
+      const box3 = el("input", { type: "checkbox", id: "ttbyhand", checked: !!b.tiktok_by_hand });
+      box3.onchange = async () => {
+        try {
+          await api("/api/settings/tiktok_by_hand", "POST", { on: box3.checked });
+          tzmsg.textContent = box3.checked ? "Approved TikTok videos now wait here, with their time, for you to schedule them in TikTok Studio."
+            : "Approved TikTok videos now go through the TikTok app connection (your TikTok inbox until TikTok reviews the app)."; tzmsg.className = "msg ok";
+          await refresh(true);
+        } catch (e) { tzmsg.textContent = e.message; tzmsg.className = "msg err"; box3.checked = !box3.checked; }
+      };
+      return el("label", { className: "switch postnow" }, box3, el("span", { className: "track", "aria-hidden": "true" }),
+        el("span", { className: "sw-text" }, el("b", { textContent: "Post TikTok from TikTok Studio" }),
+          el("small", { textContent: "Public posts on schedule without TikTok's app review: the video waits here until it is scheduled there" })));
     })(),
     (() => {
       const gap = el("input", { type: "number", min: 0, max: 24, step: 0.5, value: b.upload_gap_hours || 0, className: "num", id: "uploadgap" });
@@ -560,9 +574,11 @@ function videoCard(p, full) {
   if (p.error && ["blocked", "failed"].includes(p.status)) body.append(el("div", { className: "issues", textContent: p.error }));
   (p.deliveries || []).forEach((d) => body.append(el("div", { className: `deliv ${d.status}` },
     el("b", { textContent: PLAT[d.platform] }),
-    ` ${d.status === "inbox" ? "waiting in your TikTok inbox" : d.status}${d.posted_at ? " " + when.format(new Date(d.posted_at)) : d.scheduled_at ? " for " + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`,
+    ` ${d.status === "inbox" ? (/TikTok Studio/.test(d.ref || "") ? "to schedule in TikTok Studio" : "waiting in your TikTok inbox") : d.status}${d.posted_at ? " " + when.format(new Date(d.posted_at)) : d.scheduled_at ? " for " + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`,
     ...(d.status === "posted" && /^https:\/\//.test(d.ref || "") ? [" · ", el("a", { href: d.ref, target: "_blank", rel: "noopener", textContent: "Open" })]
       : d.status === "posted" && d.ref === "posted by hand" ? [" (by hand)"]
+      : d.status === "inbox" && /TikTok Studio/.test(d.ref || "") ? [": ", el("a", { href: "https://www.tiktok.com/tiktokstudio/upload", target: "_blank", rel: "noopener", textContent: "open TikTok Studio" }),
+          ", schedule it for this time (Everyone), then press \"I posted it myself\""]
       : d.status === "inbox" ? [": open the TikTok app, tap the Agent HQ notification and Post it, then press \"I posted it myself\""] : []))));
 
   if (full) {

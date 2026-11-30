@@ -95,8 +95,17 @@ back first, improved by the team.
 ```bash
 pip install -r requirements.txt   # includes imageio-ffmpeg, which brings its own ffmpeg (or set FFMPEG_PATH)
 python run.py                     # http://127.0.0.1:5057
-python -m pytest -q               # 137 tests; the video ones run the real ffmpeg on small generated clips
+python -m pytest -q               # 142 tests; the video ones run the real ffmpeg on small generated clips
+python autostart.py install       # Windows: start Agent HQ in the background at log-in (remove / status too)
 ```
+
+Scheduled posts only go out while Agent HQ is running, so `autostart.py` adds it to your own Windows start-up apps (no admin
+rights; output in `data/agent_hq.log`).
+
+TikTok only lets a reviewed app post publicly, and it does not review tools for posting to your own accounts. With
+**Post TikTok from TikTok Studio** switched on (Scheduled tab), Agent HQ sends nothing to TikTok: each approved video keeps its
+spaced time and waits until you schedule it in TikTok Studio on the web and press "I posted it myself". YouTube still posts by
+itself.
 
 No keys are needed: without `GEMINI_API_KEY` the text comes from templates, and both posters default to a dry run that writes to
 `data/outbox/` and sends nothing. Copy `.env.example` to `.env` for the options; `run.py` reads it at start-up (a variable set in

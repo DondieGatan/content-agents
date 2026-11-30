@@ -22,7 +22,7 @@ import threading
 import requests
 
 from . import editor, edit_review, media, montage, thumbnail, video_editor
-from .platforms import INBOX_REF, PLATFORMS
+from .platforms import INBOX_REF, PLATFORMS, STUDIO_REF
 from .review import review
 from .scheduler import next_slot
 from . import timezones
@@ -543,11 +543,29 @@ class Pipeline:
                            + f" ({timezones.short_label(self.zone_name())} time)")
         for p in left_out:
             self.store.log("clock", post_id, f"{PLATFORMS[p]} is not connected yet, so it was left out: post it there by hand", level="warn")
+        self._hand_off(post_id)
         if post_now:
             self._run(lambda _pid: self.tick(), post_id)     # Postie sends it now (the tick lock keeps it from going out twice)
 
     def post_on_approve(self) -> bool:
         return bool(self.store.get_setting("post_on_approve", False))
+
+    def tiktok_by_hand(self) -> bool:
+        """TikTok only lets a reviewed app post publicly, and it does not review personal tools: with this on, Agent HQ sends nothing
+        to TikTok and keeps the video and its time for the owner to schedule in TikTok Studio on the web."""
+        return bool(self.store.get_setting("tiktok_by_hand", False))
+
+    def by_hand(self, platform) -> bool:
+        return platform == "tiktok" and self.tiktok_by_hand()
+
+    def _hand_off(self, post_id):
+        tz = self.tz()
+        for d in self.store.deliveries_for(post_id):
+            if d["status"] == "scheduled" and self.by_hand(d["platform"]):
+                self.store.update_delivery(d["id"], status="inbox", ref=STUDIO_REF, error="")
+                at = parse_iso(d["scheduled_at"]).astimezone(tz).strftime("%a %b %d, %I:%M %p")
+                self.store.log("postie", post_id, f"{PLATFORMS[d['platform']]}: schedule it in TikTok Studio for {at} (public), "
+                                                  "then press \"I posted it myself\". The video stays here until then.")
 
     def upload_gap(self) -> float:
         """The least time between two uploads to the same platform (the owner's setting, in hours; 0 = no spacing)."""
@@ -562,7 +580,7 @@ class Pipeline:
         if not gap:
             return now
         times = [parse_iso(d["scheduled_at"]) for d in self.store.platform_deliveries(platform)
-                 if d["id"] != skip and d["status"] in ("scheduled", "posted") and d["scheduled_at"]]
+                 if d["id"] != skip and d["status"] in ("scheduled", "posted", "inbox") and d["scheduled_at"]]
         if not times:
             return now
         return max(now, max(times) + timedelta(hours=gap))
@@ -570,6 +588,8 @@ class Pipeline:
     def can_post(self, platform) -> bool:
         """A live platform client posts only once its account is connected; the practice and webhook posters always can."""
         poster = self.video_posters.get(platform)
+        if self.by_hand(platform):
+            return True
         if poster is not None and hasattr(poster, "auth_url"):
             return self.store.get_connection(platform) is not None
         return True
@@ -584,6 +604,7 @@ class Pipeline:
                 self.store.update_delivery(d["id"], status="scheduled", scheduled_at=iso(slot), error="")
         self.store.update_post(post["id"], status="scheduled", error="")
         self.store.log("clock", post["id"], "Trying the platforms that failed again now" if post_now else "Rescheduled the platforms that failed")
+        self._hand_off(post["id"])
         if post_now:
             self._run(lambda _pid: self.tick(), post["id"])
 
@@ -646,6 +667,10 @@ class Pipeline:
                 continue
             if d["platform"] in paused:
                 continue  # the manager paused this platform: it waits, the owner resumes it
+            if self.by_hand(d["platform"]):   # queued before "by hand" was switched on
+                self._hand_off(post["id"])
+                self._settle(post["id"])
+                continue
             poster = self.video_posters.get(d["platform"])
             files = video_files(self.media_dir, post["id"])
             with self.board.working("postie", f"#{post['id']} to {PLATFORMS[d['platform']]}"):
