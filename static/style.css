@@ -523,3 +523,31 @@ main > [hidden] { display: none !important; }
 /* the screen title already names these panels: keep their headings for screen readers only */
 #pilot-h, #room-h, #music-h, #plat-h, #sched-h, #feed-h { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 #room-sec > .panel-head > div > .hint { display: none; }
+
+/* the office camera buttons */
+.office3d { position: relative; border-radius: 12px; overflow: hidden; }
+.office3d canvas { display: block; touch-action: none; cursor: grab; }
+.office3d canvas:active { cursor: grabbing; }
+.o3-controls { position: absolute; right: 10px; top: 10px; display: flex; gap: 4px; z-index: 3; }
+.o3-controls button { min-width: 34px; height: 32px; padding: 0 9px; border-radius: 9px; border: 1px solid rgba(255,255,255,.14); background: rgba(20, 24, 32, .78);
+  color: #f3ead8; font: 700 0.82rem var(--font); cursor: pointer; backdrop-filter: blur(6px); box-shadow: none; }
+.o3-controls button:hover { background: rgba(124, 92, 255, .55); }
+.o3-tip { position: absolute; left: 12px; bottom: 10px; margin: 0; padding: 4px 10px; border-radius: 99px; background: rgba(20, 24, 32, .72);
+  color: #e9e1cc; font-size: 0.74rem; pointer-events: none; transition: opacity .6s; z-index: 3; }
+.o3-tip.gone { opacity: 0; }
+
+/* learning */
+.learncols { display: grid; grid-template-columns: 1.3fr 1fr; gap: 22px; }
+.learncols h3 { font-size: 0.92rem; margin: 6px 0 8px; color: var(--dim); }
+.lessons { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.lessons li { line-height: 1.45; }
+.lessons li small { display: block; color: var(--faint); font-size: 0.74rem; }
+.lessons li .linkbtn { padding: 0; font-size: 0.76rem; }
+.taste { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.tchip { padding: 4px 10px; border-radius: 99px; font-size: 0.78rem; font-weight: 600; border: 1px solid var(--line2); }
+.tchip.like { color: var(--green); border-color: rgba(52, 211, 153, .4); background: rgba(52, 211, 153, .08); }
+.tchip.dislike { color: var(--red); border-color: rgba(248, 113, 113, .4); background: rgba(248, 113, 113, .08); }
+.decisions { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 0.86rem; }
+.decisions small { color: var(--faint); }
+.decisions em { color: var(--dim); }
+@media (max-width: 860px) { .learncols { grid-template-columns: 1fr; } }

@@ -217,6 +217,7 @@ class Autopilot:
     def __init__(self, store, board, brand, pipeline, team, clock, synchronous=False, ask=None):
         self.store, self.board, self.brand, self.pipeline, self.team, self.clock = store, board, brand, pipeline, team, clock
         self.synchronous, self._ask = synchronous, ask
+        self.learner = None   # app/learning.Learner, set by create_app: what the owner approves
         self._lock = threading.Lock()
         self._busy = False
 
@@ -338,6 +339,9 @@ class Autopilot:
             with self.board.working("montage", f"Drawing {len(story['scenes'])} scenes"):
                 cards = [card_bytes(scene_card(s["show"], s["icon"], i, len(story["scenes"]), story["palette"], self.brand.get("handle", "")))
                          for i, s in enumerate(story["scenes"])]
+            if self.learner:   # lean towards what the owner approves
+                story["mood"] = self.learner.avoid_mood(story["mood"])
+                cfg["captions"] = self.learner.lean("captions", ("words", "boxed", "lines"), cfg["captions"])
             sound = self.pipeline.music.choose(story["mood"]) if self.pipeline.music else music.MOOD_FALLBACK[story["mood"]]
             platforms = [p for p in PLATFORMS if self.pipeline.can_post(p)] or list(PLATFORMS)
             post_id = self.pipeline.submit_montage(story["title"], story["brief"], cards, [], platforms, sound,
@@ -388,4 +392,5 @@ class Autopilot:
                 "\"show\": 2 to 5 words for the big on-screen headline, "
                 f"\"icon\": one of {list(ICONS)}" + "}}. "
                 "Scene 1 is a hook that makes people stay. Keep 110 to 160 spoken words in total. "
-                f"The last scene ends with: {self.brand.get('call_to_action', '')}")
+                + (f"What the owner has approved and rejected so far (follow it): {self.brand['learned']} " if self.brand.get("learned") else "")
+                + f"The last scene ends with: {self.brand.get('call_to_action', '')}")

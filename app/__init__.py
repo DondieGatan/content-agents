@@ -13,6 +13,7 @@ from .agents import AGENTS, AgentBoard
 from .captioner import Captioner
 from . import montage, music
 from .autopilot import Autopilot
+from .learning import Learner
 from .notify import Notifier
 from .chief import Chief
 from .editor import BadImage, media_path
@@ -129,6 +130,8 @@ def create_app(config=None):
                     synchronous=cfg["SYNC"], chief=chief)
     team.recover()
     autopilot = Autopilot(store, board, brand, pipeline, team, cfg["CLOCK"], synchronous=cfg["SYNC"], ask=team._ask)
+    learner = Learner(store, brand, cfg["CLOCK"], ask=team._ask if team.engine == "gemini" else None)
+    autopilot.learner = learner
     notifier = Notifier(store, cfg["APP_URL"] + "/", **({"send": cfg["NOTIFY_SEND"]} if cfg["NOTIFY_SEND"] else {}))
     for p in store.posts_in(("posted",)):   # TikTok drafts counted as posted before the "inbox" state existed
         for d in store.deliveries_for(p["id"]):
@@ -141,7 +144,7 @@ def create_app(config=None):
     oauth_states = {}  # state -> (platform, verifier, created): single use, ten minutes
     app.extensions["hq"] = {"store": store, "board": board, "pipeline": pipeline, "brand": brand, "media_dir": media_dir, "poster": poster,
                             "chief": chief, "clients": clients, "video_mode": mode,
-                            "team": team, "autopilot": autopilot, "notifier": notifier, "music": library}
+                            "team": team, "autopilot": autopilot, "notifier": notifier, "music": library, "learner": learner}
 
     # ---- access control ----------------------------------------------------------------------------------------
     # With ADMIN_KEY set, every API call needs it in the X-Admin-Key header. Without one, only this computer may call the API.
@@ -224,6 +227,7 @@ def create_app(config=None):
                    "upload_gap_hours": pipeline.upload_gap(), "tiktok_by_hand": pipeline.tiktok_by_hand(),
                    "notify": notifier.on},
             autopilot=autopilot.status(), music=library.catalog(),
+            learning={"lessons": len(learner.lessons()), "decisions": learner._count()},
             poster=poster.name, video_posting=mode, ai=bool(cfg["GEMINI_API_KEY"] or cfg["GENERATE"]),
             voice=echo.available, voice_engine=echo.engine, agents=agents, counts=counts,
             needs_you=needs_you, posts=posts, events=store.events(40), platforms=platforms, chief=chief.last, team=team.state(),
@@ -360,6 +364,26 @@ def create_app(config=None):
             raise WorkflowError("The team is already making a video. Wait for it to finish.")
         return jsonify(autopilot.status()), 202
 
+    # ---- learning: what the team has learned from the owner's decisions ------------------------------------------------------
+    @app.get("/api/learning")
+    @guarded
+    def learning_state():
+        return jsonify(learner.state())
+
+    @app.post("/api/learning/reflect")
+    @guarded
+    def learning_reflect():
+        learner.reflect()
+        return jsonify(learner.state())
+
+    @app.post("/api/learning/lessons/<int:lesson_id>/forget")
+    @guarded
+    def learning_forget(lesson_id):
+        if not learner.forget(lesson_id):
+            abort(404)
+        store.log("chief", None, "Owner told the team to forget a lesson")
+        return jsonify(learner.state())
+
     @app.post("/api/settings/notify")
     @guarded
     def set_notify():
@@ -431,6 +455,7 @@ def create_app(config=None):
         if idea is None:
             abort(404)
         store.set_idea_status(idea_id, "used" if action == "use" else "dismissed")
+        learner.record("idea_used" if action == "use" else "idea_dismissed", idea=idea)
         store.log("chief", None, f'Owner {"picked" if action == "use" else "set aside"} the idea "{idea["title"][:60]}"')
         return jsonify(idea=store.get_idea(idea_id))
 
@@ -509,6 +534,13 @@ def create_app(config=None):
             elif name == "remove":
                 pipeline.remove_post(post_id)
                 return jsonify(ok=True, removed=post_id)
+            learned = {"approve": "approved", "reject": "rejected", "revise": "revised", "caption": "edited", "seo": "edited",
+                       "posted": "posted"}.get(name)
+            if learned:   # the team learns from every decision the owner makes
+                try:
+                    learner.record(learned, post=store.get_post(post_id), note=body.get("note", "") if name == "revise" else "")
+                except Exception:
+                    pass
             return jsonify(ok=True, post=store.get_post(post_id))
         return run
 
@@ -582,10 +614,11 @@ def start_ticker(app, interval: int = 30):
     """Background timer: posts whatever is due, then the manager checks on the team, every `interval` seconds."""
     hq = app.extensions["hq"]
     pipeline, chief, team, autopilot, notifier = hq["pipeline"], hq["chief"], hq["team"], hq["autopilot"], hq["notifier"]
+    learner = hq["learner"]
 
     def loop():
         while True:
-            for job in (pipeline.tick, chief.inspect, team.maybe_auto, autopilot.maybe_run, notifier.check):
+            for job in (pipeline.tick, chief.inspect, team.maybe_auto, autopilot.maybe_run, notifier.check, learner.maybe_reflect):
                 try:
                     job()
                 except Exception:

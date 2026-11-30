@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="/static/style.css">
+<script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -27,6 +28,7 @@
     <button type="button" data-go="create"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Create</span></button>
     <button type="button" data-go="team"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg><span>Team room</span></button>
     <button type="button" data-go="autopilot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 5.6L20 10l-5.6 2.4L12 18l-2.4-5.6L4 10l5.6-2.4z"/><path d="M19 17l.8 1.9L22 20l-2.2.9L19 23l-.8-2.1L16 20l2.2-1.1z"/></svg><span>Autopilot</span></button>
+    <button type="button" data-go="learning"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1z"/><path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></svg><span>Learning</span></button>
     <button type="button" data-go="schedule"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg><span>Schedule</span></button>
     <button type="button" data-go="music"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>Music</span></button>
     <button type="button" data-go="platforms"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span>Platforms</span></button>
@@ -214,6 +216,30 @@
       <section class="panel" id="schedule-sec" data-views="schedule" aria-labelledby="sched-h">
         <h2 id="sched-h">When posts go out</h2>
         <div id="schedule" class="schedule"></div>
+      </section>
+
+      <section class="panel learning" id="learn-sec" data-views="learning" aria-labelledby="learn-h">
+        <div class="panel-head">
+          <div>
+            <h2 id="learn-h">What the team learned</h2>
+            <p class="hint">Every approve, reject, change request and edit teaches the team. Chief turns your decisions into lessons that
+              every writer follows (Scout, Quill, Montage's stories, the meetings), and Autopilot leans towards what you approve.</p>
+          </div>
+          <button type="button" class="small" id="learn-now">Learn now</button>
+        </div>
+        <div class="learncols">
+          <div>
+            <h3>Lessons</h3>
+            <ol class="lessons" id="lessons"></ol>
+          </div>
+          <div>
+            <h3>Your taste so far</h3>
+            <div class="taste" id="taste"></div>
+            <h3>Latest decisions</h3>
+            <ul class="decisions" id="decisions"></ul>
+          </div>
+        </div>
+        <p class="msg" id="learnmsg" role="status"></p>
       </section>
 
       <section class="panel" id="music-sec" data-views="music" aria-labelledby="music-h">

@@ -199,6 +199,8 @@ def gather(store, brand, chief_report, now, zone_name=timezones.DEFAULT):
     if blocked:
         facts["judge"].append(f"{len(blocked)} post(s) are blocked by a rule right now.")
 
+    if brand.get("learned"):
+        shared.append("What the team has learned from the owner's approvals, rejections and notes (follow it): " + brand["learned"])
     past_ideas = store.recent_idea_titles(40)
     made = list(dict.fromkeys(titles[:15]))
     if made:

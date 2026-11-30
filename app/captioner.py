@@ -23,6 +23,7 @@ def brand_facts(brand: dict) -> str:
         f"Voice: {brand['voice']}\nCall to action: {brand['call_to_action']}\n{prices}"
         f"Hashtags to choose from: {' '.join(brand['hashtags'])} (use at most {brand['max_hashtags']}).\n"
         f"Never write: {', '.join(brand['banned_phrases'])}. Never include links, phone numbers, emails or other handles."
+        + (f"\nLearned from the owner's own decisions (follow it when it fits): {brand['learned']}" if brand.get("learned") else "")
     )
 
 

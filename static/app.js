@@ -713,6 +713,7 @@ async function refresh(force) {
     if (force) lastShown = "";
     renderTop(model); renderFeed(model.events); renderPlatforms(model); renderChief(model.chief); renderPosts(model.posts); syncOffice(model); renderTeam(model.team);
     renderMusic(model.music); renderPilot(model.autopilot, model.brand); renderHome(model);
+    if (document.body.dataset.view === "learning" && model.learning && model.learning.decisions !== learnSeen) loadLearning();
   } catch (e) { /* the next poll will try again; a missing key opens the key box */ }
 }
 
@@ -1255,6 +1256,7 @@ const SCREENS = {
   create: ["Create", "Send a photo, a video or a set of pictures to the team."],
   team: ["Team room", "The agents talk it through and pitch ideas. Earlier meetings are under Past meetings."],
   autopilot: ["Autopilot", "Let the team make videos by itself. You only approve."],
+  learning: ["Learning", "How the team adapts to you: lessons from your own decisions."],
   schedule: ["Schedule", "When posts go out, your time zone and upload spacing."],
   music: ["Music", "The tracks the agents choose from, and your own."],
   platforms: ["Platforms", "Connect TikTok and YouTube."],
@@ -1274,6 +1276,7 @@ function goTo(view, push = true) {
   if (push && location.hash !== `#${view}`) history.pushState(null, "", `#${view}`);
   window.scrollTo({ top: 0 });
   if (view === "home") window.dispatchEvent(new Event("resize"));   // the 3D office sizes itself to its screen
+  if (view === "learning") loadLearning();
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-go]");
@@ -1297,3 +1300,34 @@ function renderHome(m) {
   $("t-pilot-sub").textContent = p.on ? `${p.made_today || 0} of ${p.per_day} made today` : "turn it on to auto-make videos";
   $("t-ideas").textContent = ((m.team || {}).ideas || []).filter((i) => i.status === "new").length;
 }
+
+// ---- learning: the lessons the team took from your decisions ---------------------------------------------------------------
+var learnSeen = -1;   // var: the first screen may be opened before this line runs
+const EVENT_LABEL = { approved: "Approved", rejected: "Rejected", revised: "Asked for changes", edited: "Edited the text", posted: "Posted by hand",
+  idea_used: "Picked an idea", idea_dismissed: "Set an idea aside" };
+async function loadLearning() {
+  try {
+    const s = await api("/api/learning");
+    learnSeen = s.total;
+    $("lessons").replaceChildren(...(s.lessons.length ? s.lessons.map((l) => {
+      const forget = el("button", { type: "button", className: "small linkbtn", textContent: "Forget" });
+      forget.onclick = async () => { forget.disabled = true; try { await api(`/api/learning/lessons/${l.id}/forget`, "POST"); loadLearning(); } catch (e) { forget.disabled = false; } };
+      return el("li", {}, el("span", { textContent: l.text }), el("small", { textContent: l.source === "gemini" ? "by Chief (Gemini)" : "from your decisions" }), forget);
+    }) : [el("li", { className: "empty", textContent: s.total ? "Press Learn now to turn your decisions into lessons." : "No lessons yet: approve or reject a few posts and the team starts learning." })]));
+    const chip = (i, kind) => el("span", { className: `tchip ${kind}`, textContent: `${i.label} · ${kind === "like" ? i.yes : i.no}/${i.yes + i.no}` });
+    $("taste").replaceChildren(
+      ...(s.taste.likes.length ? s.taste.likes.map((i) => chip(i, "like")) : []),
+      ...(s.taste.dislikes.length ? s.taste.dislikes.map((i) => chip(i, "dislike")) : []),
+      ...(!s.taste.likes.length && !s.taste.dislikes.length ? [el("p", { className: "empty", textContent: "It shows after two or more decisions about the same thing." })] : []));
+    $("decisions").replaceChildren(...(s.recent.length ? s.recent.map((d) => el("li", {}, el("b", { textContent: EVENT_LABEL[d.event] || d.event }),
+      el("span", { textContent: ` ${d.title}` }), d.note ? el("em", { textContent: ` "${d.note}"` }) : "", el("small", { textContent: ` · ${ago(d.created_at)}` })))
+      : [el("li", { className: "empty", textContent: "Nothing yet." })]));
+  } catch (e) { $("learnmsg").textContent = e.message; $("learnmsg").className = "msg err"; }
+}
+$("learn-now").addEventListener("click", async () => {
+  const b = $("learn-now"); b.disabled = true;
+  try { await api("/api/learning/reflect", "POST"); $("learnmsg").textContent = "Chief looked at your decisions again."; $("learnmsg").className = "msg ok"; await loadLearning(); }
+  catch (e) { $("learnmsg").textContent = e.message; $("learnmsg").className = "msg err"; }
+  b.disabled = false;
+});
+if (document.body.dataset.view === "learning") loadLearning();
