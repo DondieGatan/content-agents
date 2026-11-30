@@ -71,7 +71,14 @@ try { startView = localStorage.getItem("agent-hq-view") || "office"; } catch { /
 showView(startView);
 
 import("/static/office3d.js")
-  .then((m) => { office = m.createOffice($("office3d"), { onPick: openCard }); if (model) office.sync(model); })
+  .then((m) => {
+    // first click: the robot says what it is doing; a second click while it talks opens its card
+    office = m.createOffice($("office3d"), { onPick: (k) => {
+      const a = model && model.agents.find((x) => x.key === k);
+      if (office.speaking(k) || !a) openCard(k); else office.say(k, whatIDo(a));
+    } });
+    if (model) office.sync(model);
+  })
   .catch(() => {
     $("office3d").replaceChildren(el("p", { className: "empty", textContent: "The 3D office needs an internet connection (it loads three.js). The Workflow view works offline." }));
     showView("workflow");
@@ -149,15 +156,23 @@ function statusOf(key) {
   return a ? (a.state === "working" ? `Working: ${a.text}` : "Idle, waiting for work") : "";
 }
 
+// What an agent tells you when you click it: what it is doing right now, or what it did last.
+function whatIDo(a) {   // short: it has to fit a small speech box
+  const cut = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
+  if (a.state === "working") return `I'm ${a.name}. Working on: ${cut(a.text, 32)}`;
+  if (a.last_task) return `I'm ${a.name}. Free now. Last: ${cut(a.last_task, 26)}`;
+  return `I'm ${a.name}, ${a.role.toLowerCase()}. Free now.`;
+}
+
 function openCard(key) {
   const a = model && model.agents.find((x) => x.key === key);
   if (!a) return;
   const score = ((model.chief || {}).scorecard || []).find((x) => x.key === key);
   const box = $("agentcard"), body = $("agentcardbody");
   const list = (title, items) => el("div", {}, el("h4", { textContent: title }), el("ul", {}, ...items.map((t) => el("li", { textContent: t }))));
-  const status = el("p", { className: "status-line", textContent: statusOf(key) });
-  const hi = el("button", { type: "button", className: "primary", textContent: "Say hi" });
-  hi.onclick = () => { if (office) office.say(key, `Hi! I'm ${a.name}. ${a.alone[0]}.`); box.close(); showView(office ? "office" : "workflow"); };
+  const status = el("p", { className: "status-line", textContent: whatIDo(a) });
+  const hi = el("button", { type: "button", className: "primary", textContent: "Show me in the office" });
+  hi.onclick = () => { box.close(); goTo("home"); showView(office ? "office" : "workflow"); if (office) setTimeout(() => office.say(key, whatIDo(a)), 150); };
   const close = el("button", { type: "button", textContent: "Close" });
   close.onclick = () => box.close();
   body.replaceChildren(
@@ -697,7 +712,7 @@ async function refresh(force) {
     if (useZone(model.brand.time_zone)) { lastShown = ""; teamSig = ""; }
     if (force) lastShown = "";
     renderTop(model); renderFeed(model.events); renderPlatforms(model); renderChief(model.chief); renderPosts(model.posts); syncOffice(model); renderTeam(model.team);
-    renderMusic(model.music); renderPilot(model.autopilot, model.brand);
+    renderMusic(model.music); renderPilot(model.autopilot, model.brand); renderHome(model);
   } catch (e) { /* the next poll will try again; a missing key opens the key box */ }
 }
 
@@ -914,6 +929,18 @@ function agentDot(key) {
   return d;
 }
 
+function talkLines(m) {
+  return m.talk.map((t) => {
+    const li = el("li", { className: `say ${t.kind}` }, agentDot(t.agent),
+      el("div", { className: "bubble" },
+        el("p", { className: "who" }, el("b", { textContent: t.name }), el("span", { textContent: ` ${t.role}` }),
+          t.to && t.to.length ? el("span", { className: "to", textContent: ` → ${t.to.map((k) => AGENT_NAME[k] || k).join(", ")}` }) : ""),
+        el("p", { className: "text", textContent: t.text })));
+    li.style.setProperty("--agentc", FLOW.colors[t.agent] || "#6b7896");
+    return li;
+  });
+}
+
 function renderTalk(m) {
   const list = $("talk");
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
@@ -923,15 +950,7 @@ function renderTalk(m) {
     return;
   }
   $("meetwhen").textContent = `${m.topic} · ${m.started_by === "chief" ? "morning meeting" : "you asked"} · ${ago(m.created_at)}`;
-  const lines = m.talk.map((t) => {
-    const li = el("li", { className: `say ${t.kind}` }, agentDot(t.agent),
-      el("div", { className: "bubble" },
-        el("p", { className: "who" }, el("b", { textContent: t.name }), el("span", { textContent: ` ${t.role}` }),
-          t.to && t.to.length ? el("span", { className: "to", textContent: ` → ${t.to.map((k) => AGENT_NAME[k] || k).join(", ")}` }) : ""),
-        el("p", { className: "text", textContent: t.text })));
-    li.style.setProperty("--agentc", FLOW.colors[t.agent] || "#6b7896");
-    return li;
-  });
+  const lines = talkLines(m);
   if (m.status === "running") {
     const i = m.talk.filter((t) => t.kind !== "owner" && t.kind !== "note").length;
     const next = i < TURN_ORDER.length ? AGENT_NAME[TURN_ORDER[i]] : i === TURN_ORDER.length ? "A teammate" : "Chief";
@@ -957,7 +976,7 @@ function useIdea(idea) {
   msg.textContent = kindValue === "montage"
     ? "Filled in from the team's idea. Add one picture per line, check the words, then send it to the agents."
     : "Filled in from the team's idea. Add the file, check the words, then send it to the agents.";
-  $("new-sec").scrollIntoView({ behavior: "smooth", block: "start" });
+  goTo("create");
   $("title").focus({ preventScroll: true });
 }
 
@@ -1019,7 +1038,11 @@ function renderTeam(t) {
   renderTalk(t.meeting);
   const open = new Set([...$("ideas").querySelectorAll("details[open]")].map((d) => d.closest(".idea")?.dataset.id));
   const cards = t.ideas.map((i) => { const c = ideaCard(i); c.dataset.id = String(i.id); if (open.has(String(i.id))) c.querySelector("details")?.setAttribute("open", ""); return c; });
-  $("ideas").replaceChildren(...(cards.length ? cards : [el("p", { className: "empty", textContent: "Ideas from the team's meetings show up here." })]));
+  const noIdeas = !t.meeting ? "Ideas from the team's meetings show up here."
+    : t.meeting.status === "running" ? "The ideas from this meeting show up here when it ends."
+    : "This meeting ended without ideas. Older ideas are under Past meetings.";
+  $("ideas").replaceChildren(...(cards.length ? cards : [el("p", { className: "empty", textContent: noIdeas })]));
+  if (t.history !== histCount) { histCount = t.history; loadHistory(); }
   if (focusKey) {   // put the keyboard focus back where the owner was
     const card = $("ideas").querySelector(`.idea[data-id="${focusKey[0]}"]`);
     const same = card && [...card.querySelectorAll("button, summary")].find((n) => n.tagName === focusKey[1] && n.textContent === focusKey[2]);
@@ -1184,4 +1207,93 @@ function renderPilot(p, b) {
   $("pilot-sub").textContent = (p.on ? `Waiting for you: ${p.waiting} (it pauses at ${p.max_waiting}).` : "Off: the team only makes what you send.")
     + last + (p.writer === "rules" ? " No Gemini key: it can only make ideas that have an outline." : "");
   $("pilot-now").disabled = p.busy;
+}
+
+// ---- past meetings: every earlier meeting's chat and ideas, so nothing is missed ------------------------------------------
+let histCount = -1;
+let histOpen = null;
+async function loadHistory() {
+  try {
+    const { meetings } = await api("/api/team/history");
+    const past = meetings.filter((m) => !m.current);
+    $("histcount").textContent = past.length;
+    $("histlist").replaceChildren(...(past.length ? past.map((m) => {
+      const b = el("button", { type: "button", className: "histitem" + (histOpen === m.id ? " on" : "") },
+        el("b", { textContent: m.topic }),
+        el("small", { textContent: `${new Date(m.created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+          + ` · ${m.idea_count} idea${m.idea_count === 1 ? "" : "s"}${m.status === "failed" ? " · stopped" : ""}` }));
+      b.dataset.id = String(m.id);
+      b.onclick = () => openPast(m.id);
+      return el("li", {}, b);
+    }) : [el("li", { className: "empty", textContent: "No earlier meetings yet." })]));
+    if (histOpen && !past.some((m) => m.id === histOpen)) { histOpen = null; $("histview").replaceChildren(el("p", { className: "empty", textContent: "Pick a meeting to read it." })); }
+  } catch (e) { /* the next refresh tries again */ }
+}
+async function openPast(id) {
+  histOpen = id;
+  document.querySelectorAll("#histlist .histitem").forEach((b) => b.classList.toggle("on", b.dataset.id === String(id)));
+  const view = $("histview");
+  view.replaceChildren(el("p", { className: "empty", textContent: "Loading…" }));
+  try {
+    const { meeting: m, ideas } = await api(`/api/team/meetings/${id}`);
+    const talk = el("ol", { className: "talk", "aria-label": "What was said" }, ...talkLines(m));
+    if (m.status === "failed") talk.append(el("li", { className: "say failed" }, el("div", { className: "bubble" }, el("p", { className: "text", textContent: `The meeting stopped: ${m.error}` }))));
+    const cards = ideas.map((i) => { const c = ideaCard(i); c.dataset.id = String(i.id); return c; });
+    view.replaceChildren(
+      el("h4", { textContent: m.topic }),
+      el("p", { className: "when", textContent: `${m.started_by === "chief" ? "Chief called it" : "You asked"} · ${new Date(m.created_at).toLocaleString()}` + (m.pitch ? ` · your idea: ${m.pitch}` : "") }),
+      talk,
+      el("h4", { textContent: ideas.length ? "Ideas from this meeting" : "No ideas came out of this meeting" }),
+      el("div", { className: "ideas" }, ...cards));
+  } catch (e) { view.replaceChildren(el("p", { className: "msg err", textContent: e.message })); }
+}
+
+// ---- screens: one at a time, picked in the sidebar (the address remembers it, so Back and refresh keep your place) ----------
+const SCREENS = {
+  home: ["Home", "What needs you, and your team at work."],
+  review: ["Review", "Approve, change or reject what the team made. Scheduled and done posts are below."],
+  create: ["Create", "Send a photo, a video or a set of pictures to the team."],
+  team: ["Team room", "The agents talk it through and pitch ideas. Earlier meetings are under Past meetings."],
+  autopilot: ["Autopilot", "Let the team make videos by itself. You only approve."],
+  schedule: ["Schedule", "When posts go out, your time zone and upload spacing."],
+  music: ["Music", "The tracks the agents choose from, and your own."],
+  platforms: ["Platforms", "Connect TikTok and YouTube."],
+  activity: ["Activity", "The manager's report and everything the team did."],
+};
+function goTo(view, push = true) {
+  if (!SCREENS[view]) view = "home";
+  document.querySelectorAll("[data-views]").forEach((s) => { s.hidden = !s.dataset.views.split(" ").includes(view); });
+  document.querySelectorAll(".sidenav [data-go]").forEach((b) => {
+    const on = b.dataset.go === view;
+    b.classList.toggle("on", on);
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  $("viewtitle").textContent = SCREENS[view][0];
+  $("viewhint").textContent = SCREENS[view][1];
+  document.body.dataset.view = view;
+  if (push && location.hash !== `#${view}`) history.pushState(null, "", `#${view}`);
+  window.scrollTo({ top: 0 });
+  if (view === "home") window.dispatchEvent(new Event("resize"));   // the 3D office sizes itself to its screen
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-go]");
+  if (b) { e.preventDefault(); goTo(b.dataset.go); }
+});
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";   // every screen opens at its top
+window.addEventListener("popstate", () => goTo(location.hash.slice(1), false));
+goTo(location.hash.slice(1) || "home", false);
+
+function renderHome(m) {
+  const needs = m.posts.filter((p) => NEEDS.includes(p.status));
+  $("t-needs").textContent = needs.length;
+  $("t-needs-sub").textContent = needs.length === 1 ? "video to approve" : needs.length ? "posts to approve" : "all clear";
+  const next = m.posts.flatMap((p) => (p.deliveries || []).filter((d) => ["scheduled", "inbox"].includes(d.status) && d.scheduled_at)
+    .map((d) => ({ at: new Date(d.scheduled_at), plat: d.platform, title: p.title })))
+    .filter((d) => d.at > new Date(Date.now() - 3600e3)).sort((a, b) => a.at - b.at)[0];
+  $("t-next").textContent = next ? next.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "None";
+  $("t-next-sub").textContent = next ? `${PLAT[next.plat]} · ${next.at.toLocaleDateString([], { weekday: "short" })}` : "nothing scheduled";
+  const p = m.autopilot || {};
+  $("t-pilot").textContent = p.busy ? "Working" : p.on ? "On" : "Off";
+  $("t-pilot-sub").textContent = p.on ? `${p.made_today || 0} of ${p.per_day} made today` : "turn it on to auto-make videos";
+  $("t-ideas").textContent = ((m.team || {}).ideas || []).filter((i) => i.status === "new").length;
 }

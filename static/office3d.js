@@ -158,6 +158,7 @@ export function createOffice(container, { onPick }) {
     camera.zoom = aspect < 1.2 ? 0.7 : 1; camera.updateProjectionMatrix();
   }
   resize(); window.addEventListener("resize", resize);
+  if (window.ResizeObserver) new ResizeObserver(() => resize()).observe(container);   // also when its screen is opened later
 
   const bots = new Map();   // key -> {group, label, bubble, x, z, path, place, spot, act, say, until, workSeen, arrived, emote, server, index}
   let model = null, hovered = null;
@@ -297,7 +298,8 @@ export function createOffice(container, { onPick }) {
   }
   renderer.domElement.addEventListener("mousemove", (e) => { hovered = pick(e); renderer.domElement.style.cursor = hovered ? "pointer" : "default"; });
   renderer.domElement.addEventListener("mouseleave", () => { hovered = null; });
-  renderer.domElement.addEventListener("click", (e) => { const k = pick(e); if (k) onPick(k); });
+  const hush = () => { for (const b of bots.values()) b.emote = null; };
+  renderer.domElement.addEventListener("click", (e) => { const k = pick(e); if (k) onPick(k); else hush(); });   // a click on the floor closes the bubble
 
   let last = now();
   (function frame() {
@@ -316,7 +318,14 @@ export function createOffice(container, { onPick }) {
       if (b.place === "desk") return "Finishing up at the desk";
       return b.path.length ? `On a break: on the way (${b.say})` : `On a break: ${b.say}`;
     },
-    say(key, text) { const b = bots.get(key); if (b) b.emote = { text, until: now() + 4 }; },
+    say(key, text) {   // one robot talks at a time, for a few seconds
+      const b = bots.get(key);
+      if (!b) return;
+      hush();
+      b.emote = { text, until: now() + Math.min(6, 3 + text.length / 25) };
+    },
+    speaking(key) { const b = bots.get(key); return !!(b && b.emote && b.emote.until > now()); },
+    hush,
     agents() {
       return [...bots.values()].map((b) => ({ key: b.key, x: +b.x.toFixed(2), z: +b.z.toFixed(2), place: b.place, act: b.act,
         moving: b.path.length > 0, atDesk: b.place === "desk" && b.atDesk }));

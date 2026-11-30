@@ -189,7 +189,7 @@ def scene_card(show: str, icon: str, index: int, total: int, palette: str, handl
         words, lines, line = text.split(), [], ""
         for w_ in words:
             trial = f"{line} {w_}".strip()
-            if d.textlength(trial, font=font) <= W - 160 or not line:
+            if d.textlength(trial, font=font) <= W - 320 or not line:   # clear of the edges the camera move crops
                 line = trial
             else:
                 lines.append(line)

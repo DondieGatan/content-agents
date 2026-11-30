@@ -64,7 +64,7 @@ def test_a_meeting_gives_every_agent_its_turn_and_ends_with_ideas(make_app):
     assert "Our search keywords" in scout_prompt and "Banned phrases" not in scout_prompt
     assert 'Running series: "Stick man"' in scout_prompt                # the series is shared with everyone
     frame_prompt = next(p for s, p, j in turns if s.startswith("You are Frame"))
-    assert "DIFFERENT project" in frame_prompt and "DIFFERENT project" not in scout_prompt   # Frame and Clock bring another option
+    assert "DIFFERENT, NEW project" in frame_prompt and "DIFFERENT, NEW project" not in scout_prompt   # Frame and Clock bring another option
     assert "Stick man part 2" in turns[-1][1] and "Scout (SEO captions):" in turns[-1][1]   # later turns see what was said
 
 
@@ -77,6 +77,52 @@ def test_ideas_are_checked_before_the_owner_sees_them(make_app):
     first, second = ideas
     assert first["backers"] == ["scout", "clock"] and first["from_name"] == "Montage" and first["outline"][0] == "The giant is back"
     assert second["format"] == "photos_to_video" and first["status"] == "new"
+
+
+def test_only_the_newest_meeting_is_up_front_and_older_ones_are_in_the_history(make_app):
+    gen, _ = fake_team(GOOD)
+    c = local(make_app(GENERATE_TEAM=gen))
+    c.post("/api/team/meetings", headers=HDR, json={"topic": "First meeting"})
+    first = c.get("/api/team").get_json()
+    assert first["history"] == 0 and len(first["ideas"]) == 2
+    gen2, _ = fake_team({"summary": "Try something new.", "ideas": [
+        {"title": "A cooking stick man", "pitch": "Stick man runs a tiny restaurant.", "from": "frame"}]})
+    c.application.extensions["hq"]["team"]._generate = gen2
+    c.post("/api/team/meetings", headers=HDR, json={"topic": "Second meeting"})
+    now = c.get("/api/team").get_json()
+    assert now["meeting"]["topic"] == "Second meeting" and now["history"] == 1
+    assert [i["title"] for i in now["ideas"]] == ["A cooking stick man"]          # the old ideas are no longer up front
+    hist = c.get("/api/team/history").get_json()["meetings"]
+    assert [m["topic"] for m in hist] == ["Second meeting", "First meeting"] and hist[0]["current"] and not hist[1]["current"]
+    assert hist[1]["idea_count"] == 2
+    old = c.get(f"/api/team/meetings/{hist[1]['id']}").get_json()           # nothing is lost: the whole chat and its ideas
+    assert old["meeting"]["topic"] == "First meeting" and len(old["meeting"]["talk"]) >= 8
+    assert [i["title"] for i in old["ideas"]] == ["Stick man part 3", "Spanish version"]
+    assert c.get("/api/team/meetings/999").status_code == 404
+
+
+def test_meetings_bring_new_ideas_not_repeats_or_only_next_parts(make_app):
+    from app.teamroom import is_repeat, sparks, coming_up
+    from datetime import datetime, timezone
+    assert is_repeat("Stick Man Part 4!", ["stick man part 4"]) and is_repeat("New Roblox Adventure", ["New Roblox Adventure: the sequel"])
+    assert not is_repeat("A cooking stick man", ["Stick man part 4"])
+    day = datetime(2026, 11, 30, 9, tzinfo=timezone.utc)
+    assert len(set(sparks(day))) == 3 and sparks(day) == sparks(day)                 # a few, the same all day
+    assert any("UAE National Day" in d for d in coming_up(day))
+    gen, calls = fake_team({"summary": "x", "ideas": [
+        {"title": "Stick man part 3", "pitch": "Again.", "from": "montage"},              # suggested in the first meeting: dropped
+        {"title": "Robot chef part 1", "pitch": "A new series.", "from": "scout"},
+        {"title": "Robot chef part 2", "pitch": "And its next part.", "from": "scout"},   # a second 'part N' in one meeting: dropped
+        {"title": "The villain's side of the story", "pitch": "Fresh.", "from": "frame"}]})
+    app = make_app(GENERATE_TEAM=fake_team(GOOD)[0])
+    c = local(app)
+    c.post("/api/team/meetings", headers=HDR, json={})
+    app.extensions["hq"]["team"]._generate = gen
+    c.post("/api/team/meetings", headers=HDR, json={})
+    assert [i["title"] for i in c.get("/api/team").get_json()["ideas"]] == ["Robot chef part 1", "The villain's side of the story"]
+    prompt = calls[0][1]
+    assert "Ideas already suggested in earlier meetings" in prompt and '"Stick man part 3"' in prompt
+    assert "Fresh angles to spark something NEW" in prompt
 
 
 def test_the_owner_uses_or_sets_aside_an_idea(make_app):
@@ -101,7 +147,9 @@ def test_without_a_key_the_meeting_runs_on_rules_over_the_same_facts(make_app):
     assert s["engine"] == "rules" and s["meeting"]["status"] == "done"
     assert [t["agent"] for t in s["meeting"]["talk"]][:7] == list(PANEL)
     titles = [i["title"] for i in s["ideas"]]
-    assert titles[0] == "Stick man: part 3" and any(t.startswith("Spanish version of") for t in titles)
+    assert "Stick man: part 3" in titles and len(titles) <= 4
+    assert not titles[0].startswith("Stick man")                                     # a new idea comes first, the next part after it
+    assert "A story for UAE National Day" in titles                                  # and a timely one for a coming date
     assert all(i["first_steps"] for i in s["ideas"])
 
 
@@ -118,7 +166,7 @@ def test_when_gemini_stops_answering_the_team_finishes_on_rules(make_app):
     assert kinds[:3] == [("chief", "open"), ("scout", "talk"), ("chief", "note")]         # two AI turns, then Chief says why
     assert "finish this meeting with the team's own rules" in m["talk"][2]["text"]
     assert [t["agent"] for t in m["talk"] if t["kind"] == "talk"][1:6] == ["montage", "echo", "frame", "clock", "judge"]
-    assert s["ideas"][0]["title"] == "Stick man: part 3"
+    assert "Stick man: part 3" in [i["title"] for i in s["ideas"]]
 
 
 def test_a_summary_without_usable_ideas_falls_back_and_only_nothing_at_all_fails(make_app, monkeypatch):

@@ -12,7 +12,8 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="appbar">
+<div class="shell">
+<aside class="sidebar">
   <div class="brandmark">
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c5cff"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lg)"/><rect x="7" y="9" width="18" height="14" rx="4" fill="#fff"/><rect x="11" y="14" width="3" height="3" rx="1" fill="#7c5cff"/><rect x="18" y="14" width="3" height="3" rx="1" fill="#7c5cff"/><rect x="15" y="4" width="2" height="5" fill="#fff"/></svg>
     <div>
@@ -20,28 +21,43 @@
       <p class="tagline">Your AI content team</p>
     </div>
   </div>
+  <nav class="sidenav" aria-label="Screens">
+    <button type="button" data-go="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
+    <button type="button" data-go="review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg><span>Review</span> <span class="count" id="navcount">0</span></button>
+    <button type="button" data-go="create"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Create</span></button>
+    <button type="button" data-go="team"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg><span>Team room</span></button>
+    <button type="button" data-go="autopilot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 5.6L20 10l-5.6 2.4L12 18l-2.4-5.6L4 10l5.6-2.4z"/><path d="M19 17l.8 1.9L22 20l-2.2.9L19 23l-.8-2.1L16 20l2.2-1.1z"/></svg><span>Autopilot</span></button>
+    <button type="button" data-go="schedule"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg><span>Schedule</span></button>
+    <button type="button" data-go="music"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>Music</span></button>
+    <button type="button" data-go="platforms"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><span>Platforms</span></button>
+    <button type="button" data-go="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Activity</span></button>
+  </nav>
   <div class="channel" id="brand">Loading…</div>
+</aside>
+<div class="content">
+<header class="topbar">
+  <div>
+    <h2 class="viewtitle" id="viewtitle">Home</h2>
+    <p class="hint" id="viewhint"></p>
+  </div>
   <div class="chips" id="chips"></div>
 </header>
-
-<nav class="sectionnav" aria-label="Sections">
-  <a href="#office-sec">Office</a>
-  <a href="#room-sec">Team room</a>
-  <a href="#new-sec">New post</a>
-  <a href="#review-sec">Review <span class="count" id="navcount">0</span></a>
-  <a href="#done-sec">Scheduled</a>
-  <a href="#team-sec">Team report</a>
-  <a href="#plat-sec">Platforms</a>
-</nav>
 
 <main id="main">
   <p class="banner" id="banner" role="status" hidden></p>
 
-  <section class="office panel" id="office-sec" aria-labelledby="office-h">
+  <section class="tiles" id="home-sec" data-views="home" aria-label="At a glance">
+    <button type="button" class="tile" data-go="review"><small>Waiting for you</small><b id="t-needs">0</b><span id="t-needs-sub">videos to approve</span></button>
+    <button type="button" class="tile" data-go="review"><small>Coming up</small><b id="t-next">None</b><span id="t-next-sub">next upload</span></button>
+    <button type="button" class="tile" data-go="autopilot"><small>Autopilot</small><b id="t-pilot">Off</b><span id="t-pilot-sub"></span></button>
+    <button type="button" class="tile" data-go="team"><small>Team room</small><b id="t-ideas">0</b><span>new ideas</span></button>
+  </section>
+
+  <section class="office panel" id="office-sec" data-views="home" aria-labelledby="office-h">
     <div class="panel-head">
       <div>
         <h2 id="office-h">The office</h2>
-        <p class="hint">Idle agents hang out together. When one gets a task it walks to its desk and gets to work. Click an agent to meet it.</p>
+        <p class="hint">Click a robot to hear what it is doing, and click it again for its card.</p>
       </div>
       <div class="viewtabs" role="group" aria-label="Office view">
         <button type="button" data-view="office" aria-pressed="true">3D office</button>
@@ -53,7 +69,7 @@
     <ul class="legend" id="legend" aria-label="The team"></ul>
   </section>
 
-  <section class="panel autopilot" id="pilot-sec" aria-labelledby="pilot-h">
+  <section class="panel autopilot" id="pilot-sec" data-views="autopilot" aria-labelledby="pilot-h">
     <div class="panel-head">
       <div>
         <h2 id="pilot-h">Autopilot</h2>
@@ -77,7 +93,7 @@
     <p class="msg" id="pilotmsg" role="status"></p>
   </section>
 
-  <section class="panel teamroom" id="room-sec" aria-labelledby="room-h">
+  <section class="panel teamroom" id="room-sec" data-views="team" aria-labelledby="room-h">
     <div class="panel-head">
       <div>
         <h2 id="room-h">Team room</h2>
@@ -107,11 +123,17 @@
         <div id="ideas" class="ideas" aria-labelledby="ideas-h"></div>
       </div>
     </div>
+    <details class="history" id="meethistory">
+      <summary>Past meetings <span class="count" id="histcount">0</span>
+        <span class="opt">every earlier meeting, with its chat and ideas, in case you missed something</span></summary>
+      <div class="histcols">
+        <ul class="histlist" id="histlist" aria-label="Past meetings"></ul>
+        <div class="histview" id="histview"><p class="empty">Pick a meeting to read it.</p></div>
+      </div>
+    </details>
   </section>
 
-  <div class="cols">
-    <div class="stack">
-      <section class="panel" id="new-sec" aria-labelledby="new-h">
+      <section class="panel" id="new-sec" data-views="create" aria-labelledby="new-h">
         <h2 id="new-h">New post</h2>
         <form id="new" autocomplete="off">
           <fieldset class="segmented">
@@ -189,12 +211,12 @@
         </form>
       </section>
 
-      <section class="panel" id="schedule-sec" aria-labelledby="sched-h">
+      <section class="panel" id="schedule-sec" data-views="schedule" aria-labelledby="sched-h">
         <h2 id="sched-h">When posts go out</h2>
         <div id="schedule" class="schedule"></div>
       </section>
 
-      <section class="panel" id="music-sec" aria-labelledby="music-h">
+      <section class="panel" id="music-sec" data-views="music" aria-labelledby="music-h">
         <h2 id="music-h">Music shelf</h2>
         <p class="hint">The tracks the agents choose from. Add your own (MP3, WAV, OGG, FLAC or M4A, up to 25 MB) and give it a mood:
           when a video's mood matches, the agents use your track first.</p>
@@ -208,33 +230,30 @@
         <ul class="musiclist" id="musiclist"></ul>
       </section>
 
-      <section class="panel" id="plat-sec" aria-labelledby="plat-h">
+      <section class="panel" id="plat-sec" data-views="platforms" aria-labelledby="plat-h">
         <h2 id="plat-h">Platforms</h2>
         <div id="platforms" class="plats"></div>
       </section>
 
-      <section class="panel" aria-labelledby="feed-h">
+      <section class="panel" id="feed-sec" data-views="activity" aria-labelledby="feed-h">
         <h2 id="feed-h">Activity</h2>
         <ul class="feed" id="feed"></ul>
       </section>
-    </div>
-
-    <div class="stack">
-      <section class="panel" id="review-sec" aria-labelledby="review-h">
+      <section class="panel" id="review-sec" data-views="home review" aria-labelledby="review-h">
         <h2 id="review-h">Needs you <span class="count" id="needcount">0</span></h2>
         <div id="needs" class="cards"></div>
       </section>
-      <section class="panel" id="done-sec" aria-labelledby="done-h">
+      <section class="panel" id="done-sec" data-views="review" aria-labelledby="done-h">
         <h2 id="done-h">Scheduled and done</h2>
         <div id="rest" class="cards slim"></div>
       </section>
-      <section class="panel" id="team-sec" aria-labelledby="team-h">
+      <section class="panel" id="team-sec" data-views="activity" aria-labelledby="team-h">
         <h2 id="team-h">Manager's report <button type="button" class="small" id="checknow">Check now</button></h2>
         <div id="chief" class="chief"></div>
       </section>
-    </div>
-  </div>
 </main>
+</div>
+</div>
 
 <dialog id="keybox">
   <form method="dialog">

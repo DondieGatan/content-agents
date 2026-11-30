@@ -11,6 +11,7 @@ Agents only talk and suggest. Nothing said in a meeting creates, changes or post
 with the normal form, where every other agent's rules still apply. Without a Gemini key the same meeting runs on rules over the
 same facts, so the room always works. Post titles and briefs go into the prompts as data, never as instructions."""
 import json
+import random
 import re
 import threading
 import time
@@ -57,6 +58,49 @@ LENS = {   # what each agent looks at in a meeting
 
 
 SPEAKERS = {**NAMES, "owner": "You"}
+
+# Fresh angles handed to each meeting (a few, different every day), so the team thinks of new things instead of only continuing
+# what exists. They are sparks, not orders: an agent may ignore them.
+SPARKS = (
+    "a mystery with a twist ending", "a 'what if...' story", "an underdog who wins in an unexpected way", "a POV story told by an object",
+    "a tiny life lesson in under a minute", "a day in the life of an unusual character", "a top-5 countdown", "a myth or legend retold",
+    "a sci-fi short set in the future", "a funny 'expectation vs reality'", "a choose-the-ending story (viewers comment A or B)",
+    "a friendship story with a surprise", "a speedrun-style race against the clock", "a villain's side of the story",
+    "a 'how it started vs how it's going'", "a story with no words, only sounds and pictures", "a rivalry between two characters",
+    "a 'rules of...' list", "a heartwarming story about kindness", "a survival challenge", "a time-travel mix-up", "a quiz the viewer plays along with",
+    "a behind-the-scenes look at how we make videos", "an animal hero story", "a 'things only gamers understand' list",
+    "a secret hidden in plain sight", "a story where the narrator is wrong", "a cozy, calm story to relax to",
+)
+SEASONS = ((1, 1, "New Year"), (2, 14, "Valentine's Day"), (4, 1, "April Fools' Day"), (6, 21, "the first day of summer"),
+           (10, 31, "Halloween"), (12, 2, "UAE National Day"), (12, 25, "Christmas"), (12, 31, "New Year's Eve"))
+
+
+def sparks(now, salt=0, n=3):
+    return random.Random(f"{now.date().isoformat()}:{salt}").sample(SPARKS, n)
+
+
+def coming_up(now, days=21):
+    out = []
+    for month, day, name in SEASONS:
+        for year in (now.year, now.year + 1):
+            when = now.replace(year=year, month=month, day=day, hour=12, minute=0, second=0, microsecond=0)
+            if timedelta(0) <= when - now <= timedelta(days=days):
+                out.append(f"{name} ({when:%b %d})")
+    return out
+
+
+def _norm(title):
+    return re.sub(r"[^a-z0-9]+", " ", str(title or "").lower()).strip()
+
+
+def is_repeat(title, earlier):
+    """True when an idea is one the team already suggested (the same title, or one that starts like it)."""
+    t = _norm(title)
+    for e in earlier:
+        e = _norm(e)
+        if t and e and (t == e or (min(len(t), len(e)) >= 12 and (t.startswith(e) or e.startswith(t)))):
+            return True
+    return False
 
 
 def _clean(text, limit=MAX_LINE):
@@ -155,8 +199,22 @@ def gather(store, brand, chief_report, now, zone_name=timezones.DEFAULT):
     if blocked:
         facts["judge"].append(f"{len(blocked)} post(s) are blocked by a rule right now.")
 
+    past_ideas = store.recent_idea_titles(40)
+    made = list(dict.fromkeys(titles[:15]))
+    if made:
+        shared.append("Already made (do not pitch these again): " + "; ".join(f'"{t}"' for t in made) + ".")
+    if past_ideas:
+        shared.append("Ideas already suggested in earlier meetings (do not pitch these again, or a renamed copy of them): "
+                      + "; ".join(f'"{t}"' for t in list(dict.fromkeys(past_ideas))[:25]) + ".")
+    fresh = sparks(now, salt=len(past_ideas))
+    shared.append("Fresh angles to spark something NEW today (use one if it fits the channel, or bring your own): " + "; ".join(fresh) + ".")
+    soon_days = coming_up(now)
+    if soon_days:
+        shared.append("Coming up soon: " + ", ".join(soon_days) + " (ONE timely idea about it is welcome; every other idea should be about something else).")
+
     return {"shared": shared, "by_agent": facts, "series": series, "langs": list(langs), "keys": keys, "used": dict(used),
-            "kinds": dict(kinds), "newest_video": vids[0]["title"] if vids else "", "free_slots": max(0, total - len(soon))}
+            "kinds": dict(kinds), "newest_video": vids[0]["title"] if vids else "", "free_slots": max(0, total - len(soon)),
+            "past_ideas": past_ideas, "made": made, "sparks": fresh, "coming_up": soon_days}
 
 
 def find_series(titles):
@@ -204,8 +262,20 @@ class TeamRoom:
         if m:
             meeting = {k: m[k] for k in ("id", "topic", "pitch", "status", "engine", "talk", "summary", "error", "started_by", "created_at", "finished_at")}
             meeting["turns"] = len(PANEL) + 2
-        return {"meeting": meeting, "ideas": self.store.list_ideas(limit=6), "auto": bool(self.store.get_setting("team_auto", False)),
-                "engine": self.engine}
+        # only the newest meeting's ideas up front; older meetings (their talk and ideas) are in the history
+        ideas = [i for i in self.store.meeting_ideas(m["id"]) if i["status"] in ("new", "used")] if m else []
+        return {"meeting": meeting, "ideas": ideas, "auto": bool(self.store.get_setting("team_auto", False)),
+                "engine": self.engine, "history": max(len(self.store.list_meetings(200)) - 1, 0)}
+
+    def history(self, limit: int = 30):
+        return [dict(m, current=i == 0) for i, m in enumerate(self.store.list_meetings(limit))]
+
+    def past(self, meeting_id: int):
+        m = self.store.get_meeting(meeting_id)
+        if m is None:
+            return None
+        keep = ("id", "topic", "pitch", "status", "engine", "talk", "summary", "error", "started_by", "created_at", "finished_at")
+        return {"meeting": {k: m[k] for k in keep}, "ideas": self.store.meeting_ideas(meeting_id)}
 
     def _zone_name(self):
         return self.store.get_setting("time_zone") or self.brand.get("time_zone") or timezones.DEFAULT
@@ -290,14 +360,14 @@ class TeamRoom:
                 if not rules_now[0]:
                     try:
                         closing = self._closing(m["topic"], facts, talk)
-                        ideas = self._usable(closing)
+                        ideas = self._usable(closing, facts["past_ideas"])
                         if not ideas:
                             switch_to_rules("The summary came back without a usable idea.")
                     except NoAI as exc:
                         switch_to_rules(str(exc))
                 if not ideas:
                     closing = plan.closing()
-                    ideas = self._usable(closing)
+                    ideas = self._usable(closing, facts["past_ideas"]) or self._usable(closing)
             if not ideas:
                 raise ValueError("The meeting ended without a usable idea.")
             summary = _clean(closing.get("summary") or "", 300) or ("One idea for you to look at." if len(ideas) == 1 else f"{len(ideas)} ideas for you to look at.")
@@ -325,11 +395,13 @@ class TeamRoom:
         mine = facts["by_agent"].get(agent) or []
         asks = {
             "open": "Open the meeting: say the topic and the one or two facts that matter most, then hand over to Scout.",
-            "pitch": "Give your view from your own job. Pitch ONE concrete project (what it is and why now); it may be a teammate's "
-                     "idea improved from your side, or a different one if your facts suggest it. Say which teammate you agree "
-                     "or disagree with, by name.",
-            "other": "The others have pitched already. Bring a DIFFERENT project from your own job's angle (not a translation or "
-                     "copy of one already said), say why now, and name the teammate whose idea you would put second.",
+            "pitch": "Give your view from your own job. Pitch ONE concrete NEW project: something the channel has not made and that "
+                     "is not in the already-suggested list (what it is, the hook, and why now). A fresh angle or a coming-up date can "
+                     "help. Continuing the running series is fine for at most one person in the meeting, so if someone already did, "
+                     "bring something new. Say which teammate you agree or disagree with, by name.",
+            "other": "The others have pitched already. Bring a DIFFERENT, NEW project from your own job's angle (not a next part, "
+                     "translation or copy of one already said or already made), say why now, and name the teammate whose idea you "
+                     "would put second.",
             "check": "Check the ideas pitched so far against the rules. Name any idea that is risky and why, or say they are fine. "
                      "Keep it to the rules, not taste. Only flag words that really appear in the meeting so far, and quote them exactly; "
                      "if nothing breaks a rule, say so.",
@@ -364,9 +436,10 @@ class TeamRoom:
             '"outline": [optional: up to 8 short story lines for a photos-to-video idea]} ]}. '
             "Formats: photos_to_video = drawn or chosen pictures turned into a narrated video with the app (this is how the "
             "stick-man and Roblox stories are made); video = a clip the owner films or records; photo = one image post. "
-            "Give two to four ideas that came up in the meeting and are clearly different projects (a language version of the "
+            "Give three or four ideas that came up in the meeting and are clearly different projects (a language version of the "
             "same video counts as a variant of it, so mention it in that idea's steps instead of listing it again), best first (include the alternatives, not only the "
-            "favourite). The first_steps are for the owner, using the app (write the lines, pick pictures, Photos to video, the "
+            "favourite). At most ONE idea may continue an existing series; the others must be NEW concepts that are neither "
+            "already made nor in the already-suggested list. The ideas must differ from each other in setting and genre, and at most one may be about a coming-up date. The first_steps are for the owner, using the app (write the lines, pick pictures, Photos to video, the "
             "voice and music to choose); never assign work to agents, they cannot start anything on their own. "
             f"Agent keys: {', '.join(PANEL)}.")
         prompt = self._prompt("chief", topic, facts, talk, "open").rsplit("\n\nYour turn.", 1)[0] + "\n\nClose the meeting now."
@@ -382,12 +455,23 @@ class TeamRoom:
             return {}
         return data if isinstance(data, dict) else {}
 
-    def _usable(self, closing):
-        ideas = []
+    def _usable(self, closing, earlier=()):
+        """The ideas worth showing: valid, not a variant of another one here, not a repeat of an earlier meeting's idea, and at
+        most one that continues a series (so a meeting brings new things, not only 'part N+1')."""
+        ideas, series = [], 0
         for idea in (self._valid_idea(x) for x in (closing.get("ideas") or [])):
+            if not idea:
+                continue
             seen = [i["title_text"].lower() for i in ideas]
-            if idea and not any(idea["title_text"].lower().startswith(t) for t in seen):   # "Part 3 - Spanish" is a variant of "Part 3"
-                ideas.append(idea)
+            if any(idea["title_text"].lower().startswith(t) for t in seen):   # "Part 3 - Spanish" is a variant of "Part 3"
+                continue
+            if is_repeat(idea["title_text"], earlier):
+                continue
+            if re.search(r"\bpart\s*\d+", idea["title_text"], re.I):
+                series += 1
+                if series > 1:
+                    continue
+            ideas.append(idea)
         return ideas[:4]
 
     def _valid_idea(self, raw):
@@ -475,13 +559,21 @@ class RuleMeeting:
                 "first_steps": ["Open Photos to video with the same pictures", "Pick Español, press Translate my text and check it",
                                 "Send it to the team"]}
         keys = [k for k in facts["keys"] if k.lower() not in ("storytime",)]
+        spark = (facts.get("sparks") or ["a story with a twist ending"])[0]
         if keys:
             least = min(keys, key=lambda k: facts["used"].get(k, 0))
             self.ideas["scout"] = {
-                "title": f"A new {least} story", "format": "photos_to_video", "from": "scout",
-                "pitch": f'A fresh one-minute story built around "{least}", with the keyword early in the title.',
-                "why": f'"{least}" is one of our search keywords but is used least in our titles.',
-                "first_steps": [f'Pick a story idea that fits "{least}"', "Write a hook for the first line", "Make it with Photos to video"]}
+                "title": f"A new {least} story: {spark}", "format": "photos_to_video", "from": "scout",
+                "pitch": f'Something we have not made: {spark}, as a one-minute "{least}" story with the keyword early in the title.',
+                "why": f'"{least}" is one of our search keywords but is used least in our titles, and it is a new kind of story for us.',
+                "first_steps": [f'Write a hook for {spark}', "Write 15 to 20 short story lines", "Make it with Photos to video"]}
+        if facts.get("coming_up"):
+            day = facts["coming_up"][0]
+            self.ideas["clock"] = {
+                "title": f"A story for {day.split(' (')[0]}", "format": "photos_to_video", "from": "clock",
+                "pitch": f"A short, timely story made for {day}, posted a day or two before it.",
+                "why": f"{day} is coming up, and timely videos are searched for around the date.",
+                "first_steps": ["Write 12 to 18 short story lines around the day", "Make it with Photos to video", "Approve it a few days ahead"]}
         if facts["newest_video"] and not facts["kinds"].get("photo"):
             self.ideas["frame"] = {
                 "title": "A cover-art photo post", "format": "photo", "from": "frame",
@@ -560,8 +652,8 @@ class RuleMeeting:
         return f"Agreed. I'm ready for whichever one the owner picks."
 
     def closing(self):
-        order = [k for k in ("montage", "echo", "scout", "frame") if k in self.ideas]
-        backers = {"montage": ["scout", "clock"], "echo": ["montage", "clock"], "scout": ["montage"], "frame": ["clock"]}
+        order = [k for k in ("scout", "clock", "montage", "frame", "echo") if k in self.ideas]   # new ideas first
+        backers = {"montage": ["scout", "clock"], "echo": ["montage", "clock"], "scout": ["montage"], "frame": ["clock"], "clock": ["scout"]}
         ideas = [{**self.ideas[k], "backers": backers[k]} for k in order]
         if self.pitch:
             kw = (self.f["keys"] or ["story"])[0]

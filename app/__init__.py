@@ -65,6 +65,13 @@ def create_app(config=None):
 
     app = Flask(__name__, static_folder=os.path.join(ROOT, "static"), static_url_path="/static")
     app.config["MAX_CONTENT_LENGTH"] = 210 * 1024 * 1024
+    app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0   # the browser re-checks the dashboard files, so an update shows without a hard refresh
+
+    @app.after_request
+    def _fresh(resp):
+        if request.path == "/" or request.path.startswith("/static/"):
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
 
     os.makedirs(cfg["DATA_DIR"], exist_ok=True)
     with open(cfg["BRAND_FILE"], encoding="utf-8") as f:
@@ -279,6 +286,19 @@ def create_app(config=None):
     @guarded
     def team_state():
         return jsonify(team.state())
+
+    @app.get("/api/team/history")
+    @guarded
+    def team_history():
+        return jsonify(meetings=team.history())
+
+    @app.get("/api/team/meetings/<int:meeting_id>")
+    @guarded
+    def team_past(meeting_id):
+        found = team.past(meeting_id)
+        if found is None:
+            abort(404)
+        return jsonify(found)
 
     @app.post("/api/team/meetings")
     @guarded

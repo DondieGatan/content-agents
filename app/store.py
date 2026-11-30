@@ -325,6 +325,23 @@ class Store:
         with self._conn() as c:
             return self._meeting(c.execute("SELECT * FROM meetings ORDER BY id DESC LIMIT 1").fetchone())
 
+    def list_meetings(self, limit: int = 30):
+        """Past meetings, newest first, without their talk: for the history list."""
+        with self._conn() as c:
+            rows = c.execute("SELECT m.id, m.topic, m.pitch, m.started_by, m.status, m.engine, m.created_at, m.finished_at, "
+                             "(SELECT COUNT(*) FROM ideas i WHERE i.meeting_id = m.id) AS idea_count "
+                             "FROM meetings m ORDER BY m.id DESC LIMIT ?", (limit,))
+            return [dict(r) for r in rows]
+
+    def recent_idea_titles(self, limit: int = 40):
+        """Every idea suggested lately, whatever happened to it: so the team does not pitch the same thing twice."""
+        with self._conn() as c:
+            return [r[0] for r in c.execute("SELECT title FROM ideas ORDER BY id DESC LIMIT ?", (limit,))]
+
+    def meeting_ideas(self, meeting_id: int):
+        with self._conn() as c:
+            return [self._idea(r) for r in c.execute("SELECT * FROM ideas WHERE meeting_id = ? ORDER BY id", (meeting_id,))]
+
     def running_meetings(self):
         with self._conn() as c:
             return [self._meeting(r) for r in c.execute("SELECT * FROM meetings WHERE status = 'running'")]
