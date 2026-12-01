@@ -6,7 +6,11 @@
 
 It runs `run.py --background`: no window, output in data/agent_hq.log. It only uses your own Windows account's
 start-up folder (no admin rights, nothing system-wide). You can also switch it off in Task Manager > Startup apps.
+
+With NGROK_DOMAIN in .env (your free ngrok address, for WhatsApp), it also starts the tunnel to Agent HQ, hidden.
 """
+import re
+import shutil
 import os
 import socket
 import subprocess
@@ -29,11 +33,37 @@ def windowless_python(exe: str = sys.executable) -> str:
     return str(w) if w.exists() else str(p)
 
 
-def launcher_text(python: str, root: Path = ROOT) -> str:
-    return ("@echo off\r\n"
+DOMAIN = re.compile(r"^[a-z0-9][a-z0-9.-]{3,120}\.(ngrok-free\.app|ngrok-free\.dev|ngrok\.app|ngrok\.dev|ngrok\.io)$")
+
+
+def ngrok_exe():
+    found = shutil.which("ngrok")
+    if found:
+        return found
+    base = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Packages"
+    hits = sorted(base.glob("Ngrok.Ngrok*/ngrok.exe")) if base.exists() else []
+    return str(hits[0]) if hits else ""
+
+
+def tunnel_domain(root: Path = ROOT) -> str:
+    env = root / ".env"
+    if not env.exists():
+        return ""
+    for line in env.read_text(encoding="utf-8").splitlines():
+        if line.strip().startswith("NGROK_DOMAIN="):
+            value = line.split("=", 1)[1].strip().strip('"').lower().removeprefix("https://").rstrip("/")
+            return value if DOMAIN.match(value) else ""
+    return ""
+
+
+def launcher_text(python: str, root: Path = ROOT, ngrok: str = "", domain: str = "") -> str:
+    text = ("@echo off\r\n"
             "rem Starts Agent HQ in the background at log-in (made by autostart.py; remove with: python autostart.py remove)\r\n"
             f'cd /d "{root}"\r\n'
             f'start "" "{python}" "{root / "run.py"}" --background\r\n')
+    if ngrok and domain:   # WhatsApp reaches Agent HQ through this public address
+        text += f'start "" /min "{ngrok}" http --domain={domain} {PORT} --log=false\r\n'
+    return text
 
 
 def running(port: int = PORT) -> bool:
@@ -46,7 +76,7 @@ def install(folder: Path = None, start: bool = True) -> Path:
     folder = folder or startup_folder()
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / NAME
-    target.write_text(launcher_text(windowless_python()), encoding="utf-8", newline="")   # the text already has \r\n
+    target.write_text(launcher_text(windowless_python(), ngrok=ngrok_exe(), domain=tunnel_domain()), encoding="utf-8", newline="")
     if start and not running():
         subprocess.Popen([windowless_python(), str(ROOT / "run.py"), "--background"], cwd=str(ROOT),
                          creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),

@@ -288,6 +288,10 @@ class Hub:
     # ---- routing: which app answers this address ----
     def __call__(self, environ, start_response):
         path = environ.get("PATH_INFO", "") or "/"
+        if tunneled(environ) and path != "/webhooks/whatsapp":
+            # a tunnel (ngrok) hands outside visitors over as if they came from this computer: through it, only WhatsApp's
+            # webhook is answered; the dashboard, sign-in and API stay private to this computer
+            return Response("Not found", status=404)(environ, start_response)
         if path == "/login" or path.startswith(("/auth/", "/api/hub/", "/webhooks/")):
             return self.web(environ, start_response)
         m = re.match(r"^/w/([a-z0-9][a-z0-9-]{1,30})(/.*)?$", path)
@@ -300,6 +304,16 @@ class Hub:
             environ = dict(environ, SCRIPT_NAME=environ.get("SCRIPT_NAME", "") + f"/w/{m.group(1)}", PATH_INFO=m.group(2))
             return app(environ, start_response)
         return self.apps["main"](environ, start_response)
+
+
+TUNNEL_HOSTS = (".ngrok-free.dev", ".ngrok-free.app", ".ngrok.app", ".ngrok.dev", ".ngrok.io", ".trycloudflare.com")
+
+
+def tunneled(environ) -> bool:
+    """Did this request come in through a tunnel or proxy (so its 127.0.0.1 address is not really this computer)?"""
+    host = environ.get("HTTP_HOST", "").split(":")[0].lower()
+    return bool(environ.get("HTTP_X_FORWARDED_FOR") or environ.get("HTTP_X_FORWARDED_HOST") or environ.get("HTTP_FORWARDED")
+                or environ.get("HTTP_NGROK_TRACE_ID") or host.endswith(TUNNEL_HOSTS))
 
 
 def create_hub(config=None):

@@ -79,6 +79,21 @@ def test_first_admin_then_sign_in_roles_and_brands(tmp_path, clock):
     assert [w["slug"] for w in pat.get("/api/state").get_json()["me"]["workspaces"]] == ["main"]
 
 
+def test_through_a_tunnel_only_the_whatsapp_webhook_answers(tmp_path, clock):
+    hub = make_hub(tmp_path, clock)
+    c = Client(hub)
+    tunnel = {"REMOTE_ADDR": "127.0.0.1"}   # what ngrok looks like to the app: a local address, plus its headers / host
+    for path in ("/", "/login", "/api/state", "/api/hub/me", "/w/x/"):
+        assert c.get(path, environ_base=tunnel, headers={"Host": "calm-bird.ngrok-free.dev"}).status_code == 404
+        assert c.get(path, environ_base=tunnel, headers={"X-Forwarded-For": "8.8.8.8"}).status_code == 404
+    assert c.post("/auth/setup", environ_base=tunnel, headers={**HDR, "X-Forwarded-For": "8.8.8.8"},
+                  json={"email": "a@b.co", "password": "a-long-password"}).status_code == 404
+    r = c.get("/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1", environ_base=tunnel,
+              headers={"Host": "calm-bird.ngrok-free.dev", "X-Forwarded-For": "1.2.3.4"})
+    assert r.status_code == 403                                                        # reached, and refused the wrong token
+    assert c.get("/api/hub/me", environ_base=tunnel).status_code == 200               # this computer itself is still fine
+
+
 def test_two_step_codes_and_lockout(tmp_path, clock):
     hub = make_hub(tmp_path, clock)
     b = Browser(hub)

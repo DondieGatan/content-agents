@@ -49,13 +49,15 @@ class WhatsAppBot:
         return tok
 
     def set_keys(self, token="", phone_id="", secret=""):
-        token, phone_id, secret = (str(x or "").strip() for x in (token, phone_id, secret))
+        # copying from Meta's pages can bring spaces or invisible characters along: keep only what a key can contain
+        token, phone_id, secret = (re.sub(r"[\s​-‏⁠﻿]", "", str(x or "")) for x in (token, phone_id, secret))
         if token and (len(token) < 40 or not re.fullmatch(r"[A-Za-z0-9_\-.]+", token)):
             raise ValueError("That does not look like a WhatsApp access token.")
         if phone_id and not re.fullmatch(r"\d{6,20}", phone_id):
             raise ValueError("The phone number ID is the long number Meta shows under 'Phone number ID'.")
-        if secret and not re.fullmatch(r"[a-f0-9]{32}", secret):
-            raise ValueError("The app secret is 32 letters and digits from App settings > Basic.")
+        if secret and not re.fullmatch(r"[A-Za-z0-9]{16,64}", secret):
+            raise ValueError("That does not look like the app secret: copy the code next to App secret in App settings > Basic "
+                             "(press Show first; it is letters and digits only).")
         saved = self.accounts.get("wa_keys", {}) or {}
         saved.update({k: v for k, v in (("token", token), ("phone_id", phone_id), ("secret", secret)) if v})
         self.accounts.set("wa_keys", saved)

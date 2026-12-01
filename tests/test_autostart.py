@@ -10,6 +10,16 @@ def test_launcher_runs_agent_hq_in_the_background():
     assert text.startswith("@echo off\r\n")
 
 
+def test_the_tunnel_starts_too_when_a_domain_is_set(tmp_path):
+    text = autostart.launcher_text(r"C:\Py\pythonw.exe", Path(r"D:\P"), ngrok=r"C:\ngrok.exe", domain="calm-bird.ngrok-free.app")
+    assert 'http --domain=calm-bird.ngrok-free.app 5057' in text
+    assert "ngrok" not in autostart.launcher_text(r"C:\Py\pythonw.exe", Path(r"D:\P"))
+    (tmp_path / ".env").write_text("A=1\nNGROK_DOMAIN=https://Calm-Bird.ngrok-free.app/\n", encoding="utf-8")
+    assert autostart.tunnel_domain(tmp_path) == "calm-bird.ngrok-free.app"
+    (tmp_path / ".env").write_text("NGROK_DOMAIN=evil.example.com & del *\n", encoding="utf-8")
+    assert autostart.tunnel_domain(tmp_path) == ""
+
+
 def test_install_and_remove_only_touch_the_given_folder(tmp_path):
     target = autostart.install(tmp_path, start=False)
     assert target == tmp_path / autostart.NAME and target.exists()
