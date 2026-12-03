@@ -1,4 +1,4 @@
-"""Approve from your phone on WhatsApp (Meta's official WhatsApp Business Cloud API; no unofficial WhatsApp Web tricks).
+"""Run Agent HQ from your phone on WhatsApp (Meta's official WhatsApp Business Cloud API; no unofficial WhatsApp Web tricks).
 
 How it works:
   * the admin pastes the WhatsApp app's keys once (access token, phone number ID, app secret) and sets the webhook in Meta's
@@ -6,34 +6,49 @@ How it works:
     laptop a public address);
   * each person links their number by sending "LINK 123456" (the code from their Account screen) to the business number;
   * when a video is ready, everyone who may approve it gets it with three buttons: Approve, Reject, Change. "Change" asks what to
-    change; the next message is the note for the team. "hi" or "status" sends everything that waits.
+    change; the next message is the note for the team;
+  * anything else you write is understood (app/wa_brain.py): "make a video about rainy days", "approve 14", "what's scheduled",
+    "autopilot off", "how are my videos doing"... and done with your own role's rights. Every message gets an answer.
 WhatsApp lets a business answer freely for 24 hours after the person last wrote. Outside that window Agent HQ keeps the videos and
-sends them as soon as you write again (an approved message template can be set to nudge you, if you want that).
+sends them as soon as you write again.
 
+Videos bigger than WhatsApp allows get a smaller copy made just for your phone, so a video always arrives as a video.
 Every webhook call is checked against the app secret (X-Hub-Signature-256) and only linked numbers can act, with their own role."""
 import hashlib
 import hmac
-import json
 import os
 import re
 import secrets
 import threading
 import time
+from datetime import datetime, timezone
 
 import requests
 
+from . import media, wa_brain
 from .accounts import RANK
+from .store import parse_iso
 
 GRAPH = "https://graph.facebook.com/v21.0"
 WINDOW = 24 * 3600 - 300
 MAX_VIDEO = 15 * 1024 * 1024        # WhatsApp's limit for a video is 16 MB
+OUTSIDE_WINDOW = (131047, 131026)    # "re-engagement needed": more than 24 hours since the person last wrote
+SENT_KEEP = 300                      # how many sent messages we remember (to know what a failed delivery was)
+WORKER_EVERY = 15                    # seconds between looks at the video requests and meetings people asked for
+
+
+def _now_iso(clock):
+    return datetime.fromtimestamp(clock(), timezone.utc).isoformat(timespec="seconds")
 
 
 class WhatsAppBot:
-    def __init__(self, accounts, apps, http=None, clock=time.time):
-        self.accounts, self.apps, self.http, self.clock = accounts, apps, http or requests, clock
+    def __init__(self, accounts, apps, http=None, clock=time.time, synchronous=False, watch_tunnel=False):
+        self.accounts, self.apps, self.http, self.clock, self.synchronous = accounts, apps, http or requests, clock, synchronous
+        self.watch_tunnel = watch_tunnel   # restart ngrok when it stops (only for the real app, never in tests)
         self.waiting_note = {}               # wa_id -> (workspace, post id) after "Change"
         self._lock = threading.Lock()
+        self._work_lock = threading.Lock()
+        self._stop = threading.Event()
 
     # ---- keys ----
     def _keys(self):
@@ -66,32 +81,187 @@ class WhatsAppBot:
     def status(self):
         k = self._keys()
         return {"ready": bool(k["token"] and k["phone_id"] and k["secret"]), "has_token": bool(k["token"]), "has_phone_id": bool(k["phone_id"]),
-                "has_secret": bool(k["secret"]), "verify_token": k["verify"], "webhook_path": "/webhooks/whatsapp"}
+                "has_secret": bool(k["secret"]), "verify_token": k["verify"], "webhook_path": "/webhooks/whatsapp",
+                "last_error": self.accounts.get("wa_last_error", {}) or {}, "queue": len(self.accounts.get("wa_requests", []) or [])}
 
+    # ---- the background helper: video requests and meetings people asked for ----
     def start(self):
-        pass   # WhatsApp calls us (the webhook); nothing to poll
+        if self.synchronous:
+            return
+        threading.Thread(target=self._worker, daemon=True, name="whatsapp-worker").start()
+
+    def stop(self):
+        self._stop.set()
+
+    def _worker(self):
+        rounds = 0
+        while not self._stop.wait(WORKER_EVERY):
+            try:
+                self.work()
+            except Exception:
+                pass
+            rounds += 1
+            if self.watch_tunnel and rounds % 20 == 1 and self.status()["ready"]:   # about every 5 minutes
+                try:
+                    from . import tunnel
+                    if tunnel.ensure() == "started":
+                        self._note_error("tunnel", "ngrok had stopped: started it again")
+                except Exception:
+                    pass
+
+    def work(self):
+        """Start the next video someone asked for (when that workspace's team is free) and report finished meetings."""
+        with self._work_lock:
+            queue = list(self.accounts.get("wa_requests", []) or [])
+            left = []
+            for req in queue:
+                app = self.apps.get(req.get("slug"))
+                if app is None:
+                    continue
+                hq = app.extensions["hq"]
+                idea = hq["store"].get_idea(req.get("idea_id") or 0)
+                if idea is None or idea.get("status") != "new":
+                    self.text(req["wa_id"], "That idea was already made (or set aside) before I got to it. Write *what's waiting* to see "
+                                            "what is ready.")
+                    continue
+                if hq["autopilot"].status()["busy"]:
+                    left.append(req)
+                    continue
+                try:
+                    started = hq["autopilot"].start(idea, on_done=self._made_cb(req), style=req.get("style"))
+                except ValueError as exc:
+                    self.text(req["wa_id"], f"I could not start that video: {exc}")
+                    continue
+                if not started:
+                    left.append(req)
+            self.accounts.set("wa_requests", left)
+            meetings = list(self.accounts.get("wa_meetings", []) or [])
+            still = []
+            for m in meetings:
+                app = self.apps.get(m.get("slug"))
+                meeting = app.extensions["hq"]["store"].get_meeting(m["meeting_id"]) if app else None
+                if meeting is None:
+                    continue
+                if meeting.get("status") in ("running", "new", "", None):
+                    still.append(m)
+                    continue
+                self._send_ideas(m["wa_id"], m["slug"], header=f"The team meeting about \"{meeting.get('topic', '')[:80]}\" is done.")
+            self.accounts.set("wa_meetings", still)
+
+    def _made_cb(self, req):
+        def done(post_id, problem):
+            if post_id:
+                self.text(req["wa_id"], f"✍️ Planned: post #{post_id}. Toon is animating it and Echo is voicing it now; I'll send the finished "
+                                        "video here as soon as it passes its checks (usually a few minutes).")
+                self._remember(req["wa_id"], slug=req["slug"], last_post=post_id)
+            else:
+                self.text(req["wa_id"], f"⚠️ I could not make that video. {problem or 'Something went wrong.'} "
+                                        "Try another topic, or write *health* to see what is wrong.")
+        return done
 
     # ---- sending ----
-    def _send(self, payload):
+    def _note_error(self, where, info):
+        self.accounts.set("wa_last_error", {"at": _now_iso(self.clock), "where": where, "error": str(info)[:300]})
+
+    def _post(self, url, **kw):
+        """POST to Meta, once more after a network hiccup or a server error. Returns (status code, JSON) or (0, {})."""
+        for attempt in range(2):
+            try:
+                r = self.http.post(url, timeout=kw.pop("timeout", 30) if attempt == 0 else 30, **kw)
+            except requests.RequestException as exc:
+                if attempt:
+                    self._note_error("network", exc)
+                    return 0, {}
+                time.sleep(0 if self.synchronous else 2)
+                continue
+            try:
+                data = r.json()
+            except ValueError:
+                data = {}
+            if r.status_code >= 500 and attempt == 0:
+                time.sleep(0 if self.synchronous else 2)
+                continue
+            return r.status_code, data
+        return 0, {}
+
+    def _send(self, payload, about=None):
         k = self._keys()
         if not (k["token"] and k["phone_id"]):
             return None
-        r = self.http.post(f"{GRAPH}/{k['phone_id']}/messages", json={"messaging_product": "whatsapp", **payload},
-                           headers={"Authorization": f"Bearer {k['token']}"}, timeout=30)
-        return r.json() if r.status_code == 200 else None
+        code, data = self._post(f"{GRAPH}/{k['phone_id']}/messages", json={"messaging_product": "whatsapp", **payload},
+                                headers={"Authorization": f"Bearer {k['token']}"}, timeout=30)
+        if code == 200:
+            mid = ((data.get("messages") or [{}])[0] or {}).get("id")
+            if mid and about:
+                sent = dict(self.accounts.get("wa_sent", {}) or {})
+                sent[mid] = about
+                self.accounts.set("wa_sent", dict(list(sent.items())[-SENT_KEEP:]))
+            return data
+        err = (data or {}).get("error") or {}
+        if err.get("code") in OUTSIDE_WINDOW and about and about.get("pid"):
+            self._keep_for_later(payload.get("to"), about["slug"], about["pid"])
+        self._note_error("send", f"{code} {err.get('code', '')} {err.get('message', '')}".strip())
+        return None
 
     def _upload(self, path, mime):
         k = self._keys()
         with open(path, "rb") as f:
-            r = self.http.post(f"{GRAPH}/{k['phone_id']}/media", data={"messaging_product": "whatsapp", "type": mime},
-                               files={"file": (os.path.basename(path), f, mime)}, headers={"Authorization": f"Bearer {k['token']}"}, timeout=120)
-        return r.json().get("id") if r.status_code == 200 else None
+            blob = f.read()          # bytes, so a second try sends the whole file again
+        code, data = self._post(f"{GRAPH}/{k['phone_id']}/media", data={"messaging_product": "whatsapp", "type": mime},
+                                files={"file": (os.path.basename(path), blob, mime)}, headers={"Authorization": f"Bearer {k['token']}"},
+                                timeout=180)
+        if code == 200 and data.get("id"):
+            return data["id"]
+        self._note_error("upload", f"{code} {((data or {}).get('error') or {}).get('message', '')}")
+        return None
 
     def text(self, wa_id, body):
+        self._heard(wa_id, "agent_hq", body)
         return self._send({"to": wa_id, "type": "text", "text": {"body": body[:4000]}})
+
+    def _heard(self, wa_id, who, text):
+        """The last few lines of the chat, so a short follow-up ("I want it now") can be understood."""
+        if not wa_id or not text or self.accounts is None:
+            return
+        ctx = dict(self.accounts.get("wa_ctx", {}) or {})
+        mine = dict(ctx.get(wa_id) or {})
+        mine["chat"] = [*(mine.get("chat") or []), {"who": who, "text": " ".join(str(text).split())[:200]}][-8:]
+        ctx[wa_id] = mine
+        self.accounts.set("wa_ctx", ctx)
+
+    def buttons(self, wa_id, body, choices, about=None):
+        """A message with up to three reply buttons: choices = [(id, title), ...]."""
+        btns = [{"type": "reply", "reply": {"id": cid[:256], "title": title[:20]}} for cid, title in choices[:3]]
+        return self._send({"to": wa_id, "type": "interactive",
+                           "interactive": {"type": "button", "body": {"text": body[:1024]}, "action": {"buttons": btns}}}, about)
+
+    def mark_read(self, message_id):
+        k = self._keys()
+        if message_id and k["token"] and k["phone_id"]:
+            self._post(f"{GRAPH}/{k['phone_id']}/messages", json={"messaging_product": "whatsapp", "status": "read", "message_id": message_id},
+                       headers={"Authorization": f"Bearer {k['token']}"}, timeout=10)
 
     def _open(self, wa_id):
         return self.clock() - (self.accounts.get("wa_last_in", {}) or {}).get(wa_id, 0) < WINDOW
+
+    def phone_copy(self, video):
+        """The video as WhatsApp takes it: the file itself when it is small enough, else a smaller copy made once (720p)."""
+        if os.path.getsize(video) <= MAX_VIDEO:
+            return video
+        out = video[:-4] + "_whatsapp.mp4"
+        if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(video) and os.path.getsize(out) <= MAX_VIDEO:
+            return out
+        try:
+            seconds = max(1.0, media.probe(video)["duration"])
+        except Exception:
+            seconds = 60.0
+        kbps = max(250, int(MAX_VIDEO * 8 * 0.88 / seconds / 1000) - 96)   # leave room for the sound and the container
+        proc = media.run(["-y", "-i", video, "-vf", "scale=-2:'min(1280,ih)'", "-c:v", "libx264", "-preset", "veryfast", "-b:v", f"{kbps}k",
+                          "-maxrate", f"{kbps}k", "-bufsize", f"{kbps * 2}k", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out],
+                         timeout=600)
+        if proc.returncode == 0 and os.path.exists(out) and os.path.getsize(out) <= MAX_VIDEO:
+            return out
+        return None
 
     def send_post(self, wa_id, slug, post):
         """The video (or its thumbnail) with Approve / Reject / Change buttons."""
@@ -103,35 +273,76 @@ class WhatsAppBot:
         name = self.accounts.workspace(slug)["name"] if self.accounts.workspace(slug) else slug
         header = None
         video, thumb = os.path.join(media_dir, f"{pid}_video.mp4"), os.path.join(media_dir, f"{pid}_thumb.jpg")
-        if os.path.exists(video) and os.path.getsize(video) <= MAX_VIDEO:
-            mid = self._upload(video, "video/mp4")
+        if os.path.exists(video):
+            try:
+                small = self.phone_copy(video)
+            except Exception as exc:
+                small = None
+                self._note_error("phone copy", exc)
+            mid = self._upload(small, "video/mp4") if small else None
             header = {"type": "video", "video": {"id": mid}} if mid else None
         if header is None and os.path.exists(thumb):
             mid = self._upload(thumb, "image/jpeg")
             header = {"type": "image", "image": {"id": mid}} if mid else None
-        body = f"*{name}*: {post['title']}\n\n{cap}".strip()[:1000]
+        where = ", ".join(p.title() if p != "youtube" else "YouTube" for p in (post.get("platforms") or []))
+        body = f"*{name}* · #{pid}: {post['title']}\n\n{cap}" + (f"\n\nGoes to: {where}" if where else "")
         buttons = [{"type": "reply", "reply": {"id": f"ok|{slug}|{pid}", "title": "Approve"}},
                    {"type": "reply", "reply": {"id": f"no|{slug}|{pid}", "title": "Reject"}},
                    {"type": "reply", "reply": {"id": f"ch|{slug}|{pid}", "title": "Change"}}]
-        interactive = {"type": "button", "body": {"text": body}, "action": {"buttons": buttons}}
+        interactive = {"type": "button", "body": {"text": body.strip()[:1024]}, "action": {"buttons": buttons}}
         if header:
             interactive["header"] = header
-        return self._send({"to": wa_id, "type": "interactive", "interactive": interactive})
+        sent = self._send({"to": wa_id, "type": "interactive", "interactive": interactive}, about={"slug": slug, "pid": pid, "wa_id": wa_id})
+        if sent:
+            self._remember(wa_id, slug=slug, last_post=pid)
+        return sent
+
+    def _keep_for_later(self, wa_id, slug, pid):
+        if not wa_id:
+            return
+        pending = self.accounts.get("wa_pending", {}) or {}
+        pending[wa_id] = sorted(set(pending.get(wa_id, [])) | {f"{slug}|{pid}"})
+        self.accounts.set("wa_pending", pending)
+
+    def delivered(self, slug, post, platform, outcome, detail=""):
+        """Say where an upload ended up, to each linked approver whose chat window is open."""
+        if not self.status()["ready"]:
+            return
+        name = {"tiktok": "TikTok", "youtube": "YouTube Shorts"}.get(platform, platform)
+        what = f"#{post['id']} \"{post['title'][:60]}\""
+        caption = ""
+        if outcome == "inbox":
+            caption = (((post.get("seo") or {}).get("tiktok") or {}).get("caption") or "").strip()
+            body = (f"📥 {what} is in your TikTok inbox, not public yet. Open the TikTok app, tap *Inbox*, tap the notification "
+                    "and press *Post*." + (" TikTok does not take the caption with a draft: copy the next message and paste it." if caption else ""))
+        elif outcome == "failed":
+            body = f"⚠️ {what} did not upload to {name}: {detail}\nWrite *upload {post['id']} to {platform}* to try again."
+        else:
+            url = ""
+            if platform == "youtube" and detail.startswith("youtube:"):
+                url = "\nhttps://youtube.com/shorts/" + detail.split()[0].split(":", 1)[1]
+            body = f"✅ {what} is uploaded to {name}" + (" (public)" if " public" in f" {detail}" or "PUBLIC" in detail else "") + "." + url
+        for wa_id in self.accounts.chats_for(slug):
+            if self._open(wa_id):
+                self.text(wa_id, body)
+                if caption:          # on its own, so a long press copies exactly the caption and its hashtags
+                    self.text(wa_id, caption)
 
     def notify(self, slug, ready, failed):
         """New posts that need someone: sent now to each linked approver whose chat window is open, kept for the others."""
         if not self.status()["ready"]:
             return
-        pending = self.accounts.get("wa_pending", {}) or {}
         for wa_id in self.accounts.chats_for(slug):
             if self._open(wa_id):
                 for p in ready:
-                    self.send_post(wa_id, slug, p)
+                    if not self.send_post(wa_id, slug, p):
+                        self._keep_for_later(wa_id, slug, p["id"])
                 for p in failed:
-                    self.text(wa_id, f"Something needs a look in {slug}: {p['title']}: {(p.get('error') or p['status'])[:200]}")
+                    self.text(wa_id, f"⚠️ Something needs a look in {slug}: #{p['id']} {p['title']}: {(p.get('error') or p['status'])[:200]}"
+                                     + ("\nWrite *retry " + str(p["id"]) + "* to try again." if p.get("status") == "failed" else ""))
             else:
-                pending[wa_id] = sorted(set(pending.get(wa_id, [])) | {f"{slug}|{p['id']}" for p in ready})
-        self.accounts.set("wa_pending", pending)
+                for p in ready:
+                    self._keep_for_later(wa_id, slug, p["id"])
 
     def send_waiting(self, wa_id, user_id):
         sent = 0
@@ -146,8 +357,18 @@ class WhatsAppBot:
         pending.pop(wa_id, None)
         self.accounts.set("wa_pending", pending)
         if not sent:
-            self.text(wa_id, "Nothing is waiting for you right now. I'll send new videos here as soon as they are ready.")
+            busy = self._in_progress(user_id)
+            self.text(wa_id, "Nothing is waiting for you right now." + (f" {busy}" if busy else "")
+                      + " I'll send new videos here as soon as they are ready. Write *help* to see what I can do.")
         return sent
+
+    def _in_progress(self, user_id):
+        n = 0
+        for ws in self.accounts.my_workspaces(user_id):
+            if ws["slug"] in self.apps:
+                n += len(self.apps[ws["slug"]].extensions["hq"]["store"].posts_in(("new", "editing", "checking_edit", "thumbnail",
+                                                                                     "drafting", "reviewing")))
+        return f"{n} video{'s are' if n != 1 else ' is'} being made." if n else ""
 
     # ---- receiving (the webhook) ----
     def verify(self, mode, token, challenge):
@@ -162,11 +383,30 @@ class WhatsAppBot:
     def handle(self, payload):
         for entry in payload.get("entry", []) or []:
             for change in entry.get("changes", []) or []:
-                for msg in (change.get("value") or {}).get("messages", []) or []:
+                value = change.get("value") or {}
+                for st in value.get("statuses", []) or []:
+                    try:
+                        self._status(st)
+                    except Exception:
+                        pass
+                for msg in value.get("messages", []) or []:
                     try:
                         self._message(msg)
-                    except Exception:   # one bad message must not stop the others
-                        pass
+                    except Exception as exc:   # one bad message must not stop the others, and the sender still hears back
+                        self._note_error("message", exc)
+                        wa_id = str(msg.get("from", ""))
+                        if wa_id and self.accounts.user_by_chat(wa_id) is not None:
+                            self.text(wa_id, "Sorry, something went wrong on my side while doing that. Please try again in a minute.")
+
+    def _status(self, st):
+        """Delivery reports. A failed video card is kept and sent again when the person next writes."""
+        if st.get("status") != "failed":
+            return
+        about = (self.accounts.get("wa_sent", {}) or {}).get(st.get("id") or "")
+        codes = [e.get("code") for e in st.get("errors", []) or []]
+        self._note_error("delivery", f"failed {codes}")
+        if about and about.get("pid"):
+            self._keep_for_later(about.get("wa_id") or st.get("recipient_id"), about["slug"], about["pid"])
 
     def _message(self, msg):
         wa_id = str(msg.get("from", ""))
@@ -179,26 +419,40 @@ class WhatsAppBot:
         m = re.match(r"(?i)^link\s+(\d{6})$", text)
         if m:
             uid = self.accounts.pair_chat(m.group(1), wa_id)
-            self.text(wa_id, "Linked! I'll send videos here for you to approve. Write 'hi' any time to see what's waiting."
+            self.text(wa_id, "Linked! I'll send videos here for you to approve. Write *help* to see everything I can do."
                       if uid else "That code did not work (it lasts 15 minutes). Make a new one on your Account screen in Agent HQ.")
             return
         user_id = self.accounts.user_by_chat(wa_id)
         if user_id is None:
             return                                   # an unknown number: no answer, nothing done
-        if msg.get("type") == "interactive":
+        self.mark_read(msg.get("id"))
+        kind = msg.get("type")
+        if kind == "interactive":
             reply = (msg.get("interactive") or {}).get("button_reply") or {}
             return self._button(wa_id, user_id, reply.get("id", ""))
+        if kind == "button":                         # a quick-reply button on a template message
+            return self._command(wa_id, user_id, (msg.get("button") or {}).get("text", ""))
         if wa_id in self.waiting_note and text:
             slug, pid = self.waiting_note.pop(wa_id)
             return self._act(wa_id, user_id, "revise", slug, pid, note=text)
-        if text:   # "hi", "status", anything: what waits for you
-            self.send_waiting(wa_id, user_id)
+        if not text:
+            if kind in ("image", "video", "audio", "voice", "document", "sticker"):
+                return self.text(wa_id, "I can only read text messages for now. Write what you want, e.g. *make a video about ...*")
+            return
+        self._command(wa_id, user_id, text)
 
+    # ---- buttons ----
     def _button(self, wa_id, user_id, data):
-        m = re.match(r"^(ok|no|ch)\|([a-z0-9-]{2,31})\|(\d+)$", data)
+        m = re.match(r"^(ok|no|ch|cx|mk|up)\|([a-z0-9-]{2,31})\|(\d+)(?:\|(tiktok|youtube|all))?$", data)
         if not m:
             return
         what, slug, pid = m.group(1), m.group(2), int(m.group(3))
+        if what == "cx":
+            return self.text(wa_id, "OK, I left it as it is.")
+        if what == "mk":
+            return self._make_from_idea_id(wa_id, user_id, slug, pid)
+        if what == "up":
+            return self._upload_post(wa_id, user_id, slug, pid, m.group(4))
         if what == "ch":
             if not self._allowed(user_id, slug):
                 return self.text(wa_id, "You cannot change posts in that workspace.")
@@ -206,8 +460,8 @@ class WhatsAppBot:
             return self.text(wa_id, "What should change? Write it in one message and the team will redo it.")
         return self._act(wa_id, user_id, "approve" if what == "ok" else "reject", slug, pid)
 
-    def _allowed(self, user_id, slug):
-        return slug in self.apps and RANK.get(self.accounts.role(user_id, slug) or "", -1) >= RANK["approver"]
+    def _allowed(self, user_id, slug, need="approver"):
+        return slug in self.apps and RANK.get(self.accounts.role(user_id, slug) or "", -1) >= RANK[need]
 
     def _act(self, wa_id, user_id, action, slug, pid, note=""):
         if not self._allowed(user_id, slug):
@@ -227,6 +481,319 @@ class WhatsAppBot:
         post = store.get_post(pid)
         learner.record({"approve": "approved", "reject": "rejected", "revise": "revised"}[action], post=post, note=note)
         store.log("judge", pid, f"{'Approved' if action == 'approve' else 'Rejected' if action == 'reject' else 'Changes asked'} on WhatsApp")
-        self.text(wa_id, {"approve": f"✅ Approved: {post['title']}. It goes out on schedule.",
+        self._remember(wa_id, slug=slug, last_post=pid)
+        goes = ("It is uploading now, and I'll tell you here where it ends up." if action == "approve" and post["kind"] == "video"
+                and pipeline.post_on_approve() else "It goes out on schedule (write *schedule* to see when).")
+        self.text(wa_id, {"approve": f"✅ Approved: {post['title']}. {goes}",
                           "reject": f"❌ Rejected: {post['title']}.",
                           "revise": f"✏️ Sent to the team: \"{note[:120]}\". You'll get the new version here."}[action])
+
+    # ---- understanding what people write ----
+    def _ctx(self, wa_id):
+        return (self.accounts.get("wa_ctx", {}) or {}).get(wa_id, {}) or {}
+
+    def _remember(self, wa_id, **fields):
+        ctx = dict(self.accounts.get("wa_ctx", {}) or {})
+        ctx[wa_id] = {**(ctx.get(wa_id) or {}), **fields}
+        self.accounts.set("wa_ctx", ctx)
+
+    def _workspace(self, wa_id, user_id):
+        spaces = [w for w in self.accounts.my_workspaces(user_id) if w["slug"] in self.apps]
+        if not spaces:
+            return None, spaces
+        want = self._ctx(wa_id).get("slug")
+        for w in spaces:
+            if w["slug"] == want:
+                return w, spaces
+        return next((w for w in spaces if w["slug"] == "main"), spaces[0]), spaces
+
+    def _ask(self, slug):
+        team = self.apps[slug].extensions["hq"]["team"]
+        return team._ask if getattr(team, "engine", "rules") == "gemini" else None
+
+    def _context(self, wa_id, ws, spaces):
+        store = self.apps[ws["slug"]].extensions["hq"]["store"]
+        posts = [{"id": p["id"], "title": p["title"][:80], "status": p["status"]}
+                 for p in store.posts_in(("ready_for_approval", "blocked", "failed", "scheduled"))][:15]
+        ideas = [{"n": i + 1, "title": (d.get("title") or "")[:80]} for i, d in enumerate(store.list_ideas(("new",), limit=9))]
+        return {"workspace": ws["slug"], "workspaces": [{"slug": w["slug"], "name": w["name"]} for w in spaces],
+                "last_post_sent_to_them": self._ctx(wa_id).get("last_post"), "posts": posts, "ideas": ideas,
+                "recent_conversation": (self._ctx(wa_id).get("chat") or [])[-6:],
+                "videos_being_made": len(store.posts_in(("new", "editing", "checking_edit", "thumbnail", "drafting", "reviewing"))),
+                "video_requests_in_line": len([r for r in (self.accounts.get("wa_requests", []) or []) if r.get("slug") == ws["slug"]])}
+
+    def _command(self, wa_id, user_id, text):
+        ws, spaces = self._workspace(wa_id, user_id)
+        if ws is None:
+            return self.text(wa_id, "Your account is not part of any workspace yet. Ask the admin to add you.")
+        context = self._context(wa_id, ws, spaces)
+        act = wa_brain.understand(text, context, self._ask(ws["slug"]))
+        act["said"] = text[:400]
+        self._heard(wa_id, "owner", text)
+        handler = getattr(self, "_do_" + act["do"], None)
+        if handler is None:
+            return self.text(wa_id, "I'm not sure what you mean. " + wa_brain.HELP)
+        return handler(wa_id, user_id, ws, act)
+
+    def _need(self, wa_id, user_id, ws, role):
+        if RANK.get(ws["role"], -1) >= RANK[role]:
+            return True
+        self.text(wa_id, f"You need the {role} role in {ws['name']} for that.")
+        return False
+
+    def _target(self, wa_id, ws, act, statuses):
+        """Which post the person means: the number they wrote, the last one sent to them, or the only one there is."""
+        store = self.apps[ws["slug"]].extensions["hq"]["store"]
+        if act.get("post"):
+            return store.get_post(act["post"])
+        last = self._ctx(wa_id).get("last_post")
+        if last and self._ctx(wa_id).get("slug", ws["slug"]) == ws["slug"]:
+            post = store.get_post(last)
+            if post and post["status"] in statuses:
+                return post
+        options = store.posts_in(statuses)
+        return options[0] if len(options) == 1 else None
+
+    def _do_unknown(self, wa_id, user_id, ws, act):
+        self.text(wa_id, "I'm not sure what you mean. " + wa_brain.HELP)
+
+    def _do_help(self, wa_id, user_id, ws, act):
+        self.text(wa_id, wa_brain.HELP)
+
+    def _do_chat(self, wa_id, user_id, ws, act):
+        self.text(wa_id, act["reply"] + "\n\n(Write *help* to see what I can do.)")
+
+    def _do_waiting(self, wa_id, user_id, ws, act):
+        self.send_waiting(wa_id, user_id)
+
+    def _do_workspace(self, wa_id, user_id, ws, act):
+        self._remember(wa_id, slug=act["slug"], last_post=None)
+        name = next((w["name"] for w in self.accounts.my_workspaces(user_id) if w["slug"] == act["slug"]), act["slug"])
+        self.text(wa_id, f"Switched to {name}. What should I do there?")
+
+    def _decide(self, wa_id, user_id, ws, act, action):
+        if not self._need(wa_id, user_id, ws, "approver"):
+            return
+        statuses = ("ready_for_approval", "blocked") if action == "approve" else ("ready_for_approval", "blocked", "scheduled", "failed")
+        post = self._target(wa_id, ws, act, statuses)
+        if post is None:
+            options = self.apps[ws["slug"]].extensions["hq"]["store"].posts_in(statuses)
+            if not options:
+                return self.text(wa_id, "There is nothing to " + action + " right now.")
+            listed = "\n".join(f"#{p['id']} {p['title'][:60]}" for p in options[:8])
+            return self.text(wa_id, f"Which one? Write e.g. *{action} {options[0]['id']}*:\n{listed}")
+        if act.get("sure"):
+            return self._act(wa_id, user_id, action, ws["slug"], post["id"])
+        verb = "Approve" if action == "approve" else "Reject"
+        self.buttons(wa_id, f"{verb} #{post['id']} \"{post['title'][:80]}\"?",
+                     [(f"{'ok' if action == 'approve' else 'no'}|{ws['slug']}|{post['id']}", f"Yes, {verb.lower()}"),
+                      (f"cx|{ws['slug']}|{post['id']}", "No, leave it")])
+
+    def _do_approve(self, wa_id, user_id, ws, act):
+        self._decide(wa_id, user_id, ws, act, "approve")
+
+    def _do_reject(self, wa_id, user_id, ws, act):
+        self._decide(wa_id, user_id, ws, act, "reject")
+
+    def _do_upload(self, wa_id, user_id, ws, act):
+        if not self._need(wa_id, user_id, ws, "approver"):
+            return
+        statuses = ("ready_for_approval", "scheduled", "failed")
+        post = self._target(wa_id, ws, act, statuses)
+        platform = act.get("platform") or "all"
+        if post is None:
+            options = [p for p in self.apps[ws["slug"]].extensions["hq"]["store"].posts_in(statuses) if p["kind"] == "video"]
+            if not options:
+                return self.text(wa_id, "There is no video waiting to be uploaded.")
+            listed = "\n".join(f"#{p['id']} {p['title'][:60]}" for p in options[:8])
+            return self.text(wa_id, f"Which one? Write e.g. *upload {options[0]['id']}*:\n{listed}")
+        if not act.get("sure"):      # the model guessed, and an upload cannot be taken back: ask first
+            where = {"tiktok": "TikTok", "youtube": "YouTube Shorts"}.get(platform, "all its platforms")
+            return self.buttons(wa_id, f"Upload #{post['id']} \"{post['title'][:80]}\" to {where} now?",
+                                [(f"up|{ws['slug']}|{post['id']}|{platform}", "Yes, upload"), (f"cx|{ws['slug']}|{post['id']}", "No, leave it")])
+        return self._upload_post(wa_id, user_id, ws["slug"], post["id"], platform)
+
+    def _upload_post(self, wa_id, user_id, slug, pid, platform=None):
+        if not self._allowed(user_id, slug):
+            return self.text(wa_id, "You cannot upload posts in that workspace.")
+        hq = self.apps[slug].extensions["hq"]
+        pipeline, store, learner = hq["pipeline"], hq["store"], hq["learner"]
+        before = store.get_post(pid)
+        try:
+            with self._lock:
+                result = pipeline.upload_now(pid, None if platform in (None, "all") else [platform])
+        except Exception as exc:
+            return self.text(wa_id, f"Could not upload #{pid}: {str(exc)[:200]}")
+        post = store.get_post(pid)
+        if before and before["status"] == "ready_for_approval" and result["sending"]:
+            learner.record("approved", post=post)
+        self._remember(wa_id, slug=slug, last_post=pid)
+        lines = []
+        if result["sending"]:
+            store.log("judge", pid, "Upload asked on WhatsApp")
+            lines.append(f"⬆️ Uploading #{pid} \"{post['title'][:60]}\" to {', '.join(result['sending'])}. I'll tell you here where it ends up.")
+        lines += result["notes"]
+        self.text(wa_id, "\n".join(lines) or f"Nothing to upload for #{pid}.")
+
+    def _do_change(self, wa_id, user_id, ws, act):
+        if not self._need(wa_id, user_id, ws, "approver"):
+            return
+        post = self._target(wa_id, ws, act, ("ready_for_approval", "blocked"))
+        if post is None:
+            return self.text(wa_id, "Which video should change? Write the number too, e.g. *change 14: shorter title*. "
+                                    "Write *what's waiting* to see them.")
+        self._act(wa_id, user_id, "revise", ws["slug"], post["id"], note=act["note"])
+
+    def _do_retry(self, wa_id, user_id, ws, act):
+        if not self._need(wa_id, user_id, ws, "editor"):
+            return
+        post = self._target(wa_id, ws, act, ("failed",))
+        if post is None:
+            return self.text(wa_id, "Nothing has failed, or tell me which one: *retry 14*.")
+        try:
+            self.apps[ws["slug"]].extensions["hq"]["pipeline"].retry(post["id"])
+        except Exception as exc:
+            return self.text(wa_id, f"Could not retry #{post['id']}: {str(exc)[:200]}")
+        self.text(wa_id, f"🔁 Trying #{post['id']} \"{post['title'][:60]}\" again.")
+
+    def _queue_video(self, wa_id, ws, idea_id, title, style=None):
+        queue = list(self.accounts.get("wa_requests", []) or [])
+        queue.append({"wa_id": wa_id, "slug": ws["slug"], "idea_id": idea_id, "at": _now_iso(self.clock), "style": style})
+        self.accounts.set("wa_requests", queue)
+        ahead = len(queue) - 1 + (1 if self.apps[ws["slug"]].extensions["hq"]["autopilot"].status()["busy"] else 0)
+        self.text(wa_id, f"🎬 On it: \"{title[:80]}\". Toon plans it and "
+                  + ("Blender renders the 3D characters (about 10 minutes)" if style == "3d" else "animates the characters")
+                  + ", Echo voices it and the editors check it"
+                  + (f" ({ahead} ahead of it)" if ahead else "") + ". I'll message you when it's written and send the video when it's ready.")
+        if self.synchronous:
+            self.work()
+
+    def _do_make_video(self, wa_id, user_id, ws, act):
+        if not self._need(wa_id, user_id, ws, "editor"):
+            return
+        hq = self.apps[ws["slug"]].extensions["hq"]
+        topic = act.get("topic") or ""
+        if not topic:
+            ideas = hq["store"].list_ideas(("new",), limit=1)
+            if not ideas:
+                return self.text(wa_id, "What should it be about? Write e.g. *make a video about 3 tricks to sleep better*.")
+            return self._queue_video(wa_id, ws, ideas[0]["id"], ideas[0]["title"], act.get("style"))
+        store = hq["store"]
+        meeting_id = store.create_meeting("Requested on WhatsApp", "owner", "whatsapp", topic)
+        title = topic[:1].upper() + topic[1:]
+        said = " ".join(str(act.get("said") or "").split())
+        pitch = topic if not said or said.lower() == topic.lower() else f"{topic} (the owner's own words: \"{said[:300]}\")"
+        idea_id = store.add_idea(meeting_id, title[:90], {"pitch": pitch, "why": "The owner asked for it on WhatsApp.",
+                                                          "format": "photos_to_video", "by": "owner"})
+        store.update_meeting(meeting_id, status="done", summary="A video the owner asked for on WhatsApp.", finished_at=_now_iso(self.clock))
+        self._queue_video(wa_id, ws, idea_id, title, act.get("style"))
+
+    def _idea_list(self, ws):
+        return self.apps[ws["slug"]].extensions["hq"]["store"].list_ideas(("new",), limit=9)
+
+    def _send_ideas(self, wa_id, slug, header=""):
+        store = self.apps[slug].extensions["hq"]["store"]
+        ideas = store.list_ideas(("new",), limit=9)
+        if not ideas:
+            return self.text(wa_id, (header + " " if header else "") + "There are no saved ideas. Write *hold a meeting about ...* or "
+                                                                        "*make a video about ...*.")
+        lines = "\n".join(f"{i + 1}. {d['title'][:70]}" for i, d in enumerate(ideas))
+        self.text(wa_id, (header + "\n\n" if header else "") + f"💡 Ideas:\n{lines}\n\nWrite *make idea 1* (or another number) and the team makes it.")
+
+    def _do_ideas(self, wa_id, user_id, ws, act):
+        self._send_ideas(wa_id, ws["slug"])
+
+    def _do_make_idea(self, wa_id, user_id, ws, act):
+        if not self._need(wa_id, user_id, ws, "editor"):
+            return
+        ideas = self._idea_list(ws)
+        n = act.get("idea") or 0
+        if not 1 <= n <= len(ideas):
+            return self.text(wa_id, f"There is no idea {n}. Write *ideas* to see the list.")
+        self._queue_video(wa_id, ws, ideas[n - 1]["id"], ideas[n - 1]["title"])
+
+    def _make_from_idea_id(self, wa_id, user_id, slug, idea_id):
+        ws = next((w for w in self.accounts.my_workspaces(user_id) if w["slug"] == slug), None)
+        if ws is None or not self._need(wa_id, user_id, ws, "editor"):
+            return
+        idea = self.apps[slug].extensions["hq"]["store"].get_idea(idea_id)
+        if idea is None or idea.get("status") != "new":
+            return self.text(wa_id, "That idea was already used or set aside.")
+        self._queue_video(wa_id, ws, idea_id, idea["title"])
+
+    def _do_meeting(self, wa_id, user_id, ws, act):
+        if not self._need(wa_id, user_id, ws, "editor"):
+            return
+        team = self.apps[ws["slug"]].extensions["hq"]["team"]
+        try:
+            meeting_id = team.start(act.get("topic") or "", started_by="owner")
+        except ValueError as exc:
+            return self.text(wa_id, str(exc))
+        meetings = list(self.accounts.get("wa_meetings", []) or [])
+        meetings.append({"wa_id": wa_id, "slug": ws["slug"], "meeting_id": meeting_id})
+        self.accounts.set("wa_meetings", meetings)
+        self.text(wa_id, "🗣️ The team is meeting" + (f" about \"{act['topic'][:80]}\"" if act.get("topic") else "")
+                  + ". I'll send you their ideas when they finish.")
+        if self.synchronous:
+            self.work()
+
+    def _do_schedule(self, wa_id, user_id, ws, act):
+        hq = self.apps[ws["slug"]].extensions["hq"]
+        store, tz = hq["store"], hq["pipeline"].tz()
+        rows = []
+        for p in store.posts_in(("scheduled",)):
+            for d in store.deliveries_for(p["id"]):
+                if d["status"] == "scheduled" and d.get("scheduled_at"):
+                    rows.append((d["scheduled_at"], p, d["platform"]))
+            if p.get("kind") == "photo" and p.get("scheduled_at"):
+                rows.append((p["scheduled_at"], p, "instagram"))
+        if not rows:
+            return self.text(wa_id, "Nothing is scheduled. Approve a video and it gets the next free slot.")
+        rows.sort(key=lambda r: r[0])
+        lines = []
+        for at, p, platform in rows[:10]:
+            when = parse_iso(at).astimezone(tz).strftime("%a %d %b, %H:%M")
+            lines.append(f"• {when}: {p['title'][:50]} ({'YouTube' if platform == 'youtube' else platform.title()})")
+        self.text(wa_id, "📅 Coming up:\n" + "\n".join(lines))
+
+    def _do_results(self, wa_id, user_id, ws, act):
+        learner = self.apps[ws["slug"]].extensions["hq"]["learner"]
+        rows = learner.performance(limit=6)
+        if not rows:
+            return self.text(wa_id, "No results yet: once videos are out on YouTube for a while, I read their views every day.")
+        verdict = {"hit": " 🔥 hit", "flop": " 📉 under usual"}
+        lines = [f"• {(r.get('title') or 'Post #' + str(r['post_id']))[:50]}: {r['views']:,} views, {r['likes']:,} likes"
+                 + verdict.get(r.get("judged") or "", "") for r in rows]
+        self.text(wa_id, "📊 Your best videos:\n" + "\n".join(lines))
+
+    def _do_autopilot(self, wa_id, user_id, ws, act):
+        auto = self.apps[ws["slug"]].extensions["hq"]["autopilot"]
+        change = {k: act[k] for k in ("on", "per_day", "hour", "style") if k in act}
+        if change:
+            if not self._need(wa_id, user_id, ws, "owner"):
+                return
+            try:
+                auto.set_config(change)
+            except ValueError as exc:
+                return self.text(wa_id, str(exc))
+        st = auto.status()
+        self.text(wa_id, (f"🤖 Autopilot is {'ON' if st['on'] else 'OFF'}" + (f": {st['per_day']} a day from {st['hour']:02d}:00" if st["on"] else "")
+                          + f", {'animated characters' if st.get('style', 'animated') == 'animated' else 'drawn cards'}"
+                          + f". Made today: {st['made_today']}. Waiting for you: {st['waiting']}."
+                          + ("" if change else " Write *autopilot off*, *autopilot 2 a day* or *autopilot at 9am* to change it.")))
+
+    def _do_health(self, wa_id, user_id, ws, act):
+        hq = self.apps[ws["slug"]].extensions["hq"]
+        st, auto = self.status(), hq["autopilot"].status()
+        from . import tunnel
+        tun = tunnel.status()
+        problems = [e for e in hq["store"].events(limit=40) if e.get("level") == "error"][:2]
+        lines = [f"{'✅' if tun['up'] else '❌'} WhatsApp link (tunnel): {'up' if tun['up'] else 'down: ' + tun['why']}",
+                 f"{'✅' if auto['writer'] == 'gemini' else '⚠️'} AI writer: {'Gemini' if auto['writer'] == 'gemini' else 'rules only (no Gemini right now)'}",
+                 f"🤖 Autopilot: {'on' if auto['on'] else 'off'}, {auto['waiting']} waiting for you",
+                 f"🎬 Video requests in line: {st['queue']}"]
+        if st["last_error"]:
+            lines.append(f"⚠️ Last WhatsApp problem ({st['last_error'].get('at', '')[:16].replace('T', ' ')}): {st['last_error'].get('error', '')[:120]}")
+        for e in problems:
+            lines.append(f"⚠️ {e.get('message', '')[:140]}")
+        self.text(wa_id, "🩺 Agent HQ health\n" + "\n".join(lines))

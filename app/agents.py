@@ -22,6 +22,12 @@ AGENTS = [
         "ask": ["Use photos or words the owner did not give, when Autopilot is off", "Add music that needs a licence"],
     },
     {
+        "key": "toon", "name": "Toon", "role": "Animator", "room": "Animation studio",
+        "alone": ["Draw cartoon characters and act out a story with them (walk, run, jump, wave, punch, kick, fall, dance, fly)",
+                  "Draw the places, effects and camera moves, with mouths that move while the voice talks, all on this computer"],
+        "ask": ["Draw a real person, a brand's mascot or another creator's character", "Use a paid image or video service"],
+    },
+    {
         "key": "echo", "name": "Echo", "role": "Voiceover", "room": "Recording booth",
         "alone": ["Read the owner's narration aloud with a Gemini voice, one scene at a time", "Time the subtitles to the voice"],
         "ask": ["Change the owner's words before reading them", "Use a cloned or real person's voice"],

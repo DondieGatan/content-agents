@@ -57,7 +57,8 @@ class Hub:
             self.accounts.add_workspace("main", name, self.data_dir, main_brand)
         for ws in self.accounts.workspaces():
             self._mount(ws)
-        self.whatsapp = WhatsAppBot(self.accounts, self.apps, http=self.config.get("WHATSAPP_HTTP"))
+        self.whatsapp = WhatsAppBot(self.accounts, self.apps, http=self.config.get("WHATSAPP_HTTP"), synchronous=bool(self.config.get("SYNC")),
+                                    watch_tunnel=bool(self.config.get("WATCH_TUNNEL")))
         for slug in self.apps:
             self._hook(slug)
         self.web = self._hub_app()
@@ -73,6 +74,7 @@ class Hub:
     def _hook(self, slug):
         hq = self.apps[slug].extensions["hq"]
         hq["notifier"].hooks.append(lambda ready, failed, s=slug: self.whatsapp.notify(s, ready, failed))
+        hq["pipeline"].delivery_hooks.append(lambda post, platform, outcome, detail, s=slug: self.whatsapp.delivered(s, post, platform, outcome, detail))
 
     def add_workspace(self, name, brand):
         slug = re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")[:31] or "brand"

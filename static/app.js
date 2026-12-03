@@ -101,12 +101,12 @@ const FLOW = {
   pos: {
     echo: [20, 30], montage: [210, 30], splice: [400, 30], proof: [590, 30], frame: [780, 30],
     reel: [20, 165], quill: [210, 165], judge: [495, 165], scout: [780, 165],
-    chief: [20, 300], clock: [495, 300], postie: [780, 300],
+    chief: [20, 300], toon: [258, 300], clock: [495, 300], postie: [780, 300],
   },
-  edges: [["echo", "montage"], ["montage", "splice"], ["splice", "proof"], ["proof", "frame"], ["frame", "scout"], ["scout", "judge"],
+  edges: [["toon", "montage"], ["echo", "montage"], ["montage", "splice"], ["splice", "proof"], ["proof", "frame"], ["frame", "scout"], ["scout", "judge"],
           ["reel", "quill"], ["quill", "judge"], ["judge", "clock"], ["clock", "postie"]],
   colors: { reel: "#e0793f", splice: "#c45ab3", montage: "#ff8fab", echo: "#5fd4f0", proof: "#4f9fd6", frame: "#e3b341", quill: "#6a7fd1",
-            scout: "#59b36b", judge: "#b84a62", clock: "#3d9a9a", postie: "#d1b44a", chief: "#3b4f8f" },
+            scout: "#59b36b", judge: "#b84a62", clock: "#3d9a9a", postie: "#d1b44a", chief: "#3b4f8f", toon: "#ff6f3c" },
 };
 const CW = 180, CH = 64, NS = "http://www.w3.org/2000/svg";
 const svgEl = (tag, attrs = {}, ...kids) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); kids.forEach((k) => n.append(k)); return n; };
@@ -542,14 +542,16 @@ function tailButtons(p, body, msg) {
 
 function postedForm(p, msg) {
   const inputs = {};
-  const fields = (p.platforms || []).map((key) => {
+  const sent = new Set((p.deliveries || []).filter((d) => d.status === "posted").map((d) => d.platform));
+  const open = (p.platforms || []).filter((key) => !sent.has(key));   // only ask for what is still to be posted
+  const fields = open.map((key) => {
     inputs[key] = el("input", { type: "url", placeholder: key === "youtube" ? "https://youtube.com/shorts/…" : "https://www.tiktok.com/@you/video/…",
       "aria-label": `${PLAT[key]} link (optional)` });
     return el("label", {}, `${PLAT[key]} link `, el("span", { className: "opt", textContent: "optional" }), inputs[key]);
   });
   const save = el("button", { type: "submit", className: "small primary", textContent: "Mark as posted" });
   const form = el("form", { className: "postedform" },
-    el("p", { className: "when", textContent: "This stops the schedule (nothing will be sent) and marks it as posted. Paste the links if you want them on the card." }),
+    el("p", { className: "when", textContent: `This stops the schedule (nothing will be sent) and marks it as posted. Paste the ${open.length === 1 ? "link if you want it" : "links if you want them"} on the card.` }),
     ...fields, el("div", { className: "row" }, save));
   form.onsubmit = (ev) => {
     ev.preventDefault();
@@ -557,7 +559,7 @@ function postedForm(p, msg) {
     Object.entries(inputs).forEach(([k, i]) => { if (i.value.trim()) links[k] = i.value.trim(); });
     act(save, `/api/posts/${p.id}/posted`, { links }, msg);
   };
-  setTimeout(() => (fields.length ? inputs[p.platforms[0]] : save).focus(), 0);
+  setTimeout(() => (fields.length ? inputs[open[0]] : save).focus(), 0);
   return form;
 }
 
@@ -599,14 +601,15 @@ function videoCard(p, full) {
   const notes = ((p.edit || {}).issues || []).filter((i) => !i.blocking);
   if (notes.length) body.append(el("div", { className: "when", textContent: `Proof notes: ${notes.map((i) => i.message).join(" ")}` }));
   if (p.error && ["blocked", "failed"].includes(p.status)) body.append(el("div", { className: "issues", textContent: p.error }));
+  const due = (d) => d.status === "inbox" && /TikTok Studio/.test(d.ref || "") && d.scheduled_at && new Date(d.scheduled_at) <= new Date();
   (p.deliveries || []).forEach((d) => body.append(el("div", { className: `deliv ${d.status}` },
     el("b", { textContent: PLAT[d.platform] }),
-    ` ${d.status === "inbox" ? (/TikTok Studio/.test(d.ref || "") ? "to schedule in TikTok Studio" : "waiting in your TikTok inbox") : d.status}${d.posted_at ? " " + when.format(new Date(d.posted_at)) : d.scheduled_at ? " for " + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`,
+    ` ${d.status === "inbox" ? /held until/.test(d.ref || "") ? "held until you say upload" : (/TikTok Studio/.test(d.ref || "") ? (due(d) ? "is waiting for you to post it in TikTok Studio, due since" : "to schedule in TikTok Studio") : "waiting in your TikTok inbox") : d.status}${d.posted_at ? " " + when.format(new Date(d.posted_at)) : d.scheduled_at && !/held until/.test(d.ref || "") ? (due(d) ? " " : " for ") + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`,
     ...(d.status === "posted" && /^https:\/\//.test(d.ref || "") ? [" · ", el("a", { href: d.ref, target: "_blank", rel: "noopener", textContent: "Open" })]
       : d.status === "posted" && d.ref === "posted by hand" ? [" (by hand)"]
       : d.status === "inbox" && /TikTok Studio/.test(d.ref || "") ? [": ", el("a", { href: "https://www.tiktok.com/tiktokstudio/upload", target: "_blank", rel: "noopener", textContent: "open TikTok Studio" }),
-          ", schedule it for this time (Everyone), then press \"I posted it myself\""]
-      : d.status === "inbox" ? [": open the TikTok app, tap the Agent HQ notification and Post it, then press \"I posted it myself\""] : []))));
+          due(d) ? ", post it now (Everyone), then press \"I posted it myself\"" : ", schedule it for this time (Everyone), then press \"I posted it myself\""]
+      : d.status === "inbox" && !/held until/.test(d.ref || "") ? [": open the TikTok app, tap the Agent HQ notification and Post it, then press \"I posted it myself\""] : []))));
 
   if (full) {
     const seo = p.seo || {}, fields = {};
@@ -929,7 +932,7 @@ loadVoices();
 // ---- the team room: the agents' meeting and the ideas it ends with ------------------------------------------------------------
 const TURN_ORDER = ["chief", "scout", "montage", "echo", "frame", "clock", "judge"];
 const AGENT_NAME = { owner: "You", chief: "Chief", scout: "Scout", montage: "Montage", echo: "Echo", frame: "Frame", clock: "Clock", judge: "Judge",
-  reel: "Reel", splice: "Splice", proof: "Proof", quill: "Quill", postie: "Postie" };
+  reel: "Reel", splice: "Splice", proof: "Proof", quill: "Quill", postie: "Postie", toon: "Toon" };
 const FORMAT_LABEL = { photos_to_video: "Photos to video", video: "Video", photo: "Photo" };
 let teamSig = "";
 
@@ -1181,17 +1184,30 @@ let pilotSig = "";
   const save = async (extra) => {
     try {
       const r = await api("/api/autopilot", "POST", { on: $("pilot-on").checked, per_day: $("pilot-per").value, hour: $("pilot-hour").value,
-        captions: $("pilot-cap").value, ...(extra || {}) });
+        captions: $("pilot-cap").value, style: $("pilot-style").value, max_waiting: $("pilot-wait").value, ...(extra || {}) });
       msg.textContent = r.on ? `Autopilot is on: up to ${r.per_day} video${r.per_day > 1 ? "s" : ""} a day from ${$("pilot-hour").selectedOptions[0].textContent}. Each one waits for your OK.`
         : "Autopilot is off: the team only makes what you send."; msg.className = "msg ok";
       pilotSig = ""; refresh(false);
     } catch (e) { msg.textContent = e.message; msg.className = "msg err"; }
   };
   $("pilot-on").addEventListener("change", () => save());
+  $("animform").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const btn = $("anim-go"), topic = $("anim-topic").value.trim();
+    if (!topic) { msg.textContent = "Write what the cartoon should be about."; msg.className = "msg err"; return; }
+    btn.disabled = true;
+    try {
+      const r = await api("/api/animate", "POST", { topic, style: $("anim-style").value });
+      msg.textContent = r.request === "queued" ? `In line (number ${r.place}): Toon starts it as soon as the video before it is made. Ask for as many as you like.`
+        : "Toon is planning and animating it now. It will wait for your OK under Needs you (and on WhatsApp)."; msg.className = "msg ok";
+      $("anim-topic").value = "";
+    } catch (e) { msg.textContent = e.message; msg.className = "msg err"; }
+    btn.disabled = false; pilotSig = ""; refresh(false);
+  });
   $("pilot-save").addEventListener("click", () => save());
   $("pilot-now").addEventListener("click", async () => {
     const btn = $("pilot-now"); btn.disabled = true;
-    try { await api("/api/autopilot/run", "POST", {}); msg.textContent = "The team is making a video from the next idea. It will wait for your OK under Needs you."; msg.className = "msg ok"; }
+    try { const r = await api("/api/autopilot/run", "POST", {}); msg.textContent = r.request === "queued" ? `In line (number ${r.place}): it starts as soon as the video before it is made.` : "The team is making a video from the next idea. It will wait for your OK under Needs you."; msg.className = "msg ok"; }
     catch (e) { msg.textContent = e.message; msg.className = "msg err"; }
     btn.disabled = false; pilotSig = ""; refresh(false);
   });
@@ -1207,17 +1223,19 @@ function renderPilot(p, b) {
   const sig = JSON.stringify([p, b && b.notify]);
   if (sig === pilotSig) return;
   pilotSig = sig;
-  const editing = [$("pilot-per"), $("pilot-hour"), $("pilot-cap")].includes(document.activeElement);
+  const editing = [$("pilot-per"), $("pilot-hour"), $("pilot-cap"), $("pilot-style"), $("pilot-wait")].includes(document.activeElement);
   $("pilot-on").checked = p.on;
-  if (!editing) { $("pilot-per").value = p.per_day; $("pilot-hour").value = String(p.hour); $("pilot-cap").value = p.captions; }
+  if (!editing) { $("pilot-per").value = p.per_day; $("pilot-hour").value = String(p.hour); $("pilot-cap").value = p.captions; $("pilot-style").value = p.style || "animated"; $("pilot-wait").value = p.max_waiting; $("pilot-per").max = p.max_per_day || 20; }
   if (document.activeElement !== $("notify-on")) $("notify-on").checked = !!(b && b.notify);
   const chip = $("pilotchip");
   chip.textContent = p.busy ? "Making a video…" : p.on ? `On · ${p.made_today}/${p.per_day} today` : "Off";
   chip.className = "chip" + (p.busy || p.on ? " on" : "");
   const last = p.last && p.last.title ? ` Last: "${p.last.title}".` : "";
-  $("pilot-sub").textContent = (p.on ? `Waiting for you: ${p.waiting} (it pauses at ${p.max_waiting}).` : "Off: the team only makes what you send.")
+  $("pilot-sub").textContent = (p.on ? `Waiting for you: ${p.waiting}` + (p.max_waiting ? ` (it pauses at ${p.max_waiting}).` : " (it never pauses).") : "Off: the team only makes what you send.")
+    + (p.in_line ? ` In line: ${p.in_line}.` : "")
     + last + (p.writer === "rules" ? " No Gemini key: it can only make ideas that have an outline." : "");
-  $("pilot-now").disabled = p.busy;
+  $("pilot-now").disabled = false;
+  $("anim-go").disabled = false;   // never blocked: a new request waits in line
 }
 
 // ---- past meetings: every earlier meeting's chat and ideas, so nothing is missed ------------------------------------------
@@ -1421,7 +1439,10 @@ async function loadAccount() {
     if (u.whatsapp) {
       const unlink = el("button", { type: "button", className: "small", textContent: "Unlink my WhatsApp" });
       unlink.onclick = async () => { await hub("/api/hub/whatsapp/unlink", "POST"); loadAccount(); };
-      parts.push(el("p", { className: "on", textContent: "✓ Your WhatsApp is linked. Write \"hi\" to the business number to see what's waiting." }), unlink);
+      parts.push(el("p", { className: "on", textContent: "✓ Your WhatsApp is linked. Write to the business number in your own words: \"what's waiting\", \"make a video about…\", \"approve 14\", \"autopilot off\", \"health\" or \"help\"." }), unlink);
+      if (u.admin && st.queue) parts.push(el("p", { className: "hint", textContent: `${st.queue} video request${st.queue === 1 ? "" : "s"} from WhatsApp in line.` }));
+      if (u.admin && st.last_error && st.last_error.error)
+        parts.push(el("p", { className: "hint", textContent: `Last WhatsApp problem (${String(st.last_error.at || "").slice(0, 16).replace("T", " ")} UTC, ${st.last_error.where}): ${st.last_error.error}` }));
     } else {
       const link = el("button", { type: "button", className: "small primary", textContent: "Link my WhatsApp" });
       link.onclick = async () => {

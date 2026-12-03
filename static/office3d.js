@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js";
 
 const COLORS = {
-  reel: 0xe0793f, splice: 0xc45ab3, montage: 0xff8fab, echo: 0x5fd4f0, proof: 0x4f9fd6, frame: 0xe3b341,
+  reel: 0xe0793f, splice: 0xc45ab3, montage: 0xff8fab, toon: 0xff6f3c, echo: 0x5fd4f0, proof: 0x4f9fd6, frame: 0xe3b341,
   quill: 0x6a7fd1, scout: 0x59b36b, judge: 0xb84a62, clock: 0x3d9a9a, postie: 0xd1b44a, chief: 0x3b4f8f,
 };
 // the shared areas: where idle robots go, what they do there, and where they look (an angle in radians)
@@ -324,9 +324,7 @@ function buildOffice(scene) {
 
   // cubicles: one private space per agent, two rows of six, each with a white desk, a curved monitor and a mesh chair
   const desks = [];
-  for (let i = 0; i < 12; i++) {
-    const col = i % 6, row = Math.floor(i / 6);
-    const x = -19.5 + col * 4.6, z = row === 0 ? -11.4 : -5.6;
+  const cubicle = (i, x, z) => {
     const backZ = z - 1.0, frontZ = z + 1.9, depth = frontZ - backZ;
     put(scene, box(4.5, 1.75, 0.12, M.panel), x, 0.875, backZ);                           // the back panel
     put(scene, box(4.5, 0.45, 0.06, M.frosted), x, 1.98, backZ);                          // frosted glass on top
@@ -351,7 +349,9 @@ function buildOffice(scene) {
     if (i % 3 === 0) plant(scene, x - 1.45, z - 0.5, 0.35, 70 + i).position.y = 1.18;
     const chair = chairAt(scene, x, z + 1.4);
     desks.push({ x, z, seat: { x, z: z + 1.35 }, screen: { material: screenMat }, screenTex: screenTexture, mat, chair, monitor: mon.g, top });
-  }
+  };
+  for (let i = 0; i < 12; i++) cubicle(i, -19.5 + (i % 6) * 4.6, Math.floor(i / 6) === 0 ? -11.4 : -5.6);
+  cubicle(12, 13.2, 11.6);   // the animation studio: Toon's own cubicle in the open space by the arcades
   plant(scene, -21.4, -1.6, 1.3, 41); plant(scene, 5.6, -1.6, 1.1, 42, true);
 
   // lounge: a big wall screen with live graphics, a grey sofa, an armchair, a round table, plants and a glass divider

@@ -77,23 +77,31 @@
     <div class="panel-head">
       <div>
         <h2 id="pilot-h">Autopilot</h2>
-        <p class="hint">The team makes videos by itself: Chief picks an idea from the Team room (or calls a meeting for one), Montage
-          writes and draws the story, Echo reads it, the music shelf gives it a fitting track, and the video team checks it.
-          You only approve. Nothing is posted without your OK.</p>
+        <p class="hint">The team makes videos by itself: Chief picks an idea from the Team room (or calls a meeting for one), Toon
+          plans it and animates cartoon characters acting it out (or Montage draws one card per scene), Echo reads it, the music shelf
+          gives it a fitting track, and the video team checks it. You only approve. Nothing is posted without your OK.</p>
       </div>
       <span class="chip" id="pilotchip"></span>
     </div>
     <div class="pilotrow">
       <label class="switch"><input type="checkbox" id="pilot-on"><span class="track" aria-hidden="true"></span>
         <span class="sw-text"><b>Make videos by itself</b><small id="pilot-sub">Off</small></span></label>
-      <label class="inline">Videos a day <input type="number" id="pilot-per" class="num" min="1" max="5" step="1" value="1"></label>
+      <label class="inline">Videos a day <input type="number" id="pilot-per" class="num" min="1" max="20" step="1" value="1"></label>
+      <label class="inline" title="Autopilot pauses while this many videos wait for your OK. 0: never pause.">Pause at <input type="number" id="pilot-wait" class="num" min="0" max="99" step="1" value="3"> waiting</label>
       <label class="inline">From <select id="pilot-hour"></select></label>
+      <label class="inline">Style <select id="pilot-style"><option value="animated">2D cartoon</option><option value="3d">3D characters (Blender)</option><option value="pictures">AI pictures (Gemini, needs billing)</option><option value="meme">3D dance meme (cats, music only)</option><option value="cards">Drawn cards</option></select></label>
       <label class="inline">Captions <select id="pilot-cap"><option value="words">One word at a time</option><option value="boxed">One word, on a box</option><option value="lines">Full lines</option></select></label>
       <button type="button" class="small" id="pilot-save">Save</button>
       <button type="button" class="small primary" id="pilot-now">Make one now</button>
       <label class="switch"><input type="checkbox" id="notify-on"><span class="track" aria-hidden="true"></span>
         <span class="sw-text"><b>Tell me when it needs me</b><small>A Windows notification when a video waits for your OK</small></span></label>
     </div>
+    <form id="animform" class="animform" autocomplete="off">
+      <label class="grow">Animate anything <span class="opt">Toon invents the characters, draws every frame and acts it out; Echo voices it</span>
+        <input type="text" id="anim-topic" maxlength="700" placeholder="e.g. a stick man races a robot to the moon"></label>
+      <select id="anim-style" aria-label="Animation style"><option value="animated">2D cartoon</option><option value="3d">3D (Pixar-style, ~10 min)</option><option value="pictures">AI pictures (Gemini)</option><option value="meme">3D dance meme (cats)</option></select>
+      <button type="submit" class="small primary" id="anim-go">Animate it</button>
+    </form>
     <p class="msg" id="pilotmsg" role="status"></p>
   </section>
 

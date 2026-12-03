@@ -38,6 +38,7 @@ TT_TOKEN = "https://open.tiktokapis.com/v2/oauth/token/"
 TT_USER = "https://open.tiktokapis.com/v2/user/info/"
 TT_CREATOR = "https://open.tiktokapis.com/v2/post/publish/creator_info/query/"
 TT_INIT = "https://open.tiktokapis.com/v2/post/publish/video/init/"
+HELD_REF = "held until you say upload"
 STUDIO_REF = "waiting for you to schedule it in TikTok Studio on the web (tiktok.com/tiktokstudio/upload) for this time"
 INBOX_REF = "sent to your TikTok inbox: open TikTok, tap the notification and Post it (paste the caption)"
 TT_INBOX_INIT = "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"   # "Upload to TikTok": a draft in the owner's TikTok inbox

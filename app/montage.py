@@ -47,7 +47,7 @@ def _wrap(draw, text, font, width):
     return lines
 
 
-def text_layer(text: str, limit: int = 90) -> Image.Image:
+def text_layer(text: str, limit: int = 90, top_at: int = None) -> Image.Image:
     """The slide's words as a transparent 1080x1920 layer: big, outlined, in the upper third (clear of the platforms' buttons)."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     text = clean_text(text, limit)
@@ -62,7 +62,7 @@ def text_layer(text: str, limit: int = 90) -> Image.Image:
             break
         size -= 8
     line_h = int(size * 1.18)
-    top = 360 - (len(lines) - 1) * line_h // 4
+    top = (360 if top_at is None else top_at) - (len(lines) - 1) * line_h // 4
     for i, line in enumerate(lines[:4]):
         w = draw.textlength(line, font=font)
         draw.text(((W - w) / 2, top + i * line_h), line, font=font, fill=(255, 255, 255, 255),
@@ -103,6 +103,53 @@ def word_layer(word: str, impact: bool = False, box: bool = False) -> Image.Imag
                                radius=28, fill=(10, 10, 18, 205))
     draw.text(((W - w) / 2, WORD_Y - size // 2), word, font=font, fill=(255, 214, 64, 255) if impact else (255, 255, 255, 255),
               stroke_width=max(8, size // 11), stroke_fill=(8, 8, 8, 255))
+    return img
+
+
+TITLE_Y = 200   # the title card sits above the word captions (WORD_Y)
+
+
+def title_layer(text: str) -> Image.Image:
+    """A big title card, like a reel's opening: bold yellow words with a thick dark outline, up to three lines, in the top fifth."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    text = clean_text(text, 70)
+    if not text:
+        return img
+    draw = ImageDraw.Draw(img)
+    size = 118
+    while True:
+        font = _font(size)
+        lines = _wrap(draw, text, font, W - 120)
+        if len(lines) <= 3 or size <= 64:
+            break
+        size -= 8
+    line_h = int(size * 1.08)
+    for i, line in enumerate(lines[:3]):
+        w = draw.textlength(line, font=font)
+        draw.text(((W - w) / 2, TITLE_Y + i * line_h), line, font=font, fill=(255, 214, 64, 255) if i % 2 == 0 else (255, 255, 255, 255),
+                  stroke_width=max(8, size // 9), stroke_fill=(18, 60, 24, 255))
+    return img
+
+
+def header_layer(text: str) -> Image.Image:
+    """A meme's top line ("POV: ..."): bold white words with a thick black outline, up to three lines at the top, on every scene."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    text = clean_text(text, 70)
+    if not text:
+        return img
+    draw = ImageDraw.Draw(img)
+    size = 104
+    while True:
+        font = _font(size)
+        lines = _wrap(draw, text, font, W - 100)
+        if len(lines) <= 3 or size <= 60:
+            break
+        size -= 8
+    line_h = int(size * 1.1)
+    for i, line in enumerate(lines[:3]):
+        w = draw.textlength(line, font=font)
+        draw.text(((W - w) / 2, 130 + i * line_h), line, font=font, fill=(255, 255, 255, 255), stroke_width=max(7, size // 11),
+                  stroke_fill=(0, 0, 0, 255))
     return img
 
 
@@ -148,30 +195,43 @@ def plan_seconds(count: int, per_slide: float, first: float = None) -> list:
     return [round(first if i == 0 else per_slide, 2) for i in range(count)]
 
 
+def scene_seconds(voice: list, voice_speed: float = 1.0, hold: float = None):
+    """How long each scene lasts when it is narrated: its line, a short lead-in, a pause after, and the overlap of the transition.
+    Returns (speed, voice with times at that speed, seconds per scene). The animator (app/toon.py) renders each scene this long."""
+    speed = min(max(float(voice_speed), 0.8), 2.0)  # up to double speed, the fast meme-narrator pace (pitch is kept)
+    tail = TAIL if hold is None else min(max(float(hold), 0.1), 4.0)  # how long each scene stays after its line
+    voice = [dict(v, seconds=v["seconds"] / speed, subtitles=[(t, a / speed, b / speed) for t, a, b in v["subtitles"]]) for v in voice]
+    seconds = [round(max(v["seconds"], 0.5) + LEAD + tail + (FADE if i < len(voice) - 1 else 0.6), 3) for i, v in enumerate(voice)]
+    return speed, voice, seconds
+
+
 def build(photos: list, texts: list, out_path: str, work_dir: str, per_slide: float = 2.6, first: float = 2.0, sound: str = "beat",
-          voice: list = None, voice_speed: float = 1.0, captions: str = "lines", impacts=(), hold: float = None, library=None) -> dict:
+          voice: list = None, voice_speed: float = 1.0, captions: str = "lines", impacts=(), hold: float = None, library=None,
+          clips: list = None, title: str = "", header: str = "", scene_lengths: list = None) -> dict:
     """Make the raw montage at out_path from photo files (already checked and re-encoded). Returns a report.
 
     With `voice` (Echo's [{"path", "seconds", "subtitles"}] per photo) each slide lasts as long as its narration, the narration's
-    sentences appear as subtitles in time with it, and the beat plays quietly underneath."""
-    if not MIN_PHOTOS <= len(photos) <= MAX_PHOTOS:
+    sentences appear as subtitles in time with it, and the beat plays quietly underneath.
+    With `clips` (one ready-made 1080x1920 video per scene, e.g. the animator's), those play instead of photos with camera moves."""
+    scenes = clips if clips else photos
+    if not MIN_PHOTOS <= len(scenes) <= MAX_PHOTOS:
         raise ValueError(f"Use {MIN_PHOTOS} to {MAX_PHOTOS} photos.")
     os.makedirs(work_dir, exist_ok=True)
     if voice:
-        if len(voice) != len(photos):
+        if len(voice) != len(scenes):
             raise ValueError("There must be one piece of narration per photo.")
-        speed = min(max(float(voice_speed), 0.8), 2.0)  # up to double speed, the fast meme-narrator pace (pitch is kept)
-        tail = TAIL if hold is None else min(max(float(hold), 0.1), 4.0)  # how long each scene stays after its line
-        voice = [dict(v, seconds=v["seconds"] / speed, subtitles=[(t, a / speed, b / speed) for t, a, b in v["subtitles"]]) for v in voice]
-        seconds = [round(max(v["seconds"], 0.5) + LEAD + tail + (FADE if i < len(photos) - 1 else 0.6), 3) for i, v in enumerate(voice)]
+        speed, voice, seconds = scene_seconds(voice, voice_speed, hold)
     else:
-        seconds = plan_seconds(len(photos), per_slide, first)
-    clips = []
-    for i, path in enumerate(photos):
-        with Image.open(path) as img:
-            s = still(img.convert("RGB"))
+        seconds = plan_seconds(len(scenes), per_slide, first)
+    if scene_lengths:   # fixed lengths (a music-only video whose scenes were rendered to these lengths)
+        seconds = [round(float(x), 3) for x in scene_lengths][: len(scenes)]
+    made = []
+    for i, path in enumerate(scenes):
         s_path, t_path, c_path = (os.path.join(work_dir, f"s{i}.{e}") for e in ("jpg", "png", "mp4"))
-        s.save(s_path, "JPEG", quality=92)
+        if not clips:
+            with Image.open(path) as img:
+                s = still(img.convert("RGB"))
+            s.save(s_path, "JPEG", quality=92)
         frames = int(round(seconds[i] * FPS))
         layers = []  # (png, start, end): one line of text for the whole slide, or the narration's subtitles in time
         if voice and captions in ("words", "boxed"):
@@ -185,11 +245,24 @@ def build(photos: list, texts: list, out_path: str, work_dir: str, per_slide: fl
                 text_layer(line, limit=160).save(lp)
                 layers.append((lp, a + LEAD, b + LEAD))
         else:
-            text_layer(texts[i] if i < len(texts) else "").save(t_path)
+            text_layer(texts[i] if i < len(texts) else "", top_at=640 if header else None).save(t_path)   # under a meme's header
             layers.append((t_path, 0, seconds[i]))
-        inputs = ["-protocol_whitelist", "file", "-i", s_path]
-        move = "punch" if i in impacts else MOVES[i % len(MOVES)]
-        graph, last = [f"[0:v]{_move(move, frames)}:d={frames}:s={W}x{H}:fps={FPS}[m0]"], "[m0]"
+        if header:              # the meme's top line, on every scene
+            hp = os.path.join(work_dir, "header.png")
+            if i == 0:
+                header_layer(header).save(hp)
+            layers.append((hp, 0, seconds[i]))
+        if title and i == 0:    # the opening title card, over the first few seconds
+            tp = os.path.join(work_dir, "title.png")
+            title_layer(title).save(tp)
+            layers.append((tp, 0.15, min(4.2, seconds[0])))
+        if clips:   # the scene already moves: keep it as it is, at the slide's size, rate and length
+            inputs = ["-protocol_whitelist", "file", "-i", path]
+            graph, last = [f"[0:v]setpts=PTS-STARTPTS,scale={W}:{H},fps={FPS},tpad=stop_mode=clone:stop_duration=2[m0]"], "[m0]"
+        else:
+            inputs = ["-protocol_whitelist", "file", "-i", s_path]
+            move = "punch" if i in impacts else MOVES[i % len(MOVES)]
+            graph, last = [f"[0:v]{_move(move, frames)}:d={frames}:s={W}x{H}:fps={FPS}[m0]"], "[m0]"
         for k, (lp, a, b) in enumerate(layers):
             inputs += ["-protocol_whitelist", "file", "-i", lp]
             graph.append(f"{last}[{k + 1}:v]overlay=0:0:enable='between(t,{a:.3f},{b:.3f})'[m{k + 1}]")
@@ -200,15 +273,15 @@ def build(photos: list, texts: list, out_path: str, work_dir: str, per_slide: fl
                           "-filter_complex", graph, "-map", "[v]", "-frames:v", str(frames), "-r", str(FPS),
                           "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-y", c_path])
         if proc.returncode != 0:
-            raise RuntimeError(f"Could not make slide {i + 1}: " + proc.stderr.decode("utf-8", "replace").strip().splitlines()[-1][:160])
-        clips.append(c_path)
+            raise RuntimeError(f"Could not make slide {i + 1}: " + " / ".join(proc.stderr.decode("utf-8", "replace").strip().splitlines()[-3:])[:400])
+        made.append(c_path)
 
     # join the slides with transitions
     args, chain, length = [], [], seconds[0]
-    for c in clips:
+    for c in made:
         args += ["-protocol_whitelist", "file", "-i", c]
     last = "[0:v]"
-    for k in range(1, len(clips)):
+    for k in range(1, len(made)):
         out = f"[x{k}]"
         kind = "fadewhite" if k in impacts else TRANSITIONS[(k - 1) % len(TRANSITIONS)]   # a white flash into a beat drop
         chain.append(f"{last}[{k}:v]xfade=transition={kind}:duration={FADE}:offset={length - FADE:.3f}{out}")
@@ -216,7 +289,7 @@ def build(photos: list, texts: list, out_path: str, work_dir: str, per_slide: fl
         last = out
     chain.append(f"{last}format=yuv420p[v]")
     total = round(length, 3)
-    n = len(clips)
+    n = len(made)
     track = music.bed(sound, total, library)   # a built-in track or one of the owner's own
     if track:
         args += track[0]
@@ -255,9 +328,9 @@ def build(photos: list, texts: list, out_path: str, work_dir: str, per_slide: fl
         raise RuntimeError("Could not join the slides: " + proc.stderr.decode("utf-8", "replace").strip().splitlines()[-1][:160])
     for name in os.listdir(work_dir):
         os.remove(os.path.join(work_dir, name))
-    return {"photos": len(photos), "seconds": total, "sound": sound, "voice": bool(voice), "voice_speed": speed if voice else None,
+    return {"photos": len(scenes), "seconds": total, "animated": bool(clips), "sound": sound, "voice": bool(voice), "voice_speed": speed if voice else None,
             "captions": captions, "impacts": sorted(impacts),
-            "moves": [MOVES[i % len(MOVES)] for i in range(len(photos))]}
+            "moves": [] if clips else [MOVES[i % len(MOVES)] for i in range(len(scenes))]}
 
 
 def check_photos(images: list) -> list:

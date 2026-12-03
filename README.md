@@ -103,9 +103,56 @@ Scheduled posts only go out while Agent HQ is running, so `autostart.py` adds it
 rights; output in `data/agent_hq.log`).
 
 **Autopilot** (top of the dashboard) lets the team work by itself: once a day it takes an idea from the Team room (or holds a
-meeting to get one), Montage writes the story and draws a card per scene, Echo reads it with word-by-word captions, the music
-shelf picks a track for the mood, and the video team checks it. It stops at your approval queue, makes at most the number a day
-you set, and pauses while 3 posts already wait for you. A Windows notification tells you when something needs you.
+meeting to get one), Toon plans it and animates cartoon characters acting it out (or, with the *Drawn cards* style, Montage draws
+one card per scene), Echo reads it with word-by-word captions, the music shelf picks a track for the mood, and the video team
+checks it. It stops at your approval queue, makes at most the number a day you set, and pauses while 3 posts already wait for
+you. A Windows notification (and WhatsApp) tells you when something needs you.
+
+**Toon, the animator** (`app/toon.py`) makes the characters and the video in one go, on this computer, for free: no photo to
+make first, no image or video service. Write a topic under *Animate anything* (or on WhatsApp: "make a video about …") and:
+
+1. Gemini writes an animation plan: 1 to 3 invented characters (colour, skin, accessory such as a cap, bow, headband, crown,
+   glasses, cape, hair, top hat or helmet), and 3 to 10 scenes, each with a place (park, city, room, space, forest, beach, night,
+   arena, sky, studio, school, snow), what every character does (idle, walk, run, jump, wave, talk, point, cheer, punch, kick,
+   fall, dance, think, sad, fly), their faces, an effect (impact, speed lines, sparkle, hearts, rain, snow, confetti), a camera
+   move and the narrator's line. Without Gemini, a simple one-character story is planned from the topic, so a request never fails.
+2. `toon.check_plan()` keeps only what Toon can draw and refuses lines with links, handles, e-mails, prices or banned phrases.
+3. Echo records each line; Toon draws every frame (1080x1920, 30 fps, smooth OpenCV lines) for exactly as long as its line,
+   with the speaker's mouth moving while the voice plays, impact bursts and camera shake where a punch or kick lands.
+4. Montage joins the scenes with transitions, captions and music; Proof, Frame, Scout and Judge check it like any video, and it
+   waits for your OK. A 20 to 40 second cartoon takes about a minute and a half on this laptop.
+
+**3D characters (Blender, free).** Pick *3D* next to *Animate it*, choose *3D characters* as Autopilot's style, or write "make a 3D
+video about …" on WhatsApp. Toon plans a talking-character video (a strawberry, apple, orange, lemon, banana, avocado, watermelon,
+blueberry, peach, tomato, pineapple, a robot or a blob that talks to the camera), and `app/studio3d.py` has Blender build and render
+every scene (`app/blender/scene3d.py`): glossy rounded characters with big shiny eyes that blink, eyebrows, cheeks, little arms
+with round hands that wave, point and gesture, a mouth that opens with the loudness of the real recorded voice frame by frame, a
+bright kitchen (or studio, garden, beach, space, bedroom) with soft lights and depth of field, sparkles or confetti, and push-in,
+close-up, wide or orbit camera moves. Rendered at 720p and scaled to 1080x1920: about a second a frame on this laptop (a 25 second
+video in roughly 10 minutes), so requests wait in line. Needs Blender (`winget install BlenderFoundation.Blender`); without it the
+3D choice says so. Health videos may say simple nutrition facts ("rich in vitamin C"), never medical claims: a plan that says a
+food cures, treats or prevents a disease, or helps you lose weight, is refused.
+
+**3D dance memes (cats, music only).** Pick *3D dance meme* next to *Animate it*, as Autopilot's style, or write "make a cat dance meme
+about …" on WhatsApp. Like the "POV: Dance activity in school" Shorts: no voice, cute 3D cats (different colours, with sunglasses,
+bows, glasses or caps) dancing to a beat in a school dance hall, in groups that each dance in their own style (cool, neat, wild), a
+"POV: …" header on every scene, a caption per group ("Cool kids:", "Me and the boys at the back:"), confetti for the wildest group, and a
+teacher cat on a platform at the back reacting with a funny face. Gemini writes the groups and captions (the classic dance-class meme
+is used without it); the cats and the music are your own originals, not anyone else's footage or sounds (add your own tracks to the
+Music shelf for a funk beat).
+
+**AI pictures (Gemini).** Pick *AI pictures* next to *Animate it*, or as Autopilot's style: Gemini plans the story (characters with a
+detailed look, and a picture prompt per scene) and `app/pictures.py` has Gemini's image model make one picture per scene (the first is
+the reference, so the characters stay the same in every picture). Agent HQ then animates each picture on this computer (a slow camera
+move, the character breathing and bouncing with the loudness of the voice, a mouth that opens and closes with the words, sparkles or
+glow), adds a title card, captions, voice and music, and the video waits for your OK like any other. **Gemini's image models are not on
+Google's free tier** (the limit is 0 until billing is switched on for the project behind `GEMINI_API_KEY`: Google AI Studio >
+your project > billing; roughly a few cents a picture). Until then Agent HQ tells the same story in 3D instead, so a request never
+fails; as soon as billing is on, the same button makes picture videos.
+
+Nothing you ask for is refused: while a video is being made, the next requests (from the Animate box, "Make one now" or WhatsApp)
+wait in line and start one after another. Autopilot's own daily run has your limits: up to 20 a day, and *Pause at N waiting*
+(0: never pause).
 
 The **Music shelf** has nine built-in tracks made from plain tones (no licence needed) and takes your own MP3, WAV, OGG, FLAC or
 M4A files with a mood; "Auto" picks a track whose mood fits the video, yours first.
@@ -144,11 +191,32 @@ Meta's official WhatsApp Business Cloud API (no unofficial WhatsApp Web bots, wh
 3. Give the laptop a public address with a free tunnel (for example ngrok's free static domain) to port 5057.
 4. In WhatsApp > Configuration set the webhook to `https://<tunnel>/webhooks/whatsapp`, the verify token shown on the Account
    screen, and subscribe to `messages`. Paste the token, phone number ID and app secret on the Account screen.
-5. Everyone presses *Link my WhatsApp* and sends `LINK 123456` to the business number.
+5. Publish the app (App settings > Basic needs a privacy policy and terms link), and subscribe your WhatsApp Business Account to
+   it (`POST /<WABA id>/subscribed_apps`): without both, Meta delivers nothing. A test number must also be registered once with a
+   6-digit PIN (`POST /<phone id>/register`).
+6. Everyone presses *Link my WhatsApp* and sends `LINK 123456` to the business number.
 
 Every finished video then arrives with **Approve / Reject / Change** buttons ("Change" asks what to change; your next message is the
-note). WhatsApp lets a business reply for 24 hours after you last wrote, so write "hi" once a day: anything waiting is sent at once.
-Only the webhook is reachable from outside, and every call is checked against the app secret.
+note). A video bigger than WhatsApp's 16 MB gets a smaller 720p copy made just for the phone, so it always arrives as a video.
+
+Write anything else in your own words and Agent HQ does it (app/wa_brain.py reads clear commands by rules and asks Gemini about
+the rest; every message gets an answer):
+
+| You write | Agent HQ |
+|---|---|
+| `what's waiting` / `hi` | sends every video that needs your OK |
+| `approve 14`, `approve it`, `reject` | decides (a vague "ok" or anything the AI guessed is confirmed with buttons first) |
+| `change the title to …` | sends the note to the team, like the Change button |
+| `make a video about …` | Montage writes it, Echo voices it, the editors cut it; it arrives here when ready (requests wait in line) |
+| `ideas`, `make idea 2`, `hold a meeting about …` | lists ideas, makes one, or runs a team meeting and sends you the ideas |
+| `schedule` / `results` | what goes out next / your best videos and their views |
+| `autopilot off`, `autopilot 2 a day at 9am` | changes Autopilot (owners only) |
+| `retry 14` / `health` / `help` | tries a failed post again / checks the tunnel, AI and errors / lists all of this |
+
+Each person can only do what their role allows (viewer < approver < editor < owner). WhatsApp lets a business reply for 24 hours
+after you last wrote, so write "hi" once a day: anything waiting is sent at once, and a card that failed to arrive is kept and sent
+then too. Agent HQ checks ngrok every 5 minutes and starts it again if it stopped. Only the webhook is reachable from outside, and
+every call is checked against the app secret.
 
 ## Proof listens, and the team learns from real results
 
@@ -205,3 +273,10 @@ new agent or change the brand file; a test checks that the agent files and the d
 - Instagram and Facebook posting straight to the Meta API (needs a Meta developer app and app review); use the webhook until then.
 - The Gemini calls have been tested with a fake model but not run against a live key in this repo.
 - Chief runs inside the app: if the whole app is stopped, nothing (Chief included) runs until it starts again.
+
+## Upload on command
+
+On WhatsApp write `upload`, `upload 14`, `upload it to tiktok` or `upload 14 to youtube`. The video is sent right away to the
+platforms you name (all of its own when you name none), and a message says where it ended up. Naming one platform never sends
+the others. Until TikTok has reviewed your app, a TikTok upload lands in your TikTok inbox: open the app and press Post.
+(The "Post TikTok from TikTok Studio" switch under Schedule must be off.)

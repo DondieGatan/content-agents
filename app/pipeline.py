@@ -21,8 +21,8 @@ import threading
 
 import requests
 
-from . import editor, edit_review, media, montage, music, thumbnail, transcribe, video_editor
-from .platforms import INBOX_REF, PLATFORMS, STUDIO_REF
+from . import editor, edit_review, media, montage, music, pictures, studio3d, thumbnail, toon, transcribe, video_editor
+from .platforms import HELD_REF, INBOX_REF, PLATFORMS, STUDIO_REF
 from .review import review
 from .scheduler import next_slot
 from . import timezones
@@ -59,8 +59,10 @@ class Pipeline:
         self.ear = None     # speech to text (app/transcribe.Transcriber), set by create_app
         self.media_dir, self.clock, self.synchronous = media_dir, clock, synchronous
         self._tick_lock = threading.Lock()
+        self.delivery_hooks = []  # told what happened to each upload (the hub tells the owner on WhatsApp)
         self._active_lock = threading.Lock()
         self.active = set()  # posts an agent is working on right now (the manager uses it to tell "slow" from "abandoned")
+        self.pictures = None  # app/pictures.Pictures, set by create_app: Gemini makes the pictures of a picture video
 
     def zone_name(self):
         return self.store.get_setting("time_zone") or self.brand.get("time_zone") or timezones.DEFAULT
@@ -359,6 +361,143 @@ class Pipeline:
             return
         self._produce_video(post_id, True)
 
+    # ---- 1c. submit: an animation (Toon draws the characters and acts out the plan) --------------------------------
+    def submit_animation(self, title: str, brief: str, plan: dict, platforms, sound: str = "auto", captions: str = "words",
+                         voice: str = "", tone: str = "normal", origin: dict = None) -> int:
+        """A narrated cartoon from an animation plan: 2D by Toon (app/toon.py), or 3D by Blender when plan["engine"] is "3d"
+        (app/studio3d.py). Everything is made on this computer: no photos, no paid service."""
+        engine = plan.get("engine") if isinstance(plan, dict) and plan.get("engine") in ("3d", "pictures") else "toon"
+        if engine == "3d" and not studio3d.available():
+            raise ValueError("3D needs Blender (free): install it from blender.org or with: winget install BlenderFoundation.Blender")
+        plan = {"3d": studio3d.check_plan, "pictures": pictures.check_plan}.get(engine, toon.check_plan)(plan, self.brand)
+        if plan is None:
+            raise ValueError("That animation plan cannot be made: it needs a title, 1 to 3 characters and 3 to 10 scenes with lines "
+                             "that follow the channel's rules.")
+        title, brief = (title or plan["title"]).strip()[:120], (brief or plan["brief"]).strip()[:600]
+        platforms = [p for p in PLATFORMS if p in set(platforms or [])]
+        if not platforms:
+            raise ValueError("Choose at least one platform: TikTok or YouTube.")
+        silent = bool(plan.get("silent"))     # a music-only meme: dancing to a beat, with the header and labels on screen
+        if not silent and not (self.echo and self.echo.available):
+            raise ValueError("An animation is narrated: it needs the free Kokoro voice files (data/models/kokoro) or a Gemini key.")
+        if sound in ("auto", "", None):     # music that fits the story's mood (the owner's own tracks first)
+            sound = self.music.choose(plan["mood"]) if self.music else music.MOOD_FALLBACK.get(plan["mood"], "beat")
+        else:
+            sound = self.pick_music(sound, f"{title} {brief}", default="beat")
+        captions = captions if captions in ("lines", "words", "boxed") else "words"
+        post_id = self.store.create_post(title, brief, kind="video", platforms=platforms)
+        hard_max = self.brand.get("video", {}).get("hard_max_seconds", 180)
+        cut = video_editor.clean_settings({"jump_cuts": False, "hook": "", "max_seconds": hard_max}, self.brand)
+        narration = [] if silent else [s["say"] for s in plan["scenes"]]
+        n_scenes = len(plan["scenes"])
+        self.store.update_post(post_id, edit={"settings": cut, "animation": plan,
+                                              "montage": {"texts": [s.get("label", "") for s in plan["scenes"]] if silent else [], "sound": sound,
+                                                          "photos": n_scenes, "narration": narration, "captions": captions, "animated": True,
+                                                          **({"silent": True, "header": plan.get("header", ""),
+                                                              "lengths": [s["seconds"] for s in plan["scenes"]]} if silent else
+                                                             {"voice": {"id": self.echo.check_voice(voice) if voice else "",
+                                                                        "tone": tone if tone in TONES else "normal"}})},
+                                              **({"origin": origin} if origin else {})})
+        cast = ", ".join(c["name"] for c in plan["characters"])
+        self.store.log("toon", post_id, f'New {"3D " if engine == "3d" else "picture " if engine == "pictures" else ""}animation "{title}": '
+                                        f'{n_scenes} scenes starring {cast}' + (" (music only)" if silent else ""))
+        self._run(self._make_animation, post_id)
+        return post_id
+
+    def _make_animation(self, post_id):
+        try:
+            post = self.store.get_post(post_id)
+            plan, mont = post["edit"]["animation"], post["edit"]["montage"]
+            os.makedirs(self.media_dir, exist_ok=True)       # a music-only video has no voice step to make the folder
+            self.store.update_post(post_id, status="editing", has_media=False)
+            pick = mont.get("voice") or {}
+            if mont.get("silent"):      # a music-only meme: no voice, each scene lasts what the plan says
+                voice, timed, seconds = None, None, [float(x) for x in mont["lengths"]]
+            else:
+                with self.board.working("echo", f"Voicing #{post_id}"):
+                    voice = self.echo.speak(mont["narration"], os.path.join(self.media_dir, f"{int(post_id)}_voice"),
+                                            voice=pick.get("id", ""), speed=tone_speed(pick.get("tone", "normal")))
+                self.store.log("echo", post_id, f"Recorded {sum(v['seconds'] for v in voice):.0f} s of narration in {len(voice)} parts")
+                _, timed, seconds = montage.scene_seconds(voice)
+            clips = []
+            if plan.get("engine") == "pictures":
+                plan, made = self._picture_scenes(post_id, plan, post["edit"], seconds, voice)
+                if made is not None:                          # the pictures are already animated
+                    clips, total, seconds = made, sum(seconds), []
+            three_d = plan.get("engine") == "3d"
+            for i, secs in enumerate(seconds):
+                with self.board.working("toon", f"{'Rendering 3D' if three_d else 'Animating'} scene {i + 1}/{len(seconds)} of #{post_id}"):
+                    clip = os.path.join(self.media_dir, f"{int(post_id)}_scene{i}.mp4")
+                    if three_d:   # Blender renders it; the mouth follows the loudness of this scene's recorded line
+                        studio3d.render_scene(plan, i, secs, clip, voice_path=voice[i].get("path") if voice else None,
+                                              lead=montage.LEAD if voice else 0.0)
+                    else:
+                        toon.render_scene(plan, i, secs, clip, talk_from=montage.LEAD, talk_to=montage.LEAD + timed[i]["seconds"])
+                clips.append(clip)
+            if not clips or seconds:
+                total = sum(seconds)
+            self.store.log("toon", post_id, f"{'Rendered in 3D' if three_d else 'Animated'} {len(clips)} scenes ({total:.0f} s)")
+            source = os.path.join(self.media_dir, f"{int(post_id)}_source.mp4")
+            with self.board.working("montage", f"Putting #{post_id} together"):
+                report = montage.build([], mont.get("texts", []) if mont.get("silent") else [], source,
+                                       os.path.join(self.media_dir, f"{int(post_id)}_slides"), sound=mont["sound"],
+                                       voice=voice, captions=mont.get("captions", "words"), library=self.music, clips=clips,
+                                       title="" if mont.get("silent") else plan.get("title", "") if plan.get("engine") in ("3d", "pictures") else "",
+                                       header=mont.get("header", ""), scene_lengths=seconds if mont.get("silent") else None)
+            for c in clips:
+                try:
+                    os.remove(c)
+                except OSError:
+                    pass
+            edit = dict(post["edit"], source=media.probe(source))
+            edit["montage"] = dict(mont, report=report)
+            self.store.update_post(post_id, edit=edit)
+            self.store.log("montage", post_id, f"Joined the animation: {report['seconds']:.1f} s with voice, captions and music")
+        except Exception as exc:
+            self.store.update_post(post_id, status="blocked", error=f"{type(exc).__name__}: {exc}"[:300])
+            self.store.log("toon", post_id, "Something went wrong: " + str(exc)[:120], level="error")
+            return
+        self._produce_video(post_id, True)
+
+    def _picture_scenes(self, post_id, plan, edit, seconds, voice):
+        """Gemini makes one picture per scene (the first picture is the reference, so the characters stay the same), then each picture is
+        animated to its voice. When Gemini cannot make pictures (free plan), the story is made in 3D instead: returns (plan, None)."""
+        made, first, last = [], None, None
+        env = studio3d.envelope
+        for i, secs in enumerate(seconds):
+            scene = plan["scenes"][i]
+            with self.board.working("toon", f"Picture {i + 1}/{len(seconds)} of #{post_id}"):
+                try:
+                    if self.pictures is None or not self.pictures.available:
+                        raise pictures.ImageUnavailable("no Gemini key")
+                    img = self.pictures.image(pictures.scene_prompt(plan, i), reference=first)
+                    last = img
+                    first = first or img
+                except pictures.ImageUnavailable as exc:
+                    if last is None:   # not a single picture: tell the story in 3D instead, so the request does not fail
+                        three = pictures.to_3d_plan(plan, self.brand)
+                        for c in made:
+                            try:
+                                os.remove(c)
+                            except OSError:
+                                pass
+                        if three is None or not studio3d.available():
+                            raise
+                        self.store.log("toon", post_id, f"Gemini cannot make pictures ({str(exc)[:90]}): making it in 3D instead", level="warn")
+                        edit["animation"] = three
+                        self.store.update_post(post_id, edit=dict(edit))
+                        return three, None
+                    img = last        # a later picture failed: animate the previous one again rather than stop
+                speaker = scene["speaker"] if scene["speaker"] >= 0 else (0 if len(plan["characters"]) == 1 else -1)
+                look = plan["characters"][speaker]["look"] if speaker >= 0 else ""
+                mouth = self.pictures.mouth(img, look) if speaker >= 0 or len(plan["characters"]) == 1 else None
+                loud = env(voice[i].get("path"), int(round(secs * montage.FPS)), int(round(montage.LEAD * montage.FPS)))
+                clip = os.path.join(self.media_dir, f"{int(post_id)}_scene{i}.mp4")
+                pictures.render_scene(img, secs, clip, loud, scene["camera"], scene["effect"], mouth, seed=i + 3)
+                made.append(clip)
+        self.store.log("toon", post_id, f"Animated {len(made)} pictures ({sum(seconds):.0f} s)")
+        return plan, made
+
     def _produce_video(self, post_id, write_text=True):
         stage = "splice"
         try:
@@ -550,14 +689,71 @@ class Pipeline:
         self.store.log("judge", post_id, "Owner edited the video text. " + ("It still has problems" if issues else "It passes"))
 
     # ---- 5. approval: Clock gives each platform its own slot ---------------------------------------------------------
-    def _approve_video(self, post):
-        post_id = post["id"]
+    def _check_video(self, post):
+        """What must hold before a video may be approved: the edit passed, and its texts still pass the review."""
         if not post["has_media"] or any(i["blocking"] for i in post["edit"].get("issues", [])):
             raise WorkflowError("The edit has not passed its check yet.")
         issues = review_seo(post["seo"], self.brand)
         if issues:
-            self.store.update_post(post_id, issues=issues, status="blocked")
+            self.store.update_post(post["id"], issues=issues, status="blocked")
             raise WorkflowError("The reviewer no longer passes this text: " + issues[0]["message"])
+
+    def upload_now(self, post_id, platforms=None) -> dict:
+        """The owner said "upload it": send this video right now to the platforms they named (all of its own when they named none).
+        Saying so also approves a video that was waiting. A platform they did not name is never sent by this: on a video approved
+        here it is held until they say so. Returns {"sending": [names], "notes": [why a platform was not sent]}."""
+        post = self._need(post_id, "ready_for_approval", "scheduled", "failed")
+        if post["kind"] != "video":
+            raise WorkflowError("Only videos can be uploaded this way.")
+        wanted = [p for p in post["platforms"] if not platforms or p in platforms]
+        if not wanted:
+            raise WorkflowError("This video is not set to go to " + " or ".join(PLATFORMS.get(p, p) for p in platforms) + ".")
+        fresh = post["status"] == "ready_for_approval"
+        if fresh:
+            self._check_video(post)
+        have = {d["platform"]: d for d in self.store.deliveries_for(post_id)}
+        send, notes = [], []
+        for p in wanted:
+            d, name = have.get(p), PLATFORMS[p]
+            if d and d["status"] == "posted":
+                notes.append(f"{name}: already posted")
+            elif d and d["status"] == "inbox" and INBOX_REF in (d["ref"] or ""):
+                notes.append(f"{name}: already in your TikTok inbox. Open the TikTok app, tap the notification and press Post")
+            elif not self.can_post(p):
+                notes.append(f"{name}: not connected (connect it under Platforms)")
+            elif p in self.paused_platforms():
+                notes.append(f"{name}: paused (resume it in Agent HQ)")
+            elif self.by_hand(p):
+                notes.append(f"{name}: you set it to post from TikTok Studio. Switch that off under Schedule to upload from here")
+            else:
+                send.append(p)
+        if not send:
+            return {"sending": [], "notes": notes}
+        now = iso(self.clock())
+        for p in (post["platforms"] if fresh else send):
+            if p not in have:
+                self.store.add_delivery(post_id, p, now)
+        have = {d["platform"]: d for d in self.store.deliveries_for(post_id)}
+        for p, d in have.items():
+            if p in send:
+                self.store.update_delivery(d["id"], status="scheduled", scheduled_at=now, ref="", error="")
+            elif fresh:
+                self.store.update_delivery(d["id"], status="inbox", ref=HELD_REF, error="")
+        self.store.update_post(post_id, status="scheduled", scheduled_at=now, approved_at=post["approved_at"] or now, error="")
+        self.store.log("postie", post_id, "You said upload: sending now to " + ", ".join(PLATFORMS[p] for p in send))
+        self._run(lambda _pid: self.tick(), post_id)
+        return {"sending": [PLATFORMS[p] for p in send], "notes": notes}
+
+    def _told(self, post, platform, outcome, detail=""):
+        for hook in self.delivery_hooks:
+            try:
+                hook(post, platform, outcome, detail)
+            except Exception:      # telling someone must never stop the posting
+                pass
+
+    def _approve_video(self, post):
+        post_id = post["id"]
+        self._check_video(post)
         now, slots = self.clock(), []
         post_now = self.post_on_approve()
         left_out = [p for p in post["platforms"] if not self.can_post(p)]
@@ -739,16 +935,19 @@ class Pipeline:
                     self.store.update_delivery(d["id"], status="failed", error=str(exc)[:300])
                     self.store.log("postie", post["id"], f"Could not post to {PLATFORMS[d['platform']]}: {str(exc)[:120]}", level="error")
                     self._settle(post["id"])
+                    self._told(post, d["platform"], "failed", str(exc)[:200])
                     continue
             if INBOX_REF in ref:   # a TikTok draft: it is not on the profile until the owner posts it in the app
                 self.store.update_delivery(d["id"], status="inbox", ref=ref[:300], error="")
                 self.store.log("postie", post["id"], f"Sent to your {PLATFORMS[d['platform']]} inbox: open TikTok and post it, "
                                                      "then press \"I posted it myself\"")
                 self._settle(post["id"])
+                self._told(post, d["platform"], "inbox")
                 continue
             self.store.update_delivery(d["id"], status="posted", posted_at=iso(self.clock()), ref=ref[:300], error="")
             self.store.log("postie", post["id"], f"Posted to {PLATFORMS[d['platform']]} ({ref.split(' ')[0][:60]})")
             self._settle(post["id"])
+            self._told(post, d["platform"], "posted", ref)
             sent += 1
         return sent
 

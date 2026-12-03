@@ -32,7 +32,7 @@ from werkzeug.serving import run_simple  # noqa: E402
 
 from app.hub import create_hub  # noqa: E402
 
-hub = create_hub()   # sign-in, workspaces and WhatsApp in front of every workspace's Agent HQ
+hub = create_hub({"WATCH_TUNNEL": True})   # sign-in, workspaces and WhatsApp in front of every workspace's Agent HQ; keeps ngrok up
 app = hub.apps["main"]
 
 if __name__ == "__main__":

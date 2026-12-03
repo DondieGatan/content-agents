@@ -496,7 +496,7 @@ class TeamRoom:
     def _ask(self, system, prompt, json_mode=False):
         if self._generate:
             return self._generate(system, prompt, json_mode)
-        cfg = {"temperature": 0.8 if not json_mode else 0.4, "maxOutputTokens": 1400 if json_mode else 220,
+        cfg = {"temperature": 0.8 if not json_mode else 0.4, "maxOutputTokens": 4500 if json_mode else 220,
                "thinkingConfig": {"thinkingBudget": 0}}
         if json_mode:
             cfg["responseMimeType"] = "application/json"

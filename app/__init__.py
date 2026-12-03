@@ -30,7 +30,8 @@ from . import timezones
 from .teamroom import TeamRoom
 from .translator import Translator
 from .voiceover import LANGUAGES, TONES, Echo, VoiceError, kokoro_ready, voice_catalog
-from .store import Store, utcnow
+from .pictures import Pictures
+from .store import Store, iso, utcnow
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -51,6 +52,8 @@ def create_app(config=None):
         "GENERATE_VOICE": None,
         "GENERATE_TRANSLATE": None,
         "GENERATE_TEAM": None,
+        "GENERATE_IMAGE": None,
+        "LOCATE_MOUTH": None,
         "VOICE": os.environ.get("VOICE", ""),
         "VOICE_ENGINE": os.environ.get("VOICE_ENGINE", ""),
         "VOICE_SPEED": float(os.environ.get("VOICE_SPEED", "1.1") or 1.1),
@@ -148,6 +151,7 @@ def create_app(config=None):
     autopilot = Autopilot(store, board, brand, pipeline, team, cfg["CLOCK"], synchronous=cfg["SYNC"], ask=team._ask)
     learner = Learner(store, brand, cfg["CLOCK"], ask=team._ask if team.engine == "gemini" else None)
     autopilot.learner = learner
+    pipeline.pictures = Pictures(cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_IMAGE"], locate=cfg["LOCATE_MOUTH"])
     pipeline.ear = Transcriber(os.path.join(cfg["DATA_DIR"], "models", "whisper"), transcribe=cfg["TRANSCRIBE"]) if cfg["EAR"] else None
 
     def youtube_stats():   # what the learner reads once a day; None when YouTube is not connected
@@ -406,9 +410,24 @@ def create_app(config=None):
         idea = store.get_idea(int(body["idea"])) if str(body.get("idea", "")).isdigit() else None
         if body.get("idea") and idea is None:
             abort(404)
-        if not autopilot.start(idea):
-            raise WorkflowError("The team is already making a video. Wait for it to finish.")
-        return jsonify(autopilot.status()), 202
+        state, place = autopilot.request(idea) if idea else (("started", 0) if autopilot.start() else autopilot.request(autopilot._next_idea()))
+        return jsonify({**autopilot.status(), "request": state, "place": place}), 202
+
+    @app.post("/api/animate")
+    @guarded
+    def animate():
+        """Make an animated cartoon about anything, now: Toon plans it, draws the characters and acts it out, Echo voices it."""
+        body = request.get_json(silent=True) or {}
+        topic = " ".join(str(body.get("topic") or "").split())[:700]
+        if len(topic) < 3:
+            raise WorkflowError("Write what the cartoon should be about.")
+        meeting_id = store.create_meeting("Requested in Agent HQ", "owner", "owner", topic)
+        idea_id = store.add_idea(meeting_id, (topic[:1].upper() + topic[1:])[:90],
+                                 {"pitch": topic, "why": "The owner asked for it.", "format": "photos_to_video", "by": "owner"})
+        store.update_meeting(meeting_id, status="done", summary="An animation the owner asked for.", finished_at=iso(cfg["CLOCK"]()))
+        style = body.get("style") if body.get("style") in ("animated", "3d", "pictures", "meme") else "animated"
+        state, place = autopilot.request(store.get_idea(idea_id), style=style)   # never refused: it waits in line if needed
+        return jsonify({**autopilot.status(), "request": state, "place": place}), 202
 
     # ---- learning: what the team has learned from the owner's decisions ------------------------------------------------------
     @app.get("/api/learning")

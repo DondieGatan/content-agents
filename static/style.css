@@ -66,7 +66,7 @@ h3 { font-weight: 700; }
 /* ---- form controls ---- */
 label { display: block; margin-bottom: 12px; color: var(--dim); font-size: 0.86rem; font-weight: 600; }
 .opt { color: var(--faint); font-weight: 500; font-size: 0.78rem; }
-input[type=text], input[type=password], input[type=number], textarea {
+input[type=text], input[type=url], input[type=password], input[type=number], textarea {
   display: block; width: 100%; margin-top: 6px; padding: 10px 12px; background: var(--bg); color: var(--text);
   border: 1px solid var(--line2); border-radius: var(--radius-sm); font: 500 0.95rem var(--font); transition: border-color 0.15s, box-shadow 0.15s;
 }
@@ -218,6 +218,9 @@ svg.flow .node.working text.r { fill: var(--amber); }
 .row input[type=text] { flex: 1 1 160px; margin: 0; }
 .slim .card { grid-template-columns: 56px 1fr; padding: 10px 12px; }
 .slim .card img { width: 56px; }
+.slim .card.video { grid-template-columns: 72px 1fr; }
+.slim .card.video img.cover { width: 72px; height: auto; }   /* the whole cover, not a stretched slice of it */
+.slim .card.video .media button.small { width: 72px; padding: 5px 2px; font-size: 0.7rem; }
 .when { color: var(--dim); font-size: 0.82rem; }
 .deliv { font-size: 0.84rem; color: var(--dim); margin-top: 4px; }
 .deliv.posted b { color: var(--green); } .deliv.failed b { color: var(--red); } .deliv.scheduled b { color: var(--amber); }
@@ -346,6 +349,8 @@ details.guide .limit { margin: 4px 0 0; padding: 8px 10px; border-left: 3px soli
 /* ---- team room ---------------------------------------------------------------------------------------------------- */
 .teamroom { margin-bottom: 20px; }
 .meetform { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.animform { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.animform .grow { flex: 1 1 280px; margin: 0; }
 .meetform .grow { flex: 1 1 280px; margin: 0; }
 .meetform .switch { margin: 0; }
 .roomcols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; margin-top: 8px; }
@@ -419,7 +424,7 @@ details.guide .limit { margin: 4px 0 0; padding: 8px 10px; border-left: 3px soli
 .idea .steps { font-size: 0.82rem; }
 .idea .row { margin-top: 2px; }
 .idea .row button.small { padding: 4px 12px; font-size: 0.8rem; }
-.postedform { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px dashed var(--line2); border-radius: var(--radius-sm); }
+.postedform { max-width: 520px; display: grid; gap: 10px; margin-top: 8px; padding: 10px 12px; border: 1px dashed var(--line2); border-radius: var(--radius-sm); }
 .postedform p { margin: 0; }
 .postedform label { margin: 0; font-size: 0.84rem; }
 .deliv a { color: var(--blue); }
@@ -609,7 +614,7 @@ button.primary:hover { box-shadow: 0 0 34px rgba(255, 255, 255, 0.38); }
 .viewtabs button[aria-pressed="true"] { background: #fff; color: #050505; }
 label.switch input:checked + .track { background: linear-gradient(135deg, #6f92b8, #efe6d2); }
 .toggle input:checked + span { background: #fff; color: #050505; }
-input[type=text], input[type=password], input[type=number], textarea, select {
+input[type=text], input[type=url], input[type=password], input[type=number], textarea, select {
   background: rgba(0, 0, 0, 0.6); border: 1px solid var(--line2); border-radius: var(--radius-sm); color: #fff; }
 input:focus, textarea:focus, select:focus { border-color: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14); }
 .segmented span, .mcard, .vcard, .histitem, .idea, .musiclist li { background: rgba(0, 0, 0, 0.45); border-color: var(--line); }

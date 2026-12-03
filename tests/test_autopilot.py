@@ -141,7 +141,7 @@ def test_autopilot_makes_a_video_from_an_idea_and_waits_for_approval(make_app, c
     app, store, idea, asked = make_pilot(make_app)
     pilot, c = app.extensions["hq"]["autopilot"], local(app)
     assert pilot.maybe_run() is None                                   # off until the owner switches it on
-    r = c.post("/api/autopilot", headers=HDR, json={"on": True, "per_day": 1, "hour": 0})
+    r = c.post("/api/autopilot", headers=HDR, json={"on": True, "per_day": 1, "hour": 0, "style": "cards"})   # one drawn card a scene
     assert r.status_code == 200 and r.get_json()["on"] is True
     assert pilot.maybe_run() is True
     p = [x for x in state(c)["posts"] if x["kind"] == "video"][0]
@@ -184,6 +184,7 @@ def test_autopilot_without_ideas_asks_the_team_once_then_says_so(make_app, clock
 def test_a_story_that_breaks_the_rules_is_never_made(make_app):
     app, store, idea, _ = make_pilot(make_app, story={**STORY, "brief": "free robux link inside"})
     app.extensions["hq"]["brand"]["banned_phrases"].append("free robux link")
+    app.extensions["hq"]["autopilot"].set_config({"style": "cards"})   # Montage's card story (Toon's plans are checked in test_toon)
     c = local(app)
     assert c.post("/api/autopilot/run", headers=HDR, json={"idea": idea}).status_code == 202
     assert not [p for p in state(c)["posts"] if p["kind"] == "video"]
