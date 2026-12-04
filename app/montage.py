@@ -47,8 +47,8 @@ def _wrap(draw, text, font, width):
     return lines
 
 
-def text_layer(text: str, limit: int = 90, top_at: int = None) -> Image.Image:
-    """The slide's words as a transparent 1080x1920 layer: big, outlined, in the upper third (clear of the platforms' buttons)."""
+def text_layer(text: str, limit: int = 90, top_at: int = None, below: int = 0) -> Image.Image:
+    """The slide's words as a transparent 1080x1920 layer: big, outlined, in the upper third (clear of the platforms' buttons). With `below`, the words start no higher than that (under a title card)."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     text = clean_text(text, limit)
     if not text:
@@ -62,7 +62,7 @@ def text_layer(text: str, limit: int = 90, top_at: int = None) -> Image.Image:
             break
         size -= 8
     line_h = int(size * 1.18)
-    top = (360 if top_at is None else top_at) - (len(lines) - 1) * line_h // 4
+    top = max((360 if top_at is None else top_at) - (len(lines) - 1) * line_h // 4, below)
     for i, line in enumerate(lines[:4]):
         w = draw.textlength(line, font=font)
         draw.text(((W - w) / 2, top + i * line_h), line, font=font, fill=(255, 255, 255, 255),
@@ -107,26 +107,29 @@ def word_layer(word: str, impact: bool = False, box: bool = False) -> Image.Imag
 
 
 TITLE_Y = 200   # the title card sits above the word captions (WORD_Y)
+TITLE_Y_SMALL = 130   # with whole-line captions, which sit where the big card would, the card is smaller and higher
+TITLE_GAP = 28        # the room left between that card and the line under it
 
 
-def title_layer(text: str) -> Image.Image:
-    """A big title card, like a reel's opening: bold yellow words with a thick dark outline, up to three lines, in the top fifth."""
+def title_layer(text: str, small: bool = False) -> Image.Image:
+    """A big title card, like a reel's opening: bold yellow words with a thick dark outline, up to three lines, in the top fifth.
+    `small` leaves room under it for the line captions."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     text = clean_text(text, 70)
     if not text:
         return img
     draw = ImageDraw.Draw(img)
-    size = 118
+    size, top, fits = (80, TITLE_Y_SMALL, 2) if small else (118, TITLE_Y, 3)
     while True:
         font = _font(size)
         lines = _wrap(draw, text, font, W - 120)
-        if len(lines) <= 3 or size <= 64:
+        if len(lines) <= fits or size <= 64:
             break
         size -= 8
     line_h = int(size * 1.08)
     for i, line in enumerate(lines[:3]):
         w = draw.textlength(line, font=font)
-        draw.text(((W - w) / 2, TITLE_Y + i * line_h), line, font=font, fill=(255, 214, 64, 255) if i % 2 == 0 else (255, 255, 255, 255),
+        draw.text(((W - w) / 2, top + i * line_h), line, font=font, fill=(255, 214, 64, 255) if i % 2 == 0 else (255, 255, 255, 255),
                   stroke_width=max(8, size // 9), stroke_fill=(18, 60, 24, 255))
     return img
 
@@ -226,6 +229,14 @@ def build(photos: list, texts: list, out_path: str, work_dir: str, per_slide: fl
     if scene_lengths:   # fixed lengths (a music-only video whose scenes were rendered to these lengths)
         seconds = [round(float(x), 3) for x in scene_lengths][: len(scenes)]
     made = []
+    title_card, title_until, under = None, 0.0, 0
+    if title:           # the opening title card, over the first few seconds
+        words = bool(voice) and captions in ("words", "boxed")
+        card = title_layer(title, small=not words)
+        title_card, title_until = os.path.join(work_dir, "title.png"), min(4.2, seconds[0])
+        card.save(title_card)
+        if not words and card.getbbox():
+            under = card.getbbox()[3] + TITLE_GAP   # lines shown while the card is up start below it
     for i, path in enumerate(scenes):
         s_path, t_path, c_path = (os.path.join(work_dir, f"s{i}.{e}") for e in ("jpg", "png", "mp4"))
         if not clips:
@@ -242,20 +253,19 @@ def build(photos: list, texts: list, out_path: str, work_dir: str, per_slide: fl
         elif voice:
             for k, (line, a, b) in enumerate(voice[i]["subtitles"]):
                 lp = os.path.join(work_dir, f"s{i}_{k}.png")
-                text_layer(line, limit=160).save(lp)
+                text_layer(line, limit=160, below=under if i == 0 and a + LEAD < title_until else 0).save(lp)
                 layers.append((lp, a + LEAD, b + LEAD))
         else:
-            text_layer(texts[i] if i < len(texts) else "", top_at=640 if header else None).save(t_path)   # under a meme's header
+            text_layer(texts[i] if i < len(texts) else "", top_at=640 if header else None,   # under a meme's header
+                       below=under if i == 0 else 0).save(t_path)
             layers.append((t_path, 0, seconds[i]))
         if header:              # the meme's top line, on every scene
             hp = os.path.join(work_dir, "header.png")
             if i == 0:
                 header_layer(header).save(hp)
             layers.append((hp, 0, seconds[i]))
-        if title and i == 0:    # the opening title card, over the first few seconds
-            tp = os.path.join(work_dir, "title.png")
-            title_layer(title).save(tp)
-            layers.append((tp, 0.15, min(4.2, seconds[0])))
+        if title_card and i == 0:
+            layers.append((title_card, 0.15, title_until))
         if clips:   # the scene already moves: keep it as it is, at the slide's size, rate and length
             inputs = ["-protocol_whitelist", "file", "-i", path]
             graph, last = [f"[0:v]setpts=PTS-STARTPTS,scale={W}:{H},fps={FPS},tpad=stop_mode=clone:stop_duration=2[m0]"], "[m0]"

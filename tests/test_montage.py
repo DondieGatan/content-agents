@@ -1,6 +1,7 @@
 """Montage: photos to a vertical video, then the video team (Splice, Proof, Frame, Scout, Judge) as for any clip."""
 import io
 import os
+import wave
 from datetime import timedelta
 
 from PIL import Image
@@ -176,3 +177,32 @@ def test_word_captions_and_beat_drops(make_app):
     rep = p["edit"]["montage"]["report"]
     assert rep["captions"] == "words" and rep["impacts"] == [1] and rep["sound"] == "phonk"
     assert abs(p["edit"]["measured"]["lufs"] - -14) < 2
+
+
+def test_a_title_card_never_prints_over_the_line_captions(tmp_path, monkeypatch):
+    drawn = {"title": [], "line": []}              # where each layer's words landed (the layer files are cleared after the build)
+    for name, key in (("title_layer", "title"), ("text_layer", "line")):
+        def spy(*a, real=getattr(montage, name), key=key, **k):
+            img = real(*a, **k)
+            drawn[key].append(img.getbbox())
+            return img
+        monkeypatch.setattr(montage, name, spy)
+    shots = []
+    for i in range(2):
+        shots.append(str(tmp_path / f"p{i}.jpg"))
+        Image.new("RGB", (540, 960), (20, 20, 40)).save(shots[-1])
+    voice = []
+    for i in range(2):
+        path = str(tmp_path / f"v{i}.wav")
+        with wave.open(path, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(24000)
+            w.writeframes(bytes(2 * 24000 * 6))
+        long_line = "It was midnight on our blocky server and the four of us were chilling by the campfire when the map went quiet"
+        voice.append({"path": path, "seconds": 6.0, "subtitles": [(long_line, 0.0, 2.0), ("Then we heard it.", 4.8, 6.0)]})
+    montage.build(shots, [], str(tmp_path / "out.mp4"), str(tmp_path / "slides"), sound="none", voice=voice, captions="lines",
+                  title="Huss Huss Huss: The Midnight Sound That Nobody On The Server Expected")
+    card_bottom, first, later = drawn["title"][0][3], drawn["line"][0], drawn["line"][1]
+    assert first[1] > card_bottom                  # the line under the card, not across it
+    assert later[1] < first[1]                     # once the card has gone, the line is back in its usual place
