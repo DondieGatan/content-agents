@@ -1,10 +1,12 @@
 """Picture videos: Gemini makes a picture per scene (here a fake), Agent HQ animates it to the voice; without pictures it tells the
 story in 3D; and the plan is checked like every other."""
+import base64
 import io
 import json
 import math
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from app import media, pictures, studio3d
@@ -109,3 +111,45 @@ def test_a_later_picture_that_fails_reuses_the_previous_one(make_app, clock):
     pid = app.extensions["hq"]["pipeline"].submit_animation("", "", PLAN, ["youtube"])
     p = post_of(local(app), pid)
     assert p["status"] == "ready_for_approval" and p["edit"]["animation"]["engine"] == "pictures" and len(calls) == 3
+
+
+class Cloud:
+    """Stands in for Cloudflare: answers with the given (status, body) in turn."""
+
+    def __init__(self, *answers):
+        self.answers, self.calls = list(answers), []
+
+    def post(self, url, headers=None, files=None, timeout=None):
+        self.calls.append((url, headers, files))
+        status, body = self.answers.pop(0)
+        return type("R", (), {"status_code": status, "json": lambda s: body})()
+
+
+ACCOUNT, TOKEN = "0123456789abcdef" * 2, "cf-test-token-0123456789-0123456789"
+PICTURE = {"success": True, "result": {"image": base64.b64encode(b"the-picture").decode()}}
+
+
+def test_cloudflare_makes_the_picture_with_a_small_reference():
+    http = Cloud((200, PICTURE), (200, PICTURE))
+    maker = pictures.Pictures("a-gemini-key", cloudflare=lambda: (ACCOUNT, TOKEN), http=http)
+    assert maker.available and maker.image("a cat") == b"the-picture"
+    url, headers, files = http.calls[0]
+    assert url.endswith(f"/accounts/{ACCOUNT}/ai/run/@cf/black-forest-labs/flux-2-klein-4b")
+    assert headers["Authorization"] == f"Bearer {TOKEN}" and files["prompt"] == (None, "a cat") and "input_image_0" not in files
+    assert (files["width"][1], files["height"][1]) == ("768", "1344")
+    maker.image("the cat again", reference=png())
+    files = http.calls[1][2]
+    assert max(Image.open(io.BytesIO(files["input_image_0"][1])).size) < 512 and "image 0" in files["prompt"][1]
+
+
+def test_cloudflare_trouble_is_explained_and_never_leads_to_gemini(monkeypatch):
+    monkeypatch.setattr(pictures, "_post", lambda *a, **k: pytest.fail("Gemini was asked"))
+    monkeypatch.setattr(pictures.time, "sleep", lambda s: None)
+    used_up = (429, {"success": False, "errors": [{"code": 3036, "message": "You have used up your daily free allocation"}]})
+    busy = (429, {"success": False, "errors": [{"code": 3040, "message": "Capacity temporarily exceeded"}]})
+    for answers, words, calls in (((used_up,), "used up", 1), (((401, {}),), "refused the token", 1), ((busy, busy), "Capacity", 2)):
+        http = Cloud(*answers)
+        with pytest.raises(pictures.ImageUnavailable) as err:
+            pictures.Pictures("a-gemini-key", cloudflare=lambda: (ACCOUNT, TOKEN), http=http).image("a cat")
+        assert words in str(err.value) and TOKEN not in str(err.value) and len(http.calls) == calls
+    assert pictures.Pictures("", cloudflare=lambda: (ACCOUNT, TOKEN), http=Cloud(busy, (200, PICTURE))).image("a cat") == b"the-picture"

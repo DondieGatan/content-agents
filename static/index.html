@@ -89,7 +89,7 @@
       <label class="inline">Videos a day <input type="number" id="pilot-per" class="num" min="1" max="20" step="1" value="1"></label>
       <label class="inline" title="Autopilot pauses while this many videos wait for your OK. 0: never pause.">Pause at <input type="number" id="pilot-wait" class="num" min="0" max="99" step="1" value="3"> waiting</label>
       <label class="inline">From <select id="pilot-hour"></select></label>
-      <label class="inline">Style <select id="pilot-style"><option value="animated">2D cartoon</option><option value="3d">3D characters (Blender)</option><option value="pictures">AI pictures (Gemini, needs billing)</option><option value="meme">3D dance meme (cats, music only)</option><option value="cards">Drawn cards</option></select></label>
+      <label class="inline">Style <select id="pilot-style"><option value="animated">2D cartoon</option><option value="3d">3D characters (Blender)</option><option value="pictures">AI pictures</option><option value="meme">3D dance meme (cats, music only)</option><option value="cards">Drawn cards</option></select></label>
       <label class="inline">Captions <select id="pilot-cap"><option value="words">One word at a time</option><option value="boxed">One word, on a box</option><option value="lines">Full lines</option></select></label>
       <button type="button" class="small" id="pilot-save">Save</button>
       <button type="button" class="small primary" id="pilot-now">Make one now</button>
@@ -99,7 +99,7 @@
     <form id="animform" class="animform" autocomplete="off">
       <label class="grow">Animate anything <span class="opt">Toon invents the characters, draws every frame and acts it out; Echo voices it</span>
         <input type="text" id="anim-topic" maxlength="700" placeholder="e.g. a stick man races a robot to the moon"></label>
-      <select id="anim-style" aria-label="Animation style"><option value="animated">2D cartoon</option><option value="3d">3D (Pixar-style, ~10 min)</option><option value="pictures">AI pictures (Gemini)</option><option value="meme">3D dance meme (cats)</option></select>
+      <select id="anim-style" aria-label="Animation style"><option value="animated">2D cartoon</option><option value="3d">3D (Pixar-style, ~10 min)</option><option value="pictures">AI pictures</option><option value="meme">3D dance meme (cats)</option></select>
       <button type="submit" class="small primary" id="anim-go">Animate it</button>
     </form>
     <p class="msg" id="pilotmsg" role="status"></p>
@@ -278,6 +278,11 @@
             <h3>Approve on WhatsApp</h3>
             <p class="hint">Get every finished video on WhatsApp with Approve, Reject and Change buttons.</p>
             <div id="wa"></div>
+          </div>
+          <div class="acctcard" id="cfcard" hidden>
+            <h3>AI pictures</h3>
+            <p class="hint">Free pictures every day from Cloudflare Workers AI, for the <b>AI pictures</b> style.</p>
+            <div id="cf"></div>
           </div>
         </div>
         <div id="admin" hidden>

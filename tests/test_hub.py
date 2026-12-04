@@ -162,3 +162,24 @@ def test_whatsapp_link_then_approve_with_a_button(tmp_path, clock):
     bot.handle({"entry": [{"changes": [{"value": {"messages": [{"from": "999", "type": "interactive",
                                                                 "interactive": {"button_reply": {"id": f"no|main|{pid}"}}}]}}]}]})
     assert len(http.sent) == before and store.get_post(pid)["status"] == "scheduled"
+
+
+def test_only_the_admin_saves_picture_keys_and_the_page_never_gets_them_back(tmp_path, clock, monkeypatch):
+    monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    hub = make_hub(tmp_path, clock)
+    admin = Browser(hub)
+    admin.post("/auth/setup", {"email": "boss@example.com", "password": "a-long-password", "name": "Boss"})
+    account, token = "0123456789abcdef" * 2, "cf-test-token-0123456789-0123456789"
+    assert admin.post("/api/hub/pictures/keys", {"account": "nope", "token": token}).status_code == 400
+    r = admin.post("/api/hub/pictures/keys", {"account": f" {account} ", "token": token + "\n"})
+    assert r.get_json() == {"ready": True, "has_account": True, "has_token": True}
+    me = admin.get("/api/hub/me")
+    assert me.get_json()["pictures"]["ready"] and token not in me.get_data(as_text=True) and account not in me.get_data(as_text=True)
+    assert hub.apps["main"].extensions["hq"]["pipeline"].pictures.cloud_keys() == (account, token)     # at once, no restart
+    admin.post("/api/hub/people", {"email": "pat@example.com", "name": "Pat", "password": "pats-password-1", "roles": {"main": "owner"}})
+    pat = Browser(hub)
+    pat.post("/auth/login", {"email": "pat@example.com", "password": "pats-password-1"})
+    assert pat.post("/api/hub/pictures/keys", {"account": account}).status_code == 400
+    assert pat.get("/api/hub/me").get_json()["pictures"] is None
+    assert admin.post("/api/hub/pictures/remove", {}).get_json()["ready"] is False

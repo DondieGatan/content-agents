@@ -20,6 +20,7 @@ from werkzeug.wrappers import Response
 from . import ROOT, create_app, start_ticker
 from .accounts import ROLES, AccountError, Accounts
 from .whatsapp import WhatsAppBot
+from . import pictures
 
 LOCAL = ("127.0.0.1", "::1")
 TEMPLATE_BRAND = {"name": "", "handle": "", "location": "", "voice": "Friendly, clear and short.", "call_to_action": "Follow for more!",
@@ -157,6 +158,7 @@ class Hub:
                 return jsonify(user=None, setup=acc.count() == 0)
             spaces = [dict(w, url="/" if w["slug"] == "main" else f"/w/{w['slug']}/") for w in acc.my_workspaces(u["id"])]
             return jsonify(user=u, workspaces=spaces, whatsapp=self.whatsapp.status() if u["admin"] else {"ready": self.whatsapp.status()["ready"]},
+                           pictures=pictures_status() if u["admin"] else None,
                            roles=list(ROLES))
 
         @hub.post("/auth/setup")
@@ -199,6 +201,38 @@ class Hub:
             else:
                 return jsonify(error="Not found."), 404
             return jsonify(user=acc.user(u["id"]))
+
+        def pictures_status():
+            account, token = pictures.cloudflare_keys(acc)
+            return {"ready": bool(account and token), "has_account": bool(account), "has_token": bool(token)}
+
+        @hub.post("/api/hub/pictures/<step>")
+        def picture_keys(step):
+            need_admin()
+            body = request.get_json(silent=True) or {}
+            if step == "keys":
+                try:
+                    account, token = pictures.clean_cloudflare_keys(body.get("account", ""), body.get("token", ""))
+                except ValueError as exc:
+                    raise AccountError(str(exc)) from None
+                saved = acc.get("cf_keys", {}) or {}
+                saved.update({k: v for k, v in (("account", account), ("token", token)) if v})
+                acc.set("cf_keys", saved)
+                return jsonify(pictures_status())
+            if step == "remove":
+                acc.set("cf_keys", {})
+                return jsonify(pictures_status())
+            if step == "test":                      # one tiny picture: proves the keys work
+                account, token = pictures.cloudflare_keys(acc)
+                if not (account and token):
+                    raise AccountError("Save the Account ID and the token first.")
+                try:
+                    pictures.cloudflare_image(account, token, "a red apple on a white table", size=(256, 256),
+                                              http=self.config.get("HTTP") or pictures.requests)
+                except pictures.ImageUnavailable as exc:
+                    raise AccountError(str(exc)) from None
+                return jsonify(ok=True)
+            return jsonify(error="Not found."), 404
 
         @hub.post("/api/hub/whatsapp/<step>")
         def whatsapp(step):

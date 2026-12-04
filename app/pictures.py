@@ -1,18 +1,22 @@
-"""Picture videos: Gemini makes the pictures, Agent HQ brings them to life and syncs them to the voice.
+"""Picture videos: an image model makes the pictures, Agent HQ brings them to life and syncs them to the voice.
 
 Each scene is one generated picture (a 3D-cartoon style image, the same characters in every scene). Agent HQ then animates it on
 this computer: a slow camera move, the character breathing and bouncing with the loudness of the voice, a mouth that opens and
 closes with the words, sparkles. The voice, captions, music, checks and approval are the same as every other video.
 
-Gemini's image models are not part of Google's free tier (the limit is 0 until billing is switched on for the project behind the
-key). Until then Agent HQ falls back to the 3D studio, so a request never fails: see Pipeline._make_animation."""
+The pictures come from Cloudflare Workers AI (FLUX.2 klein) when its keys are saved: its free plan has a daily allowance, and
+nothing falls through to a paid service. Without those keys Gemini is asked, whose image models are not part of Google's free tier
+(the limit is 0 until billing is switched on for the project behind the key). When neither can make pictures, Agent HQ tells the
+story in the 3D studio, so a request never fails: see Pipeline._make_animation."""
 import base64
 import io
 import json
 import math
+import os
 import random
 import re
 import subprocess
+import time
 
 import cv2
 import numpy as np
@@ -36,7 +40,7 @@ BAD_PROMPT = re.compile(r"\b(nude|naked|gore|blood|weapon|gun|knife|violence|cel
 
 
 class ImageUnavailable(Exception):
-    """Gemini cannot make pictures with this key right now (not on the free tier, quota used up, or no key)."""
+    """No picture can be made right now (no key, not on the free plan, the day's allowance used up, or the service is down)."""
 
 
 def check_plan(raw, brand):
@@ -115,18 +119,92 @@ def _post(model, parts, key, json_mode=False, timeout=180):
     return requests.post(API.format(model), headers={"x-goog-api-key": key}, json=body, timeout=timeout)
 
 
+# ---- Cloudflare Workers AI --------------------------------------------------------------------------------------------------
+CF_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"
+CF_API = "https://api.cloudflare.com/client/v4/accounts/{}/ai/run/" + CF_MODEL
+CF_SIZE = (768, 1344)       # upright 9:16 (both sides in the model's 256-1920 range)
+CF_REF = 511                # a reference picture must be smaller than 512x512
+
+
+def clean_cloudflare_keys(account="", token=""):
+    """The pasted account ID and API token without stray spaces. Raises ValueError for something that cannot be one."""
+    account, token = (re.sub(r"[^\x21-\x7e]", "", str(x or "")) for x in (account, token))
+    if account and not re.fullmatch(r"[0-9a-fA-F]{32}", account):
+        raise ValueError("The Account ID is the 32 letters and digits Cloudflare shows on the Workers AI page.")
+    if token and not re.fullmatch(r"[A-Za-z0-9_\-.]{30,200}", token):
+        raise ValueError("That does not look like a Cloudflare API token.")
+    return account, token
+
+
+def cloudflare_keys(accounts=None):
+    """(account ID, token): what the admin saved on the Account page, else CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN."""
+    saved = (accounts.get("cf_keys", {}) if accounts else None) or {}
+    return (saved.get("account") or os.environ.get("CLOUDFLARE_ACCOUNT_ID", ""),
+            saved.get("token") or os.environ.get("CLOUDFLARE_API_TOKEN", ""))
+
+
+def _small(picture: bytes) -> bytes:
+    img = Image.open(io.BytesIO(picture)).convert("RGB")
+    img.thumbnail((CF_REF, CF_REF), Image.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    return out.getvalue()
+
+
+def cloudflare_image(account, token, prompt, reference=None, size=CF_SIZE, http=requests, wait=3.0) -> bytes:
+    """One picture from FLUX.2 klein. Raises ImageUnavailable with a message the owner can act on (never the token)."""
+    parts = {"prompt": (None, prompt[:2000]), "width": (None, str(size[0])), "height": (None, str(size[1]))}
+    if reference:
+        parts["input_image_0"] = ("reference.png", _small(reference), "image/png")
+    for attempt in range(2):
+        try:
+            r = http.post(CF_API.format(account), headers={"Authorization": f"Bearer {token}"}, files=parts, timeout=180)
+        except requests.RequestException as exc:
+            raise ImageUnavailable(f"Cloudflare could not be reached ({type(exc).__name__})") from None
+        try:
+            data = r.json()
+        except ValueError:
+            data = {}
+        if r.status_code == 200:
+            blob = (data.get("result") or {}).get("image") or data.get("image")
+            if blob:
+                return base64.b64decode(blob)
+            raise ImageUnavailable("Cloudflare sent no picture")
+        errors = [e for e in data.get("errors") or [] if isinstance(e, dict)]
+        codes = {e.get("code") for e in errors}
+        said = " ".join(str(e.get("message", "")) for e in errors)[:160]
+        if 3036 in codes or "daily free allocation" in said:
+            raise ImageUnavailable("Cloudflare's free pictures for today are used up (they come back at midnight UTC)")
+        if r.status_code in (401, 403):
+            raise ImageUnavailable("Cloudflare refused the token: check the Account ID and the token's Workers AI permission")
+        if attempt == 0 and (r.status_code >= 500 or r.status_code == 429):     # busy: once more
+            time.sleep(wait)
+            continue
+        raise ImageUnavailable(f"Cloudflare answered {r.status_code}" + (f": {said}" if said else ""))
+
+
 class Pictures:
-    def __init__(self, api_key="", generate=None, locate=None):
+    def __init__(self, api_key="", generate=None, locate=None, cloudflare=None, http=None):
+        """cloudflare: returns (account ID, token), asked at every use so keys saved a moment ago count."""
         self.api_key, self._generate, self._locate = api_key, generate, locate
+        self._cloudflare, self._http = cloudflare, http or requests
+
+    def cloud_keys(self):
+        account, token = self._cloudflare() if self._cloudflare else ("", "")
+        return (account, token) if account and token else None
 
     @property
     def available(self):
-        return bool(self._generate or self.api_key)
+        return bool(self._generate or self.cloud_keys() or self.api_key)
 
     def image(self, prompt, reference=None) -> bytes:
-        """One picture (PNG/JPEG bytes). With `reference`, Gemini keeps its characters and style. Raises ImageUnavailable."""
+        """One picture (PNG/JPEG bytes). With `reference`, its characters and style are kept. Raises ImageUnavailable."""
         if self._generate:
             return self._generate(prompt, reference)
+        keys = self.cloud_keys()
+        if keys:                      # never on to Gemini from here: with billing on, that would cost money unasked
+            same = " Keep exactly the same characters and art style as image 0." if reference else ""
+            return cloudflare_image(*keys, prompt + same, reference, http=self._http)
         if not self.api_key:
             raise ImageUnavailable("no Gemini key")
         parts = [{"text": prompt + (" Keep exactly the same characters and art style as the reference picture." if reference else "")}]

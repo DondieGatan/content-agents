@@ -141,14 +141,17 @@ teacher cat on a platform at the back reacting with a funny face. Gemini writes 
 is used without it); the cats and the music are your own originals, not anyone else's footage or sounds (add your own tracks to the
 Music shelf for a funk beat).
 
-**AI pictures (Gemini).** Pick *AI pictures* next to *Animate it*, or as Autopilot's style: Gemini plans the story (characters with a
-detailed look, and a picture prompt per scene) and `app/pictures.py` has Gemini's image model make one picture per scene (the first is
-the reference, so the characters stay the same in every picture). Agent HQ then animates each picture on this computer (a slow camera
-move, the character breathing and bouncing with the loudness of the voice, a mouth that opens and closes with the words, sparkles or
-glow), adds a title card, captions, voice and music, and the video waits for your OK like any other. **Gemini's image models are not on
-Google's free tier** (the limit is 0 until billing is switched on for the project behind `GEMINI_API_KEY`: Google AI Studio >
-your project > billing; roughly a few cents a picture). Until then Agent HQ tells the same story in 3D instead, so a request never
-fails; as soon as billing is on, the same button makes picture videos.
+**AI pictures.** Pick *AI pictures* next to *Animate it*, or as Autopilot's style: the story is planned (characters with a
+detailed look, and a picture prompt per scene) and `app/pictures.py` has an image model make one picture per scene (the first is
+the reference, so the characters stay the same). Agent HQ then animates each picture on this computer (a slow camera move, the
+character breathing and bouncing with the loudness of the voice, a mouth that opens and closes with the words, sparkles or glow),
+adds a title card, captions, voice and music, and the video waits for your OK like any other.
+
+The pictures come from **Cloudflare Workers AI** (FLUX.2 klein 4B), which has a free daily allowance: on the *Account* page, under
+*AI pictures*, the admin pastes the Account ID and a Workers AI API token, saves and presses *Test* (or sets
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env`). When the allowance is used up, or the keys are wrong, Agent HQ
+tells the story in 3D instead and never moves on to a paid service. Without Cloudflare keys it asks Gemini, whose image models are
+not on Google's free tier (billing must be switched on for the project behind `GEMINI_API_KEY`).
 
 Nothing you ask for is refused: while a video is being made, the next requests (from the Animate box, "Make one now" or WhatsApp)
 wait in line and start one after another. Autopilot's own daily run has your limits: up to 20 a day, and *Pause at N waiting*

@@ -62,7 +62,7 @@ class Pipeline:
         self.delivery_hooks = []  # told what happened to each upload (the hub tells the owner on WhatsApp)
         self._active_lock = threading.Lock()
         self.active = set()  # posts an agent is working on right now (the manager uses it to tell "slow" from "abandoned")
-        self.pictures = None  # app/pictures.Pictures, set by create_app: Gemini makes the pictures of a picture video
+        self.pictures = None  # app/pictures.Pictures, set by create_app: makes the pictures of a picture video
 
     def zone_name(self):
         return self.store.get_setting("time_zone") or self.brand.get("time_zone") or timezones.DEFAULT
@@ -469,7 +469,7 @@ class Pipeline:
             with self.board.working("toon", f"Picture {i + 1}/{len(seconds)} of #{post_id}"):
                 try:
                     if self.pictures is None or not self.pictures.available:
-                        raise pictures.ImageUnavailable("no Gemini key")
+                        raise pictures.ImageUnavailable("no picture service is set up")
                     img = self.pictures.image(pictures.scene_prompt(plan, i), reference=first)
                     last = img
                     first = first or img
@@ -483,7 +483,7 @@ class Pipeline:
                                 pass
                         if three is None or not studio3d.available():
                             raise
-                        self.store.log("toon", post_id, f"Gemini cannot make pictures ({str(exc)[:90]}): making it in 3D instead", level="warn")
+                        self.store.log("toon", post_id, f"No pictures ({str(exc)[:120]}): making it in 3D instead", level="warn")
                         edit["animation"] = three
                         self.store.update_post(post_id, edit=dict(edit))
                         return three, None

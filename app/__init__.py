@@ -30,7 +30,7 @@ from . import timezones
 from .teamroom import TeamRoom
 from .translator import Translator
 from .voiceover import LANGUAGES, TONES, Echo, VoiceError, kokoro_ready, voice_catalog
-from .pictures import Pictures
+from .pictures import Pictures, cloudflare_keys
 from .store import Store, iso, utcnow
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -151,7 +151,8 @@ def create_app(config=None):
     autopilot = Autopilot(store, board, brand, pipeline, team, cfg["CLOCK"], synchronous=cfg["SYNC"], ask=team._ask)
     learner = Learner(store, brand, cfg["CLOCK"], ask=team._ask if team.engine == "gemini" else None)
     autopilot.learner = learner
-    pipeline.pictures = Pictures(cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_IMAGE"], locate=cfg["LOCATE_MOUTH"])
+    pipeline.pictures = Pictures(cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_IMAGE"], locate=cfg["LOCATE_MOUTH"],
+                                 cloudflare=lambda: cloudflare_keys(accounts), http=cfg["HTTP"])
     pipeline.ear = Transcriber(os.path.join(cfg["DATA_DIR"], "models", "whisper"), transcribe=cfg["TRANSCRIBE"]) if cfg["EAR"] else None
 
     def youtube_stats():   # what the learner reads once a day; None when YouTube is not connected

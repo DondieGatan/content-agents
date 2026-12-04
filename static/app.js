@@ -1453,6 +1453,32 @@ async function loadAccount() {
     }
   } else if (!u.admin) parts.push(el("p", { className: "hint", textContent: "The admin has not set up WhatsApp yet." }));
   wa.replaceChildren(...parts);
+  // AI pictures (Cloudflare): the admin only; saved keys are never sent back to the page
+  $("cfcard").hidden = !u.admin;
+  if (u.admin) {
+    const cf = me.pictures || {};
+    const account = el("input", { type: "text", placeholder: cf.has_account ? "Account ID (saved)" : "Account ID", autocomplete: "off" });
+    const key = el("input", { type: "password", placeholder: cf.has_token ? "API token (saved)" : "API token", autocomplete: "off" });
+    const act = (label, step, done, body) => {
+      const b = el("button", { type: "button", className: "small", textContent: label });
+      b.onclick = async () => {
+        b.disabled = true;
+        try { await hub(`/api/hub/pictures/${step}`, "POST", body ? body() : {}); await loadAccount(); acctMsg(done); }
+        catch (e) { acctMsg(e.message, true); }
+        b.disabled = false;
+      };
+      return b;
+    };
+    const buttons = [act("Save keys", "keys", "Cloudflare keys saved.", () => ({ account: account.value, token: key.value }))];
+    if (cf.ready) buttons.push(act("Test", "test", "It works: Cloudflare made a picture."), act("Remove", "remove", "Cloudflare keys removed."));
+    $("cf").replaceChildren(el("details", { className: "guide", open: !cf.ready },
+      el("summary", { textContent: cf.ready ? "Cloudflare keys (saved)" : "Set up free pictures (once)" }),
+      el("ol", {}, ...["Make a free account at dash.cloudflare.com.",
+        "Open Workers AI, choose Use REST API, then Create a Workers AI API Token.",
+        "Copy the token and the Account ID shown on that page, paste them here, save and press Test."]
+        .map((t) => el("li", { textContent: t }))),
+      account, key, el("div", { className: "rowform" }, ...buttons)));
+  }
   // admin: people and brands
   $("admin").hidden = !u.admin;
   if (u.admin) loadPeople();
