@@ -22,6 +22,7 @@ import threading
 import requests
 
 from . import editor, edit_review, media, montage, music, pictures, studio3d, thumbnail, toon, transcribe, video_editor
+from .buffer import BUFFER_REF, BufferGaveUp
 from .platforms import BOOKED_REF, HELD_REF, INBOX_REF, PLATFORMS, STUDIO_REF
 from .review import review
 from .scheduler import next_slot
@@ -35,6 +36,8 @@ BOOK_AHEAD = timedelta(minutes=15)        # a YouTube time at least this far off
 BOOKED_CHECK = timedelta(minutes=2)       # after the booked time, how long before asking YouTube whether it went public
 BOOKED_ASK_EVERY = timedelta(minutes=10)
 BOOKED_GIVE_UP = timedelta(hours=1)       # still not public by then: tell the owner
+BUFFER_ASK_EVERY = timedelta(minutes=1)
+BUFFER_GIVE_UP = timedelta(hours=2)       # Buffer still has not published it: tell the owner
 MAX_AUTO_FIXES = 2
 MAX_EDIT_FIXES = 2
 MAX_NOTE_CHARS = 300
@@ -63,7 +66,8 @@ class Pipeline:
         self.ear = None     # speech to text (app/transcribe.Transcriber), set by create_app
         self.media_dir, self.clock, self.synchronous = media_dir, clock, synchronous
         self._tick_lock = threading.Lock()
-        self._asked = {}          # booked delivery id -> when YouTube was last asked about it
+        self._asked = {}          # delivery id -> when YouTube (booked) or Buffer (handed over) was last asked about it
+        self.buffer = None        # publishes TikTok with its caption once the owner connects it (app/buffer.py)
         self.delivery_hooks = []  # told what happened to each upload (the hub tells the owner on WhatsApp)
         self._active_lock = threading.Lock()
         self.active = set()  # posts an agent is working on right now (the manager uses it to tell "slow" from "abandoned")
@@ -192,6 +196,8 @@ class Pipeline:
 
     def reject(self, post_id):
         self._need(post_id, "ready_for_approval", "blocked", "scheduled", "failed")
+        if any(self.with_buffer(d) for d in self.store.deliveries_for(post_id)):
+            raise WorkflowError("Buffer is already publishing it on TikTok and I cannot stop that. Delete it on TikTok once it appears.")
         if any(self.booked(d) or d["platform"] == "youtube" and d["status"] == "scheduled" for d in self.store.deliveries_for(post_id)):
             if not self._tick_lock.acquire(timeout=5):     # an upload in flight could book it on YouTube behind our back
                 raise WorkflowError("An upload is running right now. Try again in a minute.")
@@ -229,6 +235,7 @@ class Pipeline:
                 sent += 1
             sent += self._deliver_videos()
             sent += self._check_booked()
+            sent += self._check_buffer()
         finally:
             self._tick_lock.release()
         return sent
@@ -477,17 +484,23 @@ class Pipeline:
         self._produce_video(post_id, True)
 
     def _picture_scenes(self, post_id, plan, edit, seconds, voice):
-        """Gemini makes one picture per scene (the first picture is the reference, so the characters stay the same), then each picture is
-        animated to its voice. When Gemini cannot make pictures (free plan), the story is made in 3D instead: returns (plan, None)."""
-        made, first, last = [], None, None
+        """One picture per scene, with a character sheet (made first) as the reference so the characters stay the same while their poses
+        change, then each picture is animated to its voice. When no pictures can be made, the story is made in 3D: returns (plan, None)."""
+        made, first, last, sheet = [], None, None, None
         env = studio3d.envelope
+        if self.pictures is not None and self.pictures.available:
+            with self.board.working("toon", f"Drawing the characters of #{post_id}"):
+                try:
+                    sheet = self.pictures.image(pictures.sheet_prompt(plan), wide=True)
+                except pictures.ImageUnavailable as exc:   # without a sheet the first scene is the reference
+                    self.store.log("toon", post_id, f"No character sheet ({str(exc)[:120]})", level="warn")
         for i, secs in enumerate(seconds):
             scene = plan["scenes"][i]
             with self.board.working("toon", f"Picture {i + 1}/{len(seconds)} of #{post_id}"):
                 try:
                     if self.pictures is None or not self.pictures.available:
                         raise pictures.ImageUnavailable("no picture service is set up")
-                    img = self.pictures.image(pictures.scene_prompt(plan, i), reference=first)
+                    img = self.pictures.image(pictures.scene_prompt(plan, i), reference=sheet or first, sheet=bool(sheet))
                     last = img
                     first = first or img
                 except pictures.ImageUnavailable as exc:
@@ -739,6 +752,8 @@ class Pipeline:
                 notes.append(f"{name}: already uploaded, it publishes by itself on {at}. To publish sooner, use YouTube Studio")
             elif d and d["status"] == "inbox" and INBOX_REF in (d["ref"] or ""):
                 notes.append(f"{name}: already in your TikTok inbox. Open the TikTok app, tap the notification and press Post")
+            elif d and self.with_buffer(d):
+                notes.append(f"{name}: Buffer already has it and is publishing it")
             elif not self.can_post(p):
                 notes.append(f"{name}: not connected (connect it under Platforms)")
             elif p in self.paused_platforms():
@@ -924,9 +939,55 @@ class Pipeline:
             return now
         return max(now, max(times) + timedelta(hours=gap))
 
+    def poster_for(self, platform):
+        """TikTok goes through Buffer once the owner has connected it (it publishes with the caption); otherwise the usual desk."""
+        if platform == "tiktok" and self.buffer is not None and self.buffer.connected():
+            return self.buffer
+        return self.video_posters.get(platform)
+
+    @staticmethod
+    def with_buffer(d) -> bool:
+        return d["status"] == "inbox" and BUFFER_REF in (d["ref"] or "")
+
+    def _check_buffer(self) -> int:
+        """Videos handed to Buffer that TikTok did not have yet: posted once it does, failed if Buffer gives up."""
+        sent, now = 0, self.clock()
+        for d in self.store.platform_deliveries("tiktok"):
+            if not self.with_buffer(d) or self.buffer is None or not self.buffer.connected():
+                continue
+            if d["id"] in self._asked and now - self._asked[d["id"]] < BUFFER_ASK_EVERY:
+                continue
+            post = self.store.get_post(d["post_id"])
+            if post is None:
+                continue
+            self._asked[d["id"]] = now
+            try:
+                ref = self.buffer.check(d["ref"])
+            except BufferGaveUp as exc:
+                self.store.update_delivery(d["id"], status="failed", error=str(exc)[:300])
+                self.store.log("postie", post["id"], str(exc)[:160], level="error")
+                self._settle(post["id"])
+                self._told(post, "tiktok", "failed", str(exc)[:200])
+                continue
+            except (PostError, OSError, ValueError, KeyError, requests.RequestException):
+                continue      # offline or Buffer is busy: ask again on a later run
+            if ref:
+                self.store.update_delivery(d["id"], status="posted", posted_at=iso(now), ref=ref[:300], error="")
+                self.store.log("postie", post["id"], "Buffer published it on TikTok")
+                self._settle(post["id"])
+                self._told(post, "tiktok", "posted", ref)
+                sent += 1
+            elif d["scheduled_at"] and now - parse_iso(d["scheduled_at"]) >= BUFFER_GIVE_UP:
+                why = "Buffer has not published it yet: look at it in Buffer"
+                if d["error"] != why:
+                    self.store.update_delivery(d["id"], error=why)
+                    self.store.log("postie", post["id"], why, level="error")
+                    self._told(post, "tiktok", "stuck", why)
+        return sent
+
     def can_post(self, platform) -> bool:
         """A live platform client posts only once its account is connected; the practice and webhook posters always can."""
-        poster = self.video_posters.get(platform)
+        poster = self.poster_for(platform)
         if self.by_hand(platform):
             return True
         if poster is not None and hasattr(poster, "auth_url"):
@@ -1014,7 +1075,7 @@ class Pipeline:
                 self._hand_off(post["id"])
                 self._settle(post["id"])
                 continue
-            poster = self.video_posters.get(d["platform"])
+            poster = self.poster_for(d["platform"])
             files = video_files(self.media_dir, post["id"])
             with self.board.working("postie", f"#{post['id']} to {PLATFORMS[d['platform']]}"):
                 self.store.update_delivery(d["id"], attempts=d["attempts"] + 1)
@@ -1036,6 +1097,11 @@ class Pipeline:
                 self._settle(post["id"])
                 self._told(post, d["platform"], "booked", at)
                 sent += 1
+                continue
+            if BUFFER_REF in ref:  # Buffer has it; _check_buffer marks it posted once TikTok does
+                self.store.update_delivery(d["id"], status="inbox", ref=ref[:300], error="")
+                self.store.log("postie", post["id"], "Handed to Buffer, which is publishing it on TikTok")
+                self._settle(post["id"])
                 continue
             if INBOX_REF in ref:   # a TikTok draft: it is not on the profile until the owner posts it in the app
                 self.store.update_delivery(d["id"], status="inbox", ref=ref[:300], error="")

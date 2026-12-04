@@ -317,17 +317,21 @@ class WhatsAppBot:
             body = (f"📥 {what} is in your TikTok inbox, not public yet. Open the TikTok app, tap *Inbox*, tap the notification "
                     "and press *Post*." + (" TikTok does not take the caption with a draft: copy the next message and paste it." if caption else ""))
         elif outcome == "stuck":
-            body = f"⚠️ {what} was booked on YouTube, but {detail}."
+            body = (f"⚠️ {what} was booked on YouTube, but {detail}." if platform == "youtube"
+                    else f"⚠️ {what} is not on {name} yet: {detail}.")
         elif outcome == "booked":
             body = (f"🗓️ {what} is on YouTube, private for now. YouTube publishes it on *{detail}* by itself, "
                     "even if the computer is off.")
         elif outcome == "failed":
             body = f"⚠️ {what} did not upload to {name}: {detail}\nWrite *upload {post['id']} to {platform}* to try again."
         else:
-            url = ""
+            url, link = "", detail.startswith("https://")     # Buffer hands back the video's own address
             if platform == "youtube" and detail.startswith("youtube:"):
                 url = "\nhttps://youtube.com/shorts/" + detail.split()[0].split(":", 1)[1]
-            body = f"✅ {what} is uploaded to {name}" + (" (public)" if " public" in f" {detail}" or "PUBLIC" in detail else "") + "." + url
+            elif link:
+                url = "\n" + detail.split()[0]
+            public = link or " public" in f" {detail}" or "PUBLIC" in detail
+            body = f"✅ {what} is uploaded to {name}" + (" (public)" if public else "") + "." + url
         for wa_id in self.accounts.chats_for(slug):
             if self._open(wa_id):
                 self.text(wa_id, body)

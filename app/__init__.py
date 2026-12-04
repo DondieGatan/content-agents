@@ -17,6 +17,7 @@ from .agents import AGENTS, AgentBoard
 from .captioner import Captioner
 from . import montage, music
 from .autopilot import Autopilot
+from .buffer import Buffer
 from .learning import Learner
 from .transcribe import Transcriber
 from .notify import Notifier
@@ -134,6 +135,9 @@ def create_app(config=None):
                         echo=echo)
     library = music.Library(store, os.path.join(cfg["DATA_DIR"], "music"))
     pipeline.music = library
+    buffer = Buffer(store, http=http, sleep=(lambda s: None) if cfg["SYNC"] else time.sleep)
+    if mode == "live":
+        pipeline.buffer = buffer
     if not cfg["SYNC"]:   # make the built-in tracks' previews ahead, so the first ▶ plays at once
         def warm():
             for key in music.BUILTIN:
@@ -266,6 +270,7 @@ def create_app(config=None):
             platforms[key] = {"label": label, "connected": bool(conn), "account": conn["account"] if conn else "",
                               "configured": clients[key].configured, "paused": paused.get(key, ""),
                               "mode": mode, "redirect_uri": clients[key].redirect_uri, "privacy": clients[key].privacy}
+        platforms["tiktok"]["buffer"] = buffer.status()
         return jsonify(
             brand={"name": brand["name"], "handle": brand["handle"], "slots": brand["slots"], "daily_cap": brand["daily_cap"],
                    "max_seconds": brand.get("video", {}).get("max_seconds", 60),
@@ -383,6 +388,20 @@ def create_app(config=None):
         set_keys(clients[platform], key_id, secret)
         store.log("postie", None, f"Owner added the {PLATFORMS[platform]} app keys")
         return jsonify(ok=True, configured=clients[platform].configured)
+
+    @app.post("/api/platforms/tiktok/buffer")
+    @guarded
+    def connect_buffer():
+        name = buffer.connect((request.get_json(silent=True) or {}).get("key", ""))
+        store.log("postie", None, f"TikTok now goes through Buffer ({name}): public, with the caption and hashtags")
+        return jsonify(buffer.status())
+
+    @app.post("/api/platforms/tiktok/buffer/remove")
+    @guarded
+    def remove_buffer():
+        buffer.forget()
+        store.log("postie", None, "Buffer disconnected: TikTok goes through the TikTok app connection again")
+        return jsonify(buffer.status())
 
     @app.post("/api/settings/upload_gap")
     @guarded

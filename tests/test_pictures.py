@@ -70,7 +70,8 @@ def test_a_picture_video_is_made_from_generated_pictures_in_the_same_style(make_
     p = post_of(local(app), pid)
     assert p["status"] == "ready_for_approval", (p["status"], p["error"])
     assert p["edit"]["animation"]["engine"] == "pictures" and p["edit"]["montage"]["report"]["animated"] is True
-    assert [a[1] for a in asked] == [False, True, True]                  # the first picture is the reference for the others
+    assert [a[1] for a in asked] == [False, True, True, True]            # a character sheet first, the reference for every scene
+    assert "Character reference sheet: exactly 2" in asked[0][0]
     assert all(pictures.STYLE[:20] in a[0] and "Brock:" in a[0] and "Cara:" in a[0] for a in asked)
     info = media.probe(app.extensions["hq"]["media_dir"] + f"/{pid}_video.mp4")
     assert (info["width"], info["height"]) == (1080, 1920) and info["has_audio"]
@@ -103,14 +104,14 @@ def test_a_later_picture_that_fails_reuses_the_previous_one(make_app, clock):
 
     def flaky(prompt, reference):
         calls.append(1)
-        if len(calls) == 2:
+        if len(calls) == 3:                                              # the sheet, scene 1, then this one fails
             raise pictures.ImageUnavailable("busy")
         return png()
 
     app = make_app(GENERATE_VOICE=lambda text: tone(1.0), GENERATE_IMAGE=flaky, LOCATE_MOUTH=lambda img, look: None)
     pid = app.extensions["hq"]["pipeline"].submit_animation("", "", PLAN, ["youtube"])
     p = post_of(local(app), pid)
-    assert p["status"] == "ready_for_approval" and p["edit"]["animation"]["engine"] == "pictures" and len(calls) == 3
+    assert p["status"] == "ready_for_approval" and p["edit"]["animation"]["engine"] == "pictures" and len(calls) == 4
 
 
 class Cloud:
@@ -140,6 +141,16 @@ def test_cloudflare_makes_the_picture_with_a_small_reference():
     maker.image("the cat again", reference=png())
     files = http.calls[1][2]
     assert max(Image.open(io.BytesIO(files["input_image_0"][1])).size) < 512 and "image 0" in files["prompt"][1]
+
+
+def test_a_character_sheet_is_wide_and_gives_the_looks_but_not_the_pose():
+    http = Cloud((200, PICTURE), (200, PICTURE), (400, {"errors": [{"message": "Your output has been flagged"}]}), (200, PICTURE))
+    maker = pictures.Pictures(cloudflare=lambda: (ACCOUNT, TOKEN), http=http)
+    maker.image("the sheet", wide=True)
+    assert (http.calls[0][2]["width"][1], http.calls[0][2]["height"][1]) == ("1344", "768")
+    maker.image("they walk", reference=png(), sheet=True)
+    assert "not their pose" in http.calls[1][2]["prompt"][1]
+    assert maker.image("seen from behind") == b"the-picture" and len(http.calls) == 4      # flagged once: asked again
 
 
 def test_cloudflare_trouble_is_explained_and_never_leads_to_gemini(monkeypatch):

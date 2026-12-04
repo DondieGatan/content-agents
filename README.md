@@ -91,6 +91,7 @@ back first, improved by the team.
   off does not touch videos already booked. TikTok has no such booking: it still goes to the TikTok inbox when the computer is on.
 - Until TikTok reviews the app it only lets it post straight to private accounts, so for a public account Agent HQ sends the video
   to the owner's **TikTok inbox** instead ("Upload to TikTok"): open TikTok, tap the notification, paste the caption, Post.
+  The inbox cannot carry a caption; for TikTok to publish with the caption and hashtags, connect **Buffer** (below).
   Until Google reviews the app, YouTube keeps its uploads private.
 - When a video is posted everywhere it is marked **done** and its big files are deleted (the thumbnail and the links stay); done
   and rejected posts move under small links, and **Remove** deletes one from Agent HQ (nothing on TikTok or YouTube changes).
@@ -147,8 +148,9 @@ is used without it); the cats and the music are your own originals, not anyone e
 Music shelf for a funk beat).
 
 **AI pictures.** Pick *AI pictures* next to *Animate it*, or as Autopilot's style: the story is planned (characters with a
-detailed look, and a picture prompt per scene) and `app/pictures.py` has an image model make one picture per scene (the first is
-the reference, so the characters stay the same). Agent HQ then animates each picture on this computer (a slow camera move, the
+detailed look, and a picture prompt per scene) and `app/pictures.py` has an image model draw a character sheet (everyone standing on an
+empty background) and then one picture per scene with the sheet as the reference, so the characters stay the same while their
+poses change. Agent HQ then animates each picture on this computer (a slow camera move, the
 character breathing and bouncing with the loudness of the voice, a mouth that opens and closes with the words, sparkles or glow),
 adds a title card, captions, voice and music, and the video waits for your OK like any other.
 
@@ -252,6 +254,19 @@ database and never appear in responses or logs.
   account owner), which is the default here (`TIKTOK_PRIVACY`). Public posting needs TikTok's audit, whose rules also cover how the
   posting screen must look.
 
+### TikTok with the caption, through Buffer (free)
+
+TikTok's own connection can only leave a draft without a caption (or post privately) until TikTok reviews the app. Buffer's TikTok
+connection is reviewed, so with `VIDEO_POSTING=live` an approved video can go out public, with its caption and hashtags, by itself:
+
+1. Make a free account at buffer.com, verify the email, and connect your TikTok as a channel.
+2. In Buffer open Settings, API (publish.buffer.com/settings/api) and create a key with all its permissions.
+3. In Agent HQ, under Platforms, TikTok, open the Buffer guide and paste the key. It stays in the local database.
+
+Agent HQ uploads the video file to Buffer and asks it to publish at once (or at the post's own time), then follows it until TikTok has
+it, and says so on WhatsApp. Once Buffer has a video, rejecting it here cannot stop it. Buffer disconnected: TikTok goes back to the
+TikTok app connection. "Post TikTok from TikTok Studio" takes priority over both. Your Buffer plan's own limits apply.
+
 ## What is enforced (and tested)
 
 - Nothing posts without a person's approval; Judge re-checks the text at approval time, and a video only reaches approval after Proof passes the edit.
@@ -286,5 +301,6 @@ new agent or change the brand file; a test checks that the agent files and the d
 
 On WhatsApp write `upload`, `upload 14`, `upload it to tiktok` or `upload 14 to youtube`. The video is sent right away to the
 platforms you name (all of its own when you name none), and a message says where it ended up. Naming one platform never sends
-the others. Until TikTok has reviewed your app, a TikTok upload lands in your TikTok inbox: open the app and press Post.
+the others. With Buffer connected TikTok publishes it with the caption. Otherwise, until TikTok has reviewed your app, a TikTok
+upload lands in your TikTok inbox: open the app and press Post.
 (The "Post TikTok from TikTok Studio" switch under Schedule must be off.)

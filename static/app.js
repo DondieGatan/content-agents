@@ -375,6 +375,7 @@ const SETUP = {
 
 function platformState(p) {
   if (p.paused) return ["Paused", "warn"];
+  if (p.buffer && p.buffer.connected) return p.mode === "live" ? ["Through Buffer", "on"] : ["Buffer, test run", "warn"];
   if (p.connected) return p.mode === "live" ? ["Connected", "on"] : ["Connected, test run", "warn"];
   if (p.configured) return ["Ready to connect", "warn"];
   return ["Not connected", ""];
@@ -382,6 +383,9 @@ function platformState(p) {
 
 function platformNote(key, p) {
   const name = PLAT[key];
+  if (p.buffer && p.buffer.connected) return p.mode === "live"
+    ? `Approved videos are published by Buffer as ${p.buffer.account}, public, with the caption and hashtags.`
+    : `Buffer is connected, but VIDEO_POSTING is "${p.mode}", so nothing is sent. Set VIDEO_POSTING=live in .env.`;
   if (p.connected && p.mode === "live") return `Posting as ${p.account}.`;
   if (p.connected) return `Connected as ${p.account}, but VIDEO_POSTING is "${p.mode}", so nothing is sent to ${name}. Set VIDEO_POSTING=live in .env.`;
   if (p.configured) return `The app keys are set. Press Connect to sign in to ${name}.`;
@@ -433,6 +437,42 @@ function setupGuide(key, p) {
     el("p", { className: "limit", textContent: g.limit }));
 }
 
+// TikTok with its caption: TikTok's own connection can only leave a draft, so a free Buffer account publishes it
+function bufferPanel(p) {
+  const msg = el("p", { className: "msg", role: "status" });
+  const done = async (text) => { msg.textContent = text; msg.className = "msg ok"; $("platforms").dataset.sig = ""; await refresh(true); };
+  const fail = (e) => { msg.textContent = e.message; msg.className = "msg err"; };
+  if (p.buffer.connected) {
+    const off = el("button", { type: "button", className: "small", textContent: "Disconnect Buffer" });
+    off.onclick = async () => {
+      off.disabled = true;
+      try { await api("/api/platforms/tiktok/buffer/remove", "POST"); off.blur(); await done("Buffer disconnected."); }
+      catch (e) { fail(e); off.disabled = false; }
+    };
+    return el("div", {}, el("div", { className: "row" }, off), msg);
+  }
+  // "new-password": a browser ignores "off" on these and would fill a saved password into the box, then send it to Buffer
+  const keyBox = el("input", { type: "password", autocomplete: "new-password", spellcheck: false, "aria-label": "Buffer API key", placeholder: "Buffer API key" });
+  const save = el("button", { type: "submit", className: "small primary", textContent: "Connect Buffer" });
+  const form = el("form", { className: "keyform" }, el("label", {}, "API key", keyBox), save, msg);
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    save.disabled = true;
+    try { await api("/api/platforms/tiktok/buffer", "POST", { key: keyBox.value }); keyBox.value = ""; save.blur(); keyBox.blur(); await done("Connected."); }
+    catch (e) { fail(e); }
+    finally { save.disabled = false; }
+  };
+  return el("details", { className: "guide" },
+    el("summary", { textContent: "Publish TikTok with the caption automatically (free, through Buffer)" }),
+    el("ol", {},
+      el("li", {}, "Make a free account at ", el("a", { href: "https://buffer.com", target: "_blank", rel: "noopener", textContent: "buffer.com" }), " and verify your email."),
+      el("li", {}, "In Buffer, connect your TikTok account as a channel."),
+      el("li", {}, "Open ", el("a", { href: "https://publish.buffer.com/settings/api", target: "_blank", rel: "noopener", textContent: "Buffer's API settings" }),
+        " and create a key with all its permissions switched on."),
+      el("li", {}, "Paste the key here. It stays on this computer and is never shown again:", form)),
+    el("p", { className: "limit", textContent: "Switch “Post TikTok from TikTok Studio” off under Schedule, or it takes priority." }));
+}
+
 function renderPlatforms(m) {
   const box = $("platforms");
   const sig = JSON.stringify(m.platforms);
@@ -464,7 +504,13 @@ function renderPlatforms(m) {
       b.onclick = () => act(b, `/api/platforms/${key}/resume`, null, msg); buttons.append(b);
     }
     if (buttons.childNodes.length) row.append(buttons);
-    if (!p.connected) {
+    if (p.buffer) {
+      const panel = bufferPanel(p);
+      panel.dataset.key = "buffer";
+      if (open.has("buffer")) panel.open = true;
+      row.append(panel);
+    }
+    if (!p.connected && !(p.buffer && p.buffer.connected)) {
       const guide = setupGuide(key, p);
       guide.dataset.key = key;
       if (open.has(key)) guide.open = true;
@@ -618,9 +664,12 @@ function videoCard(p, full) {
   if (p.error && ["blocked", "failed"].includes(p.status)) body.append(el("div", { className: "issues", textContent: p.error }));
   const due = (d) => d.status === "inbox" && /TikTok Studio/.test(d.ref || "") && d.scheduled_at && new Date(d.scheduled_at) <= new Date();
   const booked = (d) => d.status === "inbox" && /booked on YouTube/.test(d.ref || "");
+  const buffered = (d) => d.status === "inbox" && /handed to Buffer/.test(d.ref || "");
   (p.deliveries || []).forEach((d) => body.append(booked(d) ? el("div", { className: "deliv scheduled" },
     el("b", { textContent: PLAT[d.platform] }), ` uploaded, YouTube publishes it ${when.format(new Date(d.scheduled_at))}${d.error ? ": " + d.error : ""}`,
     " · ", el("a", { href: `https://studio.youtube.com/video/${(d.ref || "").split(" ")[0].split(":")[1]}/edit`, target: "_blank", rel: "noopener", textContent: "open YouTube Studio" }))
+    : buffered(d) ? el("div", { className: "deliv scheduled" }, el("b", { textContent: PLAT[d.platform] }),
+      ` handed to Buffer, which is publishing it${d.error ? ": " + d.error : ""}`)
     : el("div", { className: `deliv ${d.status}` },
     el("b", { textContent: PLAT[d.platform] }),
     ` ${d.status === "inbox" ? /held until/.test(d.ref || "") ? "held until you say upload" : (/TikTok Studio/.test(d.ref || "") ? (due(d) ? "is waiting for you to post it in TikTok Studio, due since" : "to schedule in TikTok Studio") : "waiting in your TikTok inbox") : d.status}${d.posted_at ? " " + when.format(new Date(d.posted_at)) : d.scheduled_at && !/held until/.test(d.ref || "") ? (due(d) ? " " : " for ") + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`,
@@ -1478,12 +1527,15 @@ async function loadAccount() {
     const cf = me.pictures || {};
     const account = el("input", { type: "text", placeholder: cf.has_account ? "Account ID (saved)" : "Account ID", autocomplete: "off" });
     const key = el("input", { type: "password", placeholder: cf.has_token ? "API token (saved)" : "API token", autocomplete: "off" });
+    // the answer shows inside this card: the page's own message line is far below it, out of sight
+    const say = (t, bad) => { $("cfmsg").textContent = t; $("cfmsg").className = "msg" + (bad ? " err" : " ok"); };
     const act = (label, step, done, body) => {
       const b = el("button", { type: "button", className: "small", textContent: label });
       b.onclick = async () => {
         b.disabled = true;
-        try { await hub(`/api/hub/pictures/${step}`, "POST", body ? body() : {}); await loadAccount(); acctMsg(done); }
-        catch (e) { acctMsg(e.message, true); }
+        say("");
+        try { await hub(`/api/hub/pictures/${step}`, "POST", body ? body() : {}); await loadAccount(); say(done); }
+        catch (e) { say(`Not saved or not working: ${e.message}`, true); }
         b.disabled = false;
       };
       return b;

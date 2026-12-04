@@ -113,6 +113,14 @@ def scene_prompt(plan, index):
     return f"{STYLE}. Characters: {cast}. Scene: {plan['scenes'][index]['image']}"
 
 
+def sheet_prompt(plan):
+    """The character sheet: everyone standing on an empty background. As the reference it carries the looks without a scene's poses."""
+    cast = "; ".join(f"({i + 1}) {c['name']}: {c['look']}" for i, c in enumerate(plan["characters"]))
+    style = STYLE.replace("vertical 9:16 composition, ", "")
+    return (f"{style}. Character reference sheet: exactly {len(plan['characters'])} full-body character(s) standing side by side in one "
+            f"straight row, front view, arms relaxed, plain empty light grey background, no props, no scenery. Characters: {cast}")
+
+
 def _post(model, parts, key, json_mode=False, timeout=180):
     body = {"contents": [{"parts": parts}], "generationConfig": ({"responseMimeType": "application/json", "temperature": 0.2} if json_mode
                                                                   else {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": "9:16"}})}
@@ -177,7 +185,7 @@ def cloudflare_image(account, token, prompt, reference=None, size=CF_SIZE, http=
             raise ImageUnavailable("Cloudflare's free pictures for today are used up (they come back at midnight UTC)")
         if r.status_code in (401, 403):
             raise ImageUnavailable("Cloudflare refused the token: check the Account ID and the token's Workers AI permission")
-        if attempt == 0 and (r.status_code >= 500 or r.status_code == 429):     # busy: once more
+        if attempt == 0 and (r.status_code >= 500 or r.status_code == 429 or "flagged" in said):    # busy or a false alarm: once more
             time.sleep(wait)
             continue
         raise ImageUnavailable(f"Cloudflare answered {r.status_code}" + (f": {said}" if said else ""))
@@ -197,17 +205,21 @@ class Pictures:
     def available(self):
         return bool(self._generate or self.cloud_keys() or self.api_key)
 
-    def image(self, prompt, reference=None) -> bytes:
-        """One picture (PNG/JPEG bytes). With `reference`, its characters and style are kept. Raises ImageUnavailable."""
+    def image(self, prompt, reference=None, sheet=False, wide=False) -> bytes:
+        """One picture (PNG/JPEG bytes). With `reference`, its characters and style are kept; `sheet` says the reference is a character
+        sheet, so only the designs are taken from it. `wide` asks for a landscape picture. Raises ImageUnavailable."""
+        keep = ""
+        if reference:
+            keep = (" Take only the character designs from image 0, not their pose, positions or background." if sheet
+                    else " Keep exactly the same characters and art style as image 0.")
         if self._generate:
             return self._generate(prompt, reference)
         keys = self.cloud_keys()
         if keys:                      # never on to Gemini from here: with billing on, that would cost money unasked
-            same = " Keep exactly the same characters and art style as image 0." if reference else ""
-            return cloudflare_image(*keys, prompt + same, reference, http=self._http)
+            return cloudflare_image(*keys, prompt + keep, reference, size=CF_SIZE[::-1] if wide else CF_SIZE, http=self._http)
         if not self.api_key:
             raise ImageUnavailable("no Gemini key")
-        parts = [{"text": prompt + (" Keep exactly the same characters and art style as the reference picture." if reference else "")}]
+        parts = [{"text": prompt + keep.replace("image 0", "the reference picture")}]
         if reference:
             parts.insert(0, {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(reference).decode()}})
         why = ""
