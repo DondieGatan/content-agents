@@ -275,6 +275,7 @@ def create_app(config=None):
                                  "short": timezones.short_label(pipeline.zone_name()), "offset": timezones.ZONES[pipeline.zone_name()][1]},
                    "time_zones": timezones.listing(), "post_on_approve": pipeline.post_on_approve(),
                    "upload_gap_hours": pipeline.upload_gap(), "tiktok_by_hand": pipeline.tiktok_by_hand(),
+                   "youtube_books": pipeline.youtube_books(), "youtube_can_book": bool(getattr(pipeline.video_posters.get("youtube"), "can_book", False)),
                    "notify": notifier.on},
             autopilot=autopilot.status(), music=library.catalog(),
             learning={"lessons": len(learner.lessons()), "decisions": learner._count()},
@@ -515,6 +516,15 @@ def create_app(config=None):
         store.set_setting("post_on_approve", on)
         store.log("clock", None, "Approved videos now go out right away" if on else "Approved videos now wait for the posting times")
         return jsonify(post_on_approve=on)
+
+    @app.post("/api/settings/youtube_books")
+    @guarded
+    def set_youtube_books():
+        on = bool((request.get_json(silent=True) or {}).get("on"))
+        store.set_setting("youtube_books", on)
+        store.log("postie", None, "YouTube: later videos are uploaded early and YouTube publishes them at their time" if on
+                  else "YouTube: videos are uploaded when their time comes (this computer must be on). Already booked ones stay booked")
+        return jsonify(youtube_books=on)
 
     @app.post("/api/team/auto")
     @guarded

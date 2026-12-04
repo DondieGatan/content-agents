@@ -41,6 +41,7 @@ TT_INIT = "https://open.tiktokapis.com/v2/post/publish/video/init/"
 HELD_REF = "held until you say upload"
 STUDIO_REF = "waiting for you to schedule it in TikTok Studio on the web (tiktok.com/tiktokstudio/upload) for this time"
 INBOX_REF = "sent to your TikTok inbox: open TikTok, tap the notification and Post it (paste the caption)"
+BOOKED_REF = "booked on YouTube: it publishes by itself, even with this computer off"
 TT_INBOX_INIT = "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"   # "Upload to TikTok": a draft in the owner's TikTok inbox
 TT_STATUS = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
 TT_SCOPES = "user.info.basic,video.publish,video.upload"
@@ -160,13 +161,22 @@ class YouTube:
         self.store.save_connection("youtube", data, conn["account"])
         return data["access_token"]
 
-    def post(self, post, platform, brand, files) -> str:
+    @property
+    def can_book(self):
+        """YouTube's own timer only ever makes a video public, so it is used only when public is what was asked for."""
+        return self.privacy == "public"
+
+    def post(self, post, platform, brand, files, publish_at=None) -> str:
+        """Uploads the video. With publish_at (UTC, ISO) it goes up private and YouTube makes it public at that moment itself."""
         text = post["seo"]["youtube"]
         token = self._token()
         size = os.path.getsize(files["video"])
+        status = {"privacyStatus": self.privacy, "selfDeclaredMadeForKids": False}
+        if publish_at:
+            status.update(privacyStatus="private", publishAt=publish_at)
         meta = {"snippet": {"title": text["title"], "description": text["description"], "tags": text.get("tags", []),
                             "categoryId": self.category},
-                "status": {"privacyStatus": self.privacy, "selfDeclaredMadeForKids": False}}
+                "status": status}
         r = self.http.post(YT_UPLOAD, params={"uploadType": "resumable", "part": "snippet,status"}, data=json.dumps(meta),
                            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=UTF-8",
                                     "X-Upload-Content-Type": "video/mp4", "X-Upload-Content-Length": str(size)}, timeout=30)
@@ -187,7 +197,30 @@ class YouTube:
                 note = " (thumbnail not set: custom thumbnails need a verified channel)"
         if files.get("captions") and os.path.exists(files["captions"]):
             note += self._captions(token, video_id, files["captions"], (post.get("edit") or {}).get("transcript", {}).get("language") or "en")
-        return f"youtube:{video_id} {self.privacy}{note}"
+        return f"youtube:{video_id} {BOOKED_REF if publish_at else self.privacy}{note}"
+
+    def video_status(self, video_id):
+        """{"privacy", "publish_at"} of our own video, or None when YouTube no longer has it."""
+        r = self.http.get(YT_VIDEOS, params={"part": "status", "id": video_id},
+                          headers={"Authorization": f"Bearer {self._token()}"}, timeout=20)
+        if r.status_code != 200:
+            raise PostError("YouTube would not say how the video is: " + _safe(r))
+        items = r.json().get("items") or []
+        if not items:
+            return None
+        status = items[0].get("status") or {}
+        return {"privacy": status.get("privacyStatus", ""), "publish_at": status.get("publishAt", "")}
+
+    def unbook(self, video_id):
+        """Takes the publish time off a booked video: it stays on the channel as private. Leaving publishAt out removes it."""
+        r = self.http.put(YT_VIDEOS, params={"part": "status"},
+                          data=json.dumps({"id": video_id, "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False}}),
+                          headers={"Authorization": f"Bearer {self._token()}", "Content-Type": "application/json; charset=UTF-8"},
+                          timeout=30)
+        if r.status_code == 404:
+            return      # already deleted on YouTube: nothing will be published
+        if r.status_code != 200:
+            raise PostError("YouTube would not cancel the publish time: " + _safe(r))
 
     def _captions(self, token, video_id, path, language):
         """Subtitles from Proof's listening, added to the video. A missing permission is a note, never a failed post."""

@@ -27,6 +27,7 @@ import requests
 
 from . import media, wa_brain
 from .accounts import RANK
+from .platforms import BOOKED_REF
 from .store import parse_iso
 
 GRAPH = "https://graph.facebook.com/v21.0"
@@ -315,6 +316,11 @@ class WhatsAppBot:
             caption = (((post.get("seo") or {}).get("tiktok") or {}).get("caption") or "").strip()
             body = (f"📥 {what} is in your TikTok inbox, not public yet. Open the TikTok app, tap *Inbox*, tap the notification "
                     "and press *Post*." + (" TikTok does not take the caption with a draft: copy the next message and paste it." if caption else ""))
+        elif outcome == "stuck":
+            body = f"⚠️ {what} was booked on YouTube, but {detail}."
+        elif outcome == "booked":
+            body = (f"🗓️ {what} is on YouTube, private for now. YouTube publishes it on *{detail}* by itself, "
+                    "even if the computer is off.")
         elif outcome == "failed":
             body = f"⚠️ {what} did not upload to {name}: {detail}\nWrite *upload {post['id']} to {platform}* to try again."
         else:
@@ -743,7 +749,8 @@ class WhatsAppBot:
         rows = []
         for p in store.posts_in(("scheduled",)):
             for d in store.deliveries_for(p["id"]):
-                if d["status"] == "scheduled" and d.get("scheduled_at"):
+                booked = d["status"] == "inbox" and BOOKED_REF in (d.get("ref") or "")
+                if (d["status"] == "scheduled" or booked) and d.get("scheduled_at"):
                     rows.append((d["scheduled_at"], p, d["platform"]))
             if p.get("kind") == "photo" and p.get("scheduled_at"):
                 rows.append((p["scheduled_at"], p, "instagram"))

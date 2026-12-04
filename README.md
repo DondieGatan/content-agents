@@ -84,6 +84,11 @@ back first, improved by the team.
 
 - **Upload as soon as I approve** sends a video right away to each connected platform; **Space uploads at least N hours apart**
   queues the next one on the same platform until N hours after the last.
+- **Let YouTube publish later videos itself** (on by default, needs `VIDEO_POSTING=live` and `YOUTUBE_PRIVACY=public`): a video
+  due in 15 minutes or more is uploaded right away as private with its publish time, and YouTube makes it public then, so the
+  computer may be off. Agent HQ checks afterwards before it marks it posted. Rejecting it takes the publish time off (the video
+  stays on the channel as private). To move or publish a booked video, use YouTube Studio. Pausing YouTube or turning the switch
+  off does not touch videos already booked. TikTok has no such booking: it still goes to the TikTok inbox when the computer is on.
 - Until TikTok reviews the app it only lets it post straight to private accounts, so for a public account Agent HQ sends the video
   to the owner's **TikTok inbox** instead ("Upload to TikTok"): open TikTok, tap the notification, paste the caption, Post.
   Until Google reviews the app, YouTube keeps its uploads private.

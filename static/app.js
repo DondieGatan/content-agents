@@ -251,7 +251,7 @@ function renderTop(m) {
 }
 
 function renderSchedule(b) {
-  const box = $("schedule"), sig = JSON.stringify([b.slots, b.platform_slots, b.platform_caps, b.daily_cap, b.time_zone, b.post_on_approve, b.upload_gap_hours, b.tiktok_by_hand]);
+  const box = $("schedule"), sig = JSON.stringify([b.slots, b.platform_slots, b.platform_caps, b.daily_cap, b.time_zone, b.post_on_approve, b.upload_gap_hours, b.tiktok_by_hand, b.youtube_books, b.youtube_can_book]);
   if (box.dataset.sig === sig || box.contains(document.activeElement) && ["SELECT", "INPUT"].includes(document.activeElement.tagName)) return;
   box.dataset.sig = sig;
   const tz = b.time_zone || { name: "Asia/Manila", short: "Manila", label: "Philippines: Manila (UTC+8)" };
@@ -304,6 +304,21 @@ function renderSchedule(b) {
       return el("label", { className: "switch postnow" }, box3, el("span", { className: "track", "aria-hidden": "true" }),
         el("span", { className: "sw-text" }, el("b", { textContent: "Post TikTok from TikTok Studio" }),
           el("small", { textContent: "Public posts on schedule without TikTok's app review: the video waits here until it is scheduled there" })));
+    })(),
+    (() => {
+      const box4 = el("input", { type: "checkbox", id: "ytbooks", checked: !!b.youtube_books });
+      box4.onchange = async () => {
+        try {
+          await api("/api/settings/youtube_books", "POST", { on: box4.checked });
+          tzmsg.textContent = box4.checked ? "Videos for later are now uploaded early, and YouTube publishes them at their time."
+            : "YouTube videos are now uploaded when their time comes, so this computer must be on. Booked ones stay booked."; tzmsg.className = "msg ok";
+          await refresh(true);
+        } catch (e) { tzmsg.textContent = e.message; tzmsg.className = "msg err"; box4.checked = !box4.checked; }
+      };
+      return el("label", { className: "switch postnow" }, box4, el("span", { className: "track", "aria-hidden": "true" }),
+        el("span", { className: "sw-text" }, el("b", { textContent: "Let YouTube publish later videos itself" }),
+          el("small", { textContent: b.youtube_can_book ? "Uploaded early, public at the booked time, even with this computer off"
+            : "Needs YouTube posting set to live and public" })));
     })(),
     (() => {
       const gap = el("input", { type: "number", min: 0, max: 24, step: 0.5, value: b.upload_gap_hours || 0, className: "num", id: "uploadgap" });
@@ -551,7 +566,7 @@ function postedForm(p, msg) {
   });
   const save = el("button", { type: "submit", className: "small primary", textContent: "Mark as posted" });
   const form = el("form", { className: "postedform" },
-    el("p", { className: "when", textContent: `This stops the schedule (nothing will be sent) and marks it as posted. Paste the ${open.length === 1 ? "link if you want it" : "links if you want them"} on the card.` }),
+    el("p", { className: "when", textContent: `${(p.deliveries || []).some((d) => /booked on YouTube/.test(d.ref || "")) ? "A video booked on YouTube still publishes by itself. " : ""}This stops the schedule (nothing will be sent) and marks it as posted. Paste the ${open.length === 1 ? "link if you want it" : "links if you want them"} on the card.` }),
     ...fields, el("div", { className: "row" }, save));
   form.onsubmit = (ev) => {
     ev.preventDefault();
@@ -602,7 +617,11 @@ function videoCard(p, full) {
   if (notes.length) body.append(el("div", { className: "when", textContent: `Proof notes: ${notes.map((i) => i.message).join(" ")}` }));
   if (p.error && ["blocked", "failed"].includes(p.status)) body.append(el("div", { className: "issues", textContent: p.error }));
   const due = (d) => d.status === "inbox" && /TikTok Studio/.test(d.ref || "") && d.scheduled_at && new Date(d.scheduled_at) <= new Date();
-  (p.deliveries || []).forEach((d) => body.append(el("div", { className: `deliv ${d.status}` },
+  const booked = (d) => d.status === "inbox" && /booked on YouTube/.test(d.ref || "");
+  (p.deliveries || []).forEach((d) => body.append(booked(d) ? el("div", { className: "deliv scheduled" },
+    el("b", { textContent: PLAT[d.platform] }), ` uploaded, YouTube publishes it ${when.format(new Date(d.scheduled_at))}${d.error ? ": " + d.error : ""}`,
+    " · ", el("a", { href: `https://studio.youtube.com/video/${(d.ref || "").split(" ")[0].split(":")[1]}/edit`, target: "_blank", rel: "noopener", textContent: "open YouTube Studio" }))
+    : el("div", { className: `deliv ${d.status}` },
     el("b", { textContent: PLAT[d.platform] }),
     ` ${d.status === "inbox" ? /held until/.test(d.ref || "") ? "held until you say upload" : (/TikTok Studio/.test(d.ref || "") ? (due(d) ? "is waiting for you to post it in TikTok Studio, due since" : "to schedule in TikTok Studio") : "waiting in your TikTok inbox") : d.status}${d.posted_at ? " " + when.format(new Date(d.posted_at)) : d.scheduled_at && !/held until/.test(d.ref || "") ? (due(d) ? " " : " for ") + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`,
     ...(d.status === "posted" && /^https:\/\//.test(d.ref || "") ? [" · ", el("a", { href: d.ref, target: "_blank", rel: "noopener", textContent: "Open" })]

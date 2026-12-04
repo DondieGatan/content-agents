@@ -22,7 +22,7 @@ import threading
 import requests
 
 from . import editor, edit_review, media, montage, music, pictures, studio3d, thumbnail, toon, transcribe, video_editor
-from .platforms import HELD_REF, INBOX_REF, PLATFORMS, STUDIO_REF
+from .platforms import BOOKED_REF, HELD_REF, INBOX_REF, PLATFORMS, STUDIO_REF
 from .review import review
 from .scheduler import next_slot
 from . import timezones
@@ -31,6 +31,10 @@ from .store import iso, utcnow, parse_iso
 from .poster import PostError
 from .voiceover import TONES, tone_speed
 
+BOOK_AHEAD = timedelta(minutes=15)        # a YouTube time at least this far off is booked on YouTube; nearer ones are just waited for
+BOOKED_CHECK = timedelta(minutes=2)       # after the booked time, how long before asking YouTube whether it went public
+BOOKED_ASK_EVERY = timedelta(minutes=10)
+BOOKED_GIVE_UP = timedelta(hours=1)       # still not public by then: tell the owner
 MAX_AUTO_FIXES = 2
 MAX_EDIT_FIXES = 2
 MAX_NOTE_CHARS = 300
@@ -59,6 +63,7 @@ class Pipeline:
         self.ear = None     # speech to text (app/transcribe.Transcriber), set by create_app
         self.media_dir, self.clock, self.synchronous = media_dir, clock, synchronous
         self._tick_lock = threading.Lock()
+        self._asked = {}          # booked delivery id -> when YouTube was last asked about it
         self.delivery_hooks = []  # told what happened to each upload (the hub tells the owner on WhatsApp)
         self._active_lock = threading.Lock()
         self.active = set()  # posts an agent is working on right now (the manager uses it to tell "slow" from "abandoned")
@@ -187,8 +192,15 @@ class Pipeline:
 
     def reject(self, post_id):
         self._need(post_id, "ready_for_approval", "blocked", "scheduled", "failed")
+        if any(self.booked(d) or d["platform"] == "youtube" and d["status"] == "scheduled" for d in self.store.deliveries_for(post_id)):
+            if not self._tick_lock.acquire(timeout=5):     # an upload in flight could book it on YouTube behind our back
+                raise WorkflowError("An upload is running right now. Try again in a minute.")
+            try:
+                self._cancel_bookings(post_id)
+            finally:
+                self._tick_lock.release()
         for d in self.store.deliveries_for(post_id):
-            if d["status"] in ("scheduled", "failed"):
+            if d["status"] in ("scheduled", "failed") or self.booked(d):
                 self.store.update_delivery(d["id"], status="cancelled")
         self.store.update_post(post_id, status="rejected", scheduled_at=None, approved_at=None)
         self.store.log("judge", post_id, "Owner rejected this post")
@@ -216,6 +228,7 @@ class Pipeline:
                 self.store.log("postie", post["id"], f"Posted via {self.poster.name}")
                 sent += 1
             sent += self._deliver_videos()
+            sent += self._check_booked()
         finally:
             self._tick_lock.release()
         return sent
@@ -247,8 +260,12 @@ class Pipeline:
                 if d is None:
                     self.store.add_delivery(post_id, platform, now)
                     d = {d2["platform"]: d2 for d2 in self.store.deliveries_for(post_id)}[platform]
-                if d["status"] != "posted":
+                if d["status"] != "posted" and not (self.booked(d) and not refs.get(platform)):
                     self.store.update_delivery(d["id"], status="posted", posted_at=now, ref=refs.get(platform) or "posted by hand", error="")
+            if any(self.booked(d) for d in self.store.deliveries_for(post_id)):
+                self.store.update_post(post_id, status="scheduled", approved_at=post["approved_at"] or now, error="")
+                self.store.log("postie", post_id, f"Owner posted #{post_id} by hand. YouTube still publishes its booked copy by itself")
+                return
         self.store.update_post(post_id, status="posted", posted_at=now, approved_at=post["approved_at"] or now, error="")
         self.free_space(post_id)
         self.store.log("postie", post_id, f"Owner posted #{post_id} by hand" + (": " + ", ".join(PLATFORMS[p] for p, u in refs.items() if u) if any(refs.values()) else ""))
@@ -717,6 +734,9 @@ class Pipeline:
             d, name = have.get(p), PLATFORMS[p]
             if d and d["status"] == "posted":
                 notes.append(f"{name}: already posted")
+            elif d and self.booked(d):
+                at = parse_iso(d["scheduled_at"]).astimezone(self.tz()).strftime("%a %b %d, %I:%M %p")
+                notes.append(f"{name}: already uploaded, it publishes by itself on {at}. To publish sooner, use YouTube Studio")
             elif d and d["status"] == "inbox" and INBOX_REF in (d["ref"] or ""):
                 notes.append(f"{name}: already in your TikTok inbox. Open the TikTok app, tap the notification and press Post")
             elif not self.can_post(p):
@@ -809,6 +829,73 @@ class Pipeline:
 
     def by_hand(self, platform) -> bool:
         return platform == "tiktok" and self.tiktok_by_hand()
+
+    # ---- booking on YouTube: it goes up early and YouTube publishes it, so this computer may be off at that time -----------
+    def youtube_books(self) -> bool:
+        return bool(self.store.get_setting("youtube_books", True))
+
+    def can_book(self, platform) -> bool:
+        return platform == "youtube" and self.youtube_books() and bool(getattr(self.video_posters.get(platform), "can_book", False))
+
+    def _bookable(self, platform, at, now) -> bool:
+        return self.can_book(platform) and at - now >= BOOK_AHEAD
+
+    @staticmethod
+    def booked(d) -> bool:
+        return d["status"] == "inbox" and BOOKED_REF in (d["ref"] or "")
+
+    @staticmethod
+    def _video_id(d) -> str:
+        return (d["ref"] or "").split(" ")[0].partition(":")[2]
+
+    def _cancel_bookings(self, post_id):
+        """Before a post is dropped: take the publish time off anything YouTube was going to publish by itself."""
+        for d in self.store.deliveries_for(post_id):
+            if not self.booked(d):
+                continue
+            try:
+                self.video_posters["youtube"].unbook(self._video_id(d))
+            except (PostError, OSError, ValueError, KeyError, requests.RequestException) as exc:
+                raise WorkflowError(f"This video is booked on YouTube and I could not cancel that ({str(exc)[:150]}). "
+                                    "Delete it or change its visibility in YouTube Studio, then reject it again.") from exc
+            self.store.log("postie", post_id, "Cancelled the publish time on YouTube. The video stays there as private: "
+                                              "delete it in YouTube Studio if you do not want it", level="warn")
+
+    def _check_booked(self) -> int:
+        """Once a booked time has passed, ask YouTube whether it really went public before calling it posted."""
+        sent, now = 0, self.clock()
+        for d in self.store.platform_deliveries("youtube"):
+            if not self.booked(d) or not d["scheduled_at"] or now - parse_iso(d["scheduled_at"]) < BOOKED_CHECK:
+                continue
+            post, poster = self.store.get_post(d["post_id"]), self.video_posters.get("youtube")
+            if post is None or not hasattr(poster, "video_status"):
+                continue
+            if d["id"] in self._asked and now - self._asked[d["id"]] < BOOKED_ASK_EVERY:
+                continue
+            self._asked[d["id"]] = now
+            try:
+                state = poster.video_status(self._video_id(d))
+            except (PostError, OSError, ValueError, KeyError, requests.RequestException):
+                continue      # offline, or the permission lapsed: ask again on the next run
+            if state and state["privacy"] == "public":
+                ref = f"youtube:{self._video_id(d)} public"
+                self.store.update_delivery(d["id"], status="posted", posted_at=d["scheduled_at"], ref=ref, error="")
+                self.store.log("postie", post["id"], f"YouTube published it at the booked time ({ref.split(' ')[0]})")
+                self._settle(post["id"])
+                self._told(post, "youtube", "posted", ref)
+                sent += 1
+                continue
+            later = parse_iso(state["publish_at"]) if state and state["publish_at"] else None
+            if later and later > now:       # moved in YouTube Studio: follow it
+                self.store.update_delivery(d["id"], scheduled_at=iso(later), error="")
+                continue
+            why = ("YouTube no longer has this video" if state is None
+                   else "YouTube has not made it public: publish it in YouTube Studio")
+            if now - parse_iso(d["scheduled_at"]) >= BOOKED_GIVE_UP and d["error"] != why:
+                self.store.update_delivery(d["id"], error=why)
+                self.store.log("postie", post["id"], why, level="error")
+                self._told(post, "youtube", "stuck", why)
+        return sent
 
     def _hand_off(self, post_id):
         tz = self.tz()
@@ -909,7 +996,11 @@ class Pipeline:
     def _deliver_videos(self) -> int:
         sent = 0
         paused = self.paused_platforms()
-        for d in self.store.due_deliveries(self.clock()):
+        now = self.clock()
+        ahead = [d for d in self.store.platform_deliveries("youtube") if d["status"] == "scheduled" and d["scheduled_at"]
+                 and self._bookable("youtube", parse_iso(d["scheduled_at"]), now)]
+        for d in self.store.due_deliveries(now) + sorted(ahead, key=lambda d: d["scheduled_at"]):
+            publish_at = d["scheduled_at"] if parse_iso(d["scheduled_at"]) > now else None
             post = self.store.get_post(d["post_id"])
             if post is None or post["status"] not in ("scheduled", "failed"):
                 continue
@@ -930,13 +1021,22 @@ class Pipeline:
                 try:
                     if poster is None:
                         raise PostError("No poster is set up for this platform.")
-                    ref = poster.post(post, d["platform"], self.brand, files)
+                    ref = (poster.post(post, d["platform"], self.brand, files, publish_at=publish_at) if publish_at
+                           else poster.post(post, d["platform"], self.brand, files))
                 except (PostError, OSError, ValueError, KeyError, requests.RequestException) as exc:
                     self.store.update_delivery(d["id"], status="failed", error=str(exc)[:300])
                     self.store.log("postie", post["id"], f"Could not post to {PLATFORMS[d['platform']]}: {str(exc)[:120]}", level="error")
                     self._settle(post["id"])
                     self._told(post, d["platform"], "failed", str(exc)[:200])
                     continue
+            if publish_at:     # on YouTube already, private until its time; _check_booked marks it posted afterwards
+                self.store.update_delivery(d["id"], status="inbox", ref=ref[:300], error="")
+                at = parse_iso(publish_at).astimezone(self.tz()).strftime("%a %b %d, %I:%M %p")
+                self.store.log("postie", post["id"], f"Uploaded to YouTube, which publishes it on {at} by itself")
+                self._settle(post["id"])
+                self._told(post, d["platform"], "booked", at)
+                sent += 1
+                continue
             if INBOX_REF in ref:   # a TikTok draft: it is not on the profile until the owner posts it in the app
                 self.store.update_delivery(d["id"], status="inbox", ref=ref[:300], error="")
                 self.store.log("postie", post["id"], f"Sent to your {PLATFORMS[d['platform']]} inbox: open TikTok and post it, "

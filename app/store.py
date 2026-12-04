@@ -9,7 +9,7 @@ STATUSES = (
     "scheduled", "posted", "failed", "rejected",
 )
 WORKING = ("new", "editing", "checking_edit", "thumbnail", "drafting", "reviewing")
-DELIVERY_STATUSES = ("scheduled", "posted", "inbox", "failed", "cancelled")   # inbox: a TikTok draft waiting for the owner to post
+DELIVERY_STATUSES = ("scheduled", "posted", "inbox", "failed", "cancelled")   # inbox: uploaded, not public yet (a TikTok draft, or booked on YouTube)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS posts (
@@ -256,7 +256,8 @@ class Store:
     def platform_times(self, platform: str):
         with self._conn() as c:
             rows = c.execute("SELECT scheduled_at FROM deliveries WHERE platform = ? AND scheduled_at IS NOT NULL "
-                             "AND status IN ('scheduled', 'posted', 'failed')", (platform,)).fetchall()
+                             "AND (status IN ('scheduled', 'posted', 'failed') OR status = 'inbox' AND ref LIKE '%booked on YouTube%')",
+                             (platform,)).fetchall()
         return [parse_iso(r["scheduled_at"]) for r in rows]
 
     def platform_deliveries(self, platform: str):
