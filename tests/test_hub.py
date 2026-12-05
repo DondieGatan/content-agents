@@ -144,8 +144,8 @@ def test_whatsapp_link_then_approve_with_a_button(tmp_path, clock):
     pid = r.get_json()["id"]
     hub.apps["main"].extensions["hq"]["notifier"].check()
     last = http.sent[-1]
-    assert last["type"] == "interactive" and [x["reply"]["id"] for x in last["interactive"]["action"]["buttons"]] == [
-        f"ok|main|{pid}", f"no|main|{pid}", f"ch|main|{pid}"]
+    old_ok, no, change = [x["reply"]["id"] for x in last["interactive"]["action"]["buttons"]]
+    assert last["type"] == "interactive" and old_ok.startswith(f"ok|main|{pid}|v") and [no, change] == [f"no|main|{pid}", f"ch|main|{pid}"]
     assert last["interactive"]["header"]["type"] == "video"
     # "Change" asks for a note; then Approve
     bot.handle(msg(type="interactive", interactive={"button_reply": {"id": f"ch|main|{pid}"}}))
@@ -153,7 +153,22 @@ def test_whatsapp_link_then_approve_with_a_button(tmp_path, clock):
     bot.handle(msg(type="text", text={"body": "Make the title shorter"}))
     store = hub.apps["main"].extensions["hq"]["store"]
     assert store.get_post(pid)["notes"] == ["Make the title shorter"]
-    bot.handle(msg(type="interactive", interactive={"button_reply": {"id": f"ok|main|{pid}"}}))
+    # the old Approve button belongs to the old version: nothing is approved, and the new one is sent
+    n = len(http.sent)
+    bot.handle(msg(type="interactive", interactive={"button_reply": {"id": old_ok}}))
+    assert store.get_post(pid)["status"] == "ready_for_approval" and "nothing was approved" in http.sent[n]["text"]["body"]
+    new_ok = http.sent[-1]["interactive"]["action"]["buttons"][0]["reply"]["id"]
+    assert new_ok != old_ok
+    # while it is being redone, Approve says so in plain words
+    store.update_post(pid, status="editing")
+    bot.handle(msg(type="interactive", interactive={"button_reply": {"id": new_ok}}))
+    assert "being redone" in http.sent[-1]["text"]["body"] and store.get_post(pid)["status"] == "editing"
+    # a new cut is announced again, once
+    notifier = hub.apps["main"].extensions["hq"]["notifier"]
+    store.update_post(pid, status="ready_for_approval", edit=dict(store.get_post(pid)["edit"], cut="another1"))
+    assert notifier.check() == 1 and notifier.check() == 0
+    new_ok = http.sent[-1]["interactive"]["action"]["buttons"][0]["reply"]["id"]
+    bot.handle(msg(type="interactive", interactive={"button_reply": {"id": new_ok}}))
     assert store.get_post(pid)["status"] == "scheduled" and "Approved" in http.sent[-1]["text"]["body"]
     learner = hub.apps["main"].extensions["hq"]["learner"]
     assert [fb["event"] for fb in learner.recent(2)] == ["approved", "revised"]

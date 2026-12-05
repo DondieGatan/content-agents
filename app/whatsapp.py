@@ -27,8 +27,9 @@ import requests
 
 from . import media, wa_brain
 from .accounts import RANK
+from .notify import version
 from .platforms import BOOKED_REF
-from .store import parse_iso
+from .store import WORKING, parse_iso
 
 GRAPH = "https://graph.facebook.com/v21.0"
 WINDOW = 24 * 3600 - 300
@@ -292,7 +293,7 @@ class WhatsAppBot:
             header = {"type": "image", "image": {"id": mid}} if mid else None
         where = ", ".join(p.title() if p != "youtube" else "YouTube" for p in (post.get("platforms") or []))
         body = f"*{name}* · #{pid}: {post['title']}\n\n{cap}" + (f"\n\nGoes to: {where}" if where else "")
-        buttons = [{"type": "reply", "reply": {"id": f"ok|{slug}|{pid}", "title": "Approve"}},
+        buttons = [{"type": "reply", "reply": {"id": f"ok|{slug}|{pid}|v{version(post)}", "title": "Approve"}},
                    {"type": "reply", "reply": {"id": f"no|{slug}|{pid}", "title": "Reject"}},
                    {"type": "reply", "reply": {"id": f"ch|{slug}|{pid}", "title": "Change"}}]
         interactive = {"type": "button", "body": {"text": body.strip()[:1024]}, "action": {"buttons": buttons}}
@@ -482,7 +483,7 @@ class WhatsAppBot:
                 self._remember(wa_id, dev_offer=None)
                 return self.desk.ask(wa_id, offered) if offered else self.text(wa_id, "Write *claude* and then what you want changed.")
             return self.desk.decide(wa_id, int(d.group(2)), d.group(1) == "ok")
-        m = re.match(r"^(ok|no|ch|cx|mk|up)\|([a-z0-9-]{2,31})\|(\d+)(?:\|(tiktok|youtube|all))?$", data)
+        m = re.match(r"^(ok|no|ch|cx|mk|up)\|([a-z0-9-]{2,31})\|(\d+)(?:\|(tiktok|youtube|all))?(?:\|v([0-9a-f]{8}))?$", data)
         if not m:
             return
         what, slug, pid = m.group(1), m.group(2), int(m.group(3))
@@ -497,6 +498,11 @@ class WhatsAppBot:
                 return self.text(wa_id, "You cannot change posts in that workspace.")
             self.waiting_note[wa_id] = (slug, pid)
             return self.text(wa_id, "What should change? Write it in one message and the team will redo it.")
+        if what == "ok" and self._allowed(user_id, slug):
+            post = self.apps[slug].extensions["hq"]["store"].get_post(pid)
+            if post and post["status"] == "ready_for_approval" and m.group(5) != version(post):
+                self.text(wa_id, f"#{pid} changed after that message was sent, so nothing was approved. Here it is as it is now:")
+                return self.send_post(wa_id, slug, post)
         return self._act(wa_id, user_id, "approve" if what == "ok" else "reject", slug, pid)
 
     def _allowed(self, user_id, slug, need="approver"):
@@ -507,6 +513,9 @@ class WhatsAppBot:
             return self.text(wa_id, "You cannot approve posts in that workspace.")
         hq = self.apps[slug].extensions["hq"]
         pipeline, store, learner = hq["pipeline"], hq["store"], hq["learner"]
+        if action == "approve" and (store.get_post(pid) or {}).get("status") in WORKING:
+            return self.text(wa_id, f"⏳ #{pid} is being redone right now, so nothing was approved. I'll send you the new version "
+                                    "here when it is ready.")
         try:
             with self._lock:
                 if action == "approve":
@@ -646,8 +655,9 @@ class WhatsAppBot:
         if act.get("sure"):
             return self._act(wa_id, user_id, action, ws["slug"], post["id"])
         verb = "Approve" if action == "approve" else "Reject"
+        seen = f"|v{version(post)}" if action == "approve" else ""
         self.buttons(wa_id, f"{verb} #{post['id']} \"{post['title'][:80]}\"?",
-                     [(f"{'ok' if action == 'approve' else 'no'}|{ws['slug']}|{post['id']}", f"Yes, {verb.lower()}"),
+                     [(f"{'ok' if action == 'approve' else 'no'}|{ws['slug']}|{post['id']}{seen}", f"Yes, {verb.lower()}"),
                       (f"cx|{ws['slug']}|{post['id']}", "No, leave it")])
 
     def _do_approve(self, wa_id, user_id, ws, act):

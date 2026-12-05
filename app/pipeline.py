@@ -654,7 +654,7 @@ class Pipeline:
             self.store.update_post(post_id, status="checking_edit")
             with self.board.working("proof", f"Checking #{post_id}"):
                 issues, measured = edit_review.check(files["video"], report, settings, post["platforms"], self.brand)
-            edit.update(settings=settings, report=report, measured=measured, issues=issues)
+            edit.update(settings=settings, report=report, measured=measured, issues=issues, cut=secrets.token_hex(4))
             self.store.update_post(post_id, edit=edit)
             if not any(i["blocking"] for i in issues):
                 self.store.update_post(post_id, has_media=True)

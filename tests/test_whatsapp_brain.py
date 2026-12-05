@@ -6,6 +6,7 @@ import os
 import pytest
 
 from app import tunnel, wa_brain, whatsapp
+from app.notify import version
 from tests.conftest import HDR
 from tests.test_autopilot import STORY
 from tests.test_hub import Browser, FakeWhatsApp, make_hub
@@ -146,7 +147,7 @@ def test_make_a_video_from_whatsapp_then_approve_it_by_writing(tmp_path, clock):
     n = len(http.sent)
     say(bot, "ok")
     ask = replies(http, n)[-1]
-    assert [b["reply"]["id"] for b in ask["interactive"]["action"]["buttons"]] == [f"ok|main|{post['id']}", f"cx|main|{post['id']}"]
+    assert [b["reply"]["id"] for b in ask["interactive"]["action"]["buttons"]] == [f"ok|main|{post['id']}|v{version(store.get_post(post['id']))}", f"cx|main|{post['id']}"]
     say(bot, "", kind="interactive", interactive={"button_reply": {"id": f"cx|main|{post['id']}"}})
     assert "left it" in body(http.sent[-1]) and store.get_post(post["id"])["status"] == "ready_for_approval"
     # "approve it" is clear: done on the last video sent here

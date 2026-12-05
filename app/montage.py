@@ -62,7 +62,7 @@ def text_layer(text: str, limit: int = 90, top_at: int = None, below: int = 0) -
             break
         size -= 8
     line_h = int(size * 1.18)
-    top = max((360 if top_at is None else top_at) - (len(lines) - 1) * line_h // 4, below)
+    top = max((360 if top_at is None else top_at) - (len(lines) - 1) * line_h // 4, below, SAFE_TOP)
     for i, line in enumerate(lines[:4]):
         w = draw.textlength(line, font=font)
         draw.text(((W - w) / 2, top + i * line_h), line, font=font, fill=(255, 255, 255, 255),
@@ -106,8 +106,8 @@ def word_layer(word: str, impact: bool = False, box: bool = False) -> Image.Imag
     return img
 
 
-TITLE_Y = 200   # the title card sits above the word captions (WORD_Y)
-TITLE_Y_SMALL = 130   # with whole-line captions, which sit where the big card would, the card is smaller and higher
+SAFE_TOP = 300       # Splice prints the channel name just above this: no words start higher
+CARD_BOTTOM = 570    # a title card or meme header ends here, above the one-word captions (WORD_Y)
 TITLE_GAP = 28        # the room left between that card and the line under it
 
 
@@ -119,11 +119,11 @@ def title_layer(text: str, small: bool = False) -> Image.Image:
     if not text:
         return img
     draw = ImageDraw.Draw(img)
-    size, top, fits = (80, TITLE_Y_SMALL, 2) if small else (118, TITLE_Y, 3)
+    size, top, fits = (80, SAFE_TOP, 2) if small else (118, SAFE_TOP, 3)
     while True:
         font = _font(size)
         lines = _wrap(draw, text, font, W - 120)
-        if len(lines) <= fits or size <= 64:
+        if len(lines) <= fits and top + len(lines) * int(size * 1.08) <= CARD_BOTTOM or size <= 64:
             break
         size -= 8
     line_h = int(size * 1.08)
@@ -145,13 +145,13 @@ def header_layer(text: str) -> Image.Image:
     while True:
         font = _font(size)
         lines = _wrap(draw, text, font, W - 100)
-        if len(lines) <= 3 or size <= 60:
+        if len(lines) <= 3 and SAFE_TOP + len(lines) * int(size * 1.1) <= CARD_BOTTOM or size <= 60:
             break
         size -= 8
     line_h = int(size * 1.1)
     for i, line in enumerate(lines[:3]):
         w = draw.textlength(line, font=font)
-        draw.text(((W - w) / 2, 130 + i * line_h), line, font=font, fill=(255, 255, 255, 255), stroke_width=max(7, size // 11),
+        draw.text(((W - w) / 2, SAFE_TOP + i * line_h), line, font=font, fill=(255, 255, 255, 255), stroke_width=max(7, size // 11),
                   stroke_fill=(0, 0, 0, 255))
     return img
 

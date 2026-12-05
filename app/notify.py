@@ -1,5 +1,7 @@
 """Tells the owner when something needs them: a Windows notification when a video is ready for their OK, or when one failed.
 Clicking it opens the dashboard. Nothing leaves the computer. On other systems, or with notifications switched off, it is silent."""
+import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -34,6 +36,12 @@ def windows_toast(title: str, text: str, url: str) -> bool:
         return False
 
 
+def version(post: dict) -> str:
+    """Changes whenever what the owner would be approving changes: the cut, the texts or where it goes."""
+    what = [post.get("seo"), post.get("caption"), post.get("platforms"), post.get("revisions"), (post.get("edit") or {}).get("cut")]
+    return hashlib.sha1(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()[:8]
+
+
 class Notifier:
     def __init__(self, store, url="http://127.0.0.1:5057/", send=windows_toast):
         self.store, self.url, self.send = store, url, send
@@ -46,11 +54,11 @@ class Notifier:
     def check(self) -> int:
         """One notification for the posts that newly need the owner. Returns how many posts it was about."""
         seen = list(self.store.get_setting("notified", []) or [])
-        ready = [p for p in self.store.posts_in(("ready_for_approval",)) if f"{p['id']}:ready" not in seen]
+        ready = [p for p in self.store.posts_in(("ready_for_approval",)) if f"{p['id']}:ready:{version(p)}" not in seen]
         failed = [p for p in self.store.posts_in(("failed", "blocked")) if f"{p['id']}:{p['status']}" not in seen]
         if not ready and not failed:
             return 0
-        self.store.set_setting("notified", (seen + [f"{p['id']}:ready" for p in ready]
+        self.store.set_setting("notified", (seen + [f"{p['id']}:ready:{version(p)}" for p in ready]
                                             + [f"{p['id']}:{p['status']}" for p in failed])[-SEEN_LIMIT:])
         for hook in self.hooks:
             try:

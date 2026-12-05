@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from PIL import Image
 
-from app import montage
+from app import montage, video_editor
 from tests.conftest import HDR, png_bytes
 from tests.test_video import post_of, state
 
@@ -206,3 +206,14 @@ def test_a_title_card_never_prints_over_the_line_captions(tmp_path, monkeypatch)
     card_bottom, first, later = drawn["title"][0][3], drawn["line"][0], drawn["line"][1]
     assert first[1] > card_bottom                  # the line under the card, not across it
     assert later[1] < first[1]                     # once the card has gone, the line is back in its usual place
+
+
+def test_cards_headers_and_captions_stay_below_the_channel_name():
+    name = video_editor._band("@a_channel_name").getbbox()
+    long_words = "My best friend quit this game two years ago and then an invite arrived"
+    for layer in (montage.title_layer(long_words), montage.title_layer(long_words, small=True), montage.title_layer("Short", small=True),
+                  montage.header_layer(long_words), montage.text_layer(long_words, limit=160)):
+        assert layer.getbbox()[1] > name[3]
+    word_top = montage.word_layer("Wgy", impact=True).getbbox()[1]
+    for card in (montage.title_layer(long_words), montage.header_layer(long_words)):
+        assert card.getbbox()[3] <= word_top

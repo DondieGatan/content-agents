@@ -160,7 +160,7 @@ python -m app.backup restore agent-hq-backup.hqbackup --to restored
 ```bash
 pip install -r requirements.txt   # includes imageio-ffmpeg, which brings its own ffmpeg (or set FFMPEG_PATH)
 python run.py                     # http://127.0.0.1:5057
-python -m pytest -q               # 344 tests, about 15 minutes; the video ones run the real ffmpeg on small generated clips
+python -m pytest -q               # 345 tests, about 15 minutes; the video ones run the real ffmpeg on small generated clips
 python autostart.py install       # Windows: start Agent HQ in the background at log-in (remove / status too)
 ```
 
@@ -269,6 +269,8 @@ Meta's official WhatsApp Business Cloud API (no unofficial WhatsApp Web bots, wh
 
 Every finished video then arrives with **Approve / Reject / Change** buttons ("Change" asks what to change; your next message is the
 note). A video bigger than WhatsApp's 16 MB gets a smaller 720p copy made just for the phone, so it always arrives as a video.
+**Approve** only counts for the version you were sent: if the video or its text changed since, nothing is approved and the new
+version is sent to you (a changed or re-cut video is sent again by itself).
 
 Write anything else in your own words and Agent HQ does it (app/wa_brain.py reads clear commands by rules and asks Gemini about
 the rest; every message gets an answer):
