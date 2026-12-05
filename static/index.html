@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/static/style.css">
-<script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="importmap">{"imports": {"three": "/static/vendor/three.module.js"}}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -159,6 +159,11 @@
             <span class="dz-hint">Drop a file here, or click to choose</span>
             <input type="file" id="image" accept="image/jpeg,image/png,image/webp" required>
           </label>
+          <div id="photoorder" class="photoorder" hidden>
+            <div class="po-head"><span id="photocount" class="note" role="status"></span>
+              <button type="button" class="small" id="bysaved">Order by time saved</button></div>
+            <ol id="photostrip" class="photostrip" aria-label="Photos in order"></ol>
+          </div>
           <label>Title <input type="text" id="title" maxlength="120" placeholder="A stranger offered me free Robux..." required></label>
           <label>Brief <span class="opt">optional</span> <textarea id="brief" maxlength="600" rows="3" placeholder="What should the post say?"></textarea></label>
           <div id="videoopts" hidden>
@@ -191,6 +196,61 @@
             <div id="montageopts" hidden>
               <label>On-screen text <span class="opt">one line per photo, optional</span> <textarea id="slidetexts" rows="4" maxlength="1000" placeholder="Things every player has done&#10;Said brb and never came back&#10;Fell off on the LAST jump"></textarea></label>
               <label>Voiceover <span class="opt">one line of narration per photo, read aloud by Echo</span> <textarea id="narration" rows="4" maxlength="12000" placeholder="So a stranger offered me free Robux...&#10;It was a Friday night..."></textarea></label>
+              <div class="hooks">
+                <button type="button" class="small" id="hookgo">Suggest 3 opening lines</button>
+                <span class="opt">the Learning screen compares their YouTube views</span>
+                <ul id="hooklist" class="hooklist"></ul>
+                <p class="msg" id="hookmsg" role="status"></p>
+              </div>
+              <details class="prompts">
+                <summary>Need pictures? Pick your AI tools and make them</summary>
+                <p class="note">Write the voiceover lines above, one per picture. Then pick who writes the picture prompts and what draws the pictures.</p>
+                <div class="toolpick">
+                  <label>Write the prompts with <select id="pwriter">
+                    <optgroup label="In Agent HQ">
+                      <option value="template">Your lines as written (instant)</option>
+                      <option value="gemini">Gemini, with your key</option>
+                      <option value="local">AI on this computer (slow)</option>
+                    </optgroup>
+                    <optgroup label="A chat you paste into">
+                      <option value="chat-chatgpt">ChatGPT</option>
+                      <option value="chat-claude">Claude</option>
+                      <option value="chat-gemini">Gemini app</option>
+                      <option value="chat-grok">Grok</option>
+                      <option value="chat-copilot">Microsoft Copilot</option>
+                    </optgroup></select></label>
+                  <label>Make the pictures with <select id="pmaker">
+                    <option value="gemini">Gemini app (Nano Banana)</option>
+                    <option value="chatgpt">ChatGPT</option>
+                    <option value="copilot">Microsoft Copilot</option>
+                    <option value="grok">Grok</option>
+                    <option value="here">Agent HQ (Cloudflare free pictures)</option>
+                    <option value="other">Another tool (just copy)</option></select></label>
+                </div>
+                <p class="note" id="ptoolnote"></p>
+                <div class="cast"><span>Saved characters</span> <span id="castlist" class="castlist"></span></div>
+                <details class="castadd"><summary>Save a character</summary>
+                  <label>Name <input type="text" id="castname" maxlength="40" placeholder="Rin"></label>
+                  <label>What they look like <input type="text" id="castlook" maxlength="300" placeholder="a girl with a pink bow and a yellow hoodie"></label>
+                  <label>Picture <span class="opt">optional: guides what Agent HQ draws</span> <input type="file" id="castpicture" accept="image/jpeg,image/png,image/webp"></label>
+                  <button type="button" class="small" id="castsave">Save</button>
+                </details>
+                <p class="msg" id="castmsg" role="status"></p>
+                <label>Your characters <span class="opt">described once, repeated in every prompt, remembered on this computer</span>
+                  <textarea id="pchars" rows="2" maxlength="600" placeholder="Rin: a girl with a pink bow and a yellow hoodie&#10;Bo: a tall boy in a green apron"></textarea></label>
+                <label>Picture style <select id="pstyle">
+                  <option value="blocky">Blocky game world</option><option value="cartoon">3D cartoon</option>
+                  <option value="stick">Stick figures</option><option value="own">Only what I describe</option></select></label>
+                <button type="button" class="small" id="makeprompts">Make the prompts</button>
+                <div id="pchat" class="pchat" hidden>
+                  <div class="row"><button type="button" class="small" id="pcopyrequest">1. Copy the request</button>
+                    <a id="popenchat" target="_blank" rel="noopener noreferrer"></a></div>
+                  <label>3. Paste its answer here <textarea id="panswer" rows="4" placeholder="1. ...&#10;2. ..."></textarea></label>
+                  <button type="button" class="small" id="puse">4. Use the answer</button>
+                </div>
+                <p class="msg" id="promptmsg" role="status"></p>
+                <ol id="promptlist" class="promptlist"></ol>
+              </details>
               <fieldset class="musicpick">
                 <legend>Music <span class="opt">press ▶ to hear it · add your own on the Music shelf</span></legend>
                 <div class="mgrid" id="soundgrid" data-name="sound" data-default="auto" data-none="No music"></div>
@@ -248,6 +308,8 @@
             <div class="taste" id="taste"></div>
             <h3>How your videos did <span class="opt">YouTube views; hits and flops teach the team twice as much</span></h3>
             <ul class="decisions" id="results"></ul>
+            <h3>Opening lines <span class="opt">average YouTube views per kind you picked; needs a few videos of each</span></h3>
+            <ul class="decisions" id="openings"></ul>
             <h3>Latest decisions</h3>
             <ul class="decisions" id="decisions"></ul>
           </div>
@@ -278,6 +340,17 @@
             <h3>Approve on WhatsApp</h3>
             <p class="hint">Get every finished video on WhatsApp with Approve, Reject and Change buttons.</p>
             <div id="wa"></div>
+          </div>
+          <div class="acctcard" id="backupcard" hidden>
+            <h3>Backup</h3>
+            <p class="hint">A password-protected copy of accounts, posts, platform connections, keys, lessons, characters and your music. Videos are not included.</p>
+            <form id="backupform" class="stackform" autocomplete="off">
+              <label>Your sign-in password <input type="password" id="bk-account" autocomplete="current-password"></label>
+              <label>Password for the backup <span class="opt">at least 10 characters</span> <input type="password" id="bk-new" autocomplete="new-password"></label>
+              <label>Type it again <input type="password" id="bk-again" autocomplete="new-password"></label>
+              <button class="small" type="submit" id="bk-go">Download a backup</button>
+            </form>
+            <p class="msg" id="bk-msg" role="status"></p>
           </div>
           <div class="acctcard" id="cfcard" hidden>
             <h3>AI pictures</h3>
@@ -347,6 +420,15 @@
         <h2 id="done-h">Scheduled <span class="count" id="restcount">0</span></h2>
         <div id="rest" class="cards slim"></div>
       </section>
+      <section class="panel" id="replies-sec" data-views="review" aria-labelledby="replies-h">
+        <h2 id="replies-h">Reply to comments</h2>
+        <p class="hint">Paste comments, one per line, or read the newest from YouTube. You get drafts to check, copy and send yourself.</p>
+        <label>Comments <span class="opt">up to 10</span> <textarea id="cm-in" rows="4" maxlength="5000"></textarea></label>
+        <div class="row"><button type="button" class="small" id="cm-fetch">Read new YouTube comments</button>
+          <button type="button" class="small primary" id="cm-draft">Draft replies</button></div>
+        <p class="msg" id="cm-msg" role="status"></p>
+        <ul class="replies" id="cm-list"></ul>
+      </section>
       <section class="panel" id="posted-sec" data-views="review" aria-labelledby="posted-h">
         <h2 id="posted-h">Done <span class="count" id="donecount">0</span></h2>
         <div id="donelist" class="cards slim"></div>
@@ -369,7 +451,9 @@
 
 <dialog id="agentcard" aria-labelledby="agentcardtitle"><div id="agentcardbody"></div></dialog>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+<script src="/static/vendor/qrcode.min.js" defer></script>
 <script src="/static/app.js"></script>
+<script src="/static/create.js"></script>
+<script src="/static/extras.js"></script>
 </body>
 </html>

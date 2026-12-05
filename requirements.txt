@@ -1,6 +1,7 @@
 Flask>=3.1
 requests>=2.32
 Pillow>=11
+cryptography>=42    # seals the backup (AES-256-GCM)
 pytest>=8
 imageio-ffmpeg>=0.5
 faster-whisper>=1.2   # Proof listens to every video (speech to text, on this computer)

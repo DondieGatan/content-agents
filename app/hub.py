@@ -7,21 +7,22 @@
 
 Each workspace is a full Agent HQ (create_app) with its own data folder and brand file. They share the sign-in cookie, so one
 login opens every workspace you are a member of. Like the dashboard, the hub only answers this computer unless an admin key is set."""
+import io
 import json
 import os
 import re
 import secrets
 import threading
-from datetime import timedelta
+from datetime import date, timedelta
 
-from flask import Flask, jsonify, redirect, request, send_from_directory, session
+from flask import Flask, jsonify, redirect, request, send_file, send_from_directory, session
 from werkzeug.wrappers import Response
 
 from . import ROOT, create_app, start_ticker
 from .accounts import ROLES, AccountError, Accounts
 from .whatsapp import WhatsAppBot
 from .dev_desk import DevDesk
-from . import pictures
+from . import backup, pictures, security
 from .store import WORKING
 
 LOCAL = ("127.0.0.1", "::1")
@@ -135,6 +136,8 @@ class Hub:
         hub.secret_key = self.secret
         hub.config.update(SESSION_COOKIE_NAME="agenthq_session", SESSION_COOKIE_PATH="/", SESSION_COOKIE_HTTPONLY=True,
                           SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=timedelta(days=30))
+        hub.config["MAX_CONTENT_LENGTH"] = 1024 * 1024      # sign-in forms and WhatsApp messages are small; the webhook is public
+        security.protect(hub)
         acc = self.accounts
         admin_key = self.config.get("ADMIN_KEY") or os.environ.get("ADMIN_KEY", "")
 
@@ -147,8 +150,13 @@ class Hub:
             if request.method != "GET" and request.headers.get("X-Requested-With") != "agent-hq":
                 return jsonify(error="Not allowed."), 403
 
+        def start_session(uid):
+            session.clear()
+            session.permanent = True
+            session["uid"], session["v"] = uid, acc.session_version(uid)
+
         def me():
-            uid = session.get("uid")
+            uid = acc.session_user(session)
             return acc.user(uid) if uid else None
 
         def need_user():
@@ -188,14 +196,14 @@ class Hub:
                 raise AccountError("The admin account already exists: sign in.")
             body = request.get_json(silent=True) or {}
             uid = acc.create_user(body.get("email"), body.get("password"), body.get("name"), admin=True)
-            session.clear(); session.permanent = True; session["uid"] = uid
+            start_session(uid)
             return jsonify(ok=True)
 
         @hub.post("/auth/login")
         def login():
             body = request.get_json(silent=True) or {}
             uid = acc.check_login(body.get("email"), body.get("password"), body.get("code", ""))
-            session.clear(); session.permanent = True; session["uid"] = uid
+            start_session(uid)
             return jsonify(ok=True)
 
         @hub.post("/auth/logout")
@@ -206,7 +214,9 @@ class Hub:
         @hub.post("/api/hub/password")
         def password():
             body = request.get_json(silent=True) or {}
-            acc.change_password(need_user()["id"], body.get("old"), body.get("new"))
+            uid = need_user()["id"]
+            acc.change_password(uid, body.get("old"), body.get("new"))
+            start_session(uid)          # this browser stays signed in; every other one is signed out
             return jsonify(ok=True)
 
         @hub.post("/api/hub/2fa/<step>")
@@ -217,8 +227,10 @@ class Hub:
                 return jsonify(secret=secret, uri=uri)
             if step == "confirm":
                 acc.confirm_totp(u["id"], body.get("code"))
+                start_session(u["id"])
             elif step == "off":
                 acc.stop_totp(u["id"], body.get("code"))
+                start_session(u["id"])
             else:
                 return jsonify(error="Not found."), 404
             return jsonify(user=acc.user(u["id"]))
@@ -290,6 +302,19 @@ class Hub:
             threading.Thread(target=self.whatsapp.handle, args=(payload,), daemon=True).start()   # answer WhatsApp at once
             return "OK", 200
 
+        @hub.post("/api/hub/backup")
+        def make_backup():
+            admin = need_admin()
+            body = request.get_json(silent=True) or {}
+            acc.confirm_password(admin["id"], body.get("password"))
+            env = self.config.get("ENV_FILE") or os.path.join(ROOT, ".env")
+            try:
+                blob = backup.make(self.data_dir, body.get("secret"), extra=[(env, ".env")])
+            except backup.BackupError as exc:
+                raise AccountError(str(exc)) from None
+            return send_file(io.BytesIO(blob), mimetype="application/octet-stream", as_attachment=True,
+                             download_name=f"agent-hq-backup-{date.today():%Y-%m-%d}.hqbackup")
+
         @hub.get("/api/hub/people")
         def people():
             need_admin()
@@ -342,9 +367,18 @@ class Hub:
 
         return hub
 
+    def _known_host(self, environ):
+        """With an admin key Agent HQ is meant to be reached from elsewhere; otherwise only by its own names."""
+        if self.config.get("ADMIN_KEY") or os.environ.get("ADMIN_KEY"):
+            return True
+        return security.host_allowed(environ.get("HTTP_HOST", ""), self.config.get("APP_URL") or os.environ.get("APP_URL", ""),
+                                     os.environ.get("ALLOWED_HOSTS", ""))
+
     # ---- routing: which app answers this address ----
     def __call__(self, environ, start_response):
         path = environ.get("PATH_INFO", "") or "/"
+        if path != "/webhooks/whatsapp" and not self._known_host(environ):
+            return Response("Not found", status=404)(environ, start_response)
         if tunneled(environ) and path != "/webhooks/whatsapp":
             # a tunnel (ngrok) hands outside visitors over as if they came from this computer: through it, only WhatsApp's
             # webhook is answered; the dashboard, sign-in and API stay private to this computer

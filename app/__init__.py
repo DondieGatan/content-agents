@@ -1,5 +1,6 @@
 """Agent HQ: small agents that turn a photo or a raw video clip into scheduled social posts (Instagram-style photos through a webhook,
 TikTok and YouTube Shorts videos), with a manager agent watching the team and a person approving every post before anything goes out."""
+import base64
 import hmac
 import json
 import os
@@ -15,11 +16,12 @@ from flask import Flask, abort, jsonify, redirect, request, send_file, send_from
 from .accounts import RANK, required_role
 from .agents import AGENTS, AgentBoard
 from .captioner import Captioner
-from . import montage, music
+from . import engage, montage, music, prompts
+from .characters import Cast
 from .autopilot import Autopilot
 from .buffer import Buffer
 from .local_ai import MODEL as LOCAL_MODEL, LocalWriter
-from .learning import Learner
+from .learning import YT_ID, Learner
 from .transcribe import Transcriber
 from .notify import Notifier
 from .chief import Chief
@@ -32,7 +34,8 @@ from . import timezones
 from .teamroom import TeamRoom
 from .translator import Translator
 from .voiceover import LANGUAGES, TONES, Echo, VoiceError, kokoro_ready, voice_catalog
-from .pictures import Pictures, cloudflare_keys
+from .pictures import ImageUnavailable, Pictures, cloudflare_keys
+from .security import protect
 from .store import Store, iso, utcnow
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -89,6 +92,7 @@ def create_app(config=None):
     app.config.update(SESSION_COOKIE_NAME="agenthq_session", SESSION_COOKIE_PATH="/", SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=timedelta(days=30))
     accounts, workspace = cfg["ACCOUNTS"], cfg["WORKSPACE"]
+    protect(app)
     app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0   # the browser re-checks the dashboard files, so an update shows without a hard refresh
 
     @app.after_request
@@ -187,7 +191,7 @@ def create_app(config=None):
     # Changes also need a custom header, which a web page on another site cannot add, so a stray page cannot post to localhost.
     # Behind the hub (accounts on): a signed-in member of this workspace, with a role high enough for the request.
     def signed_in():
-        uid = session.get("uid") if accounts else None
+        uid = accounts.session_user(session) if accounts else None
         return accounts.user(uid) if uid else None
 
     def guarded(fn):
@@ -599,6 +603,128 @@ def create_app(config=None):
         store.log("echo", None, f"Translated the text into {language}")
         return jsonify(out)
 
+    # ---- the character library --------------------------------------------------------------------------------------
+    cast = Cast(cfg["DATA_DIR"])
+
+    @app.get("/api/characters")
+    @guarded
+    def characters_list():
+        return jsonify(characters=cast.list())
+
+    @app.post("/api/characters")
+    @guarded
+    def characters_add():
+        given = request.files.get("picture")
+        entry = cast.add(request.form.get("name"), request.form.get("look"), given.read() if given else None)
+        return jsonify(character=entry, characters=cast.list()), 201
+
+    @app.get("/api/characters/<character_id>/picture")
+    @guarded
+    def characters_picture(character_id):
+        path = cast.picture_path(character_id)
+        if not path or not os.path.exists(path):
+            abort(404)
+        return send_file(os.path.abspath(path), mimetype="image/jpeg", max_age=0)
+
+    @app.post("/api/characters/<character_id>/remove")
+    @guarded
+    def characters_remove(character_id):
+        if not cast.remove(character_id):
+            abort(404)
+        return jsonify(characters=cast.list())
+
+    # ---- suggestions: opening lines and replies to comments (the owner sends them) -----------------------------------
+    def ask_ai(system, prompt, schema, read):
+        """Gemini first, then the model on this computer; the first answer that can be read."""
+        if team.engine == "gemini":
+            out = read(team._ask(system, prompt, True))
+            if out:
+                return out
+        if local and local.available() and not local.busy():
+            out = read(local.ask(system, prompt, schema))
+            if out:
+                return out
+        raise WorkflowError("No AI could answer just now: Gemini is busy or has no key, and the one on this computer is not free.")
+
+    @app.post("/api/hooks")
+    @guarded
+    def opening_lines():
+        body = request.get_json(silent=True) or {}
+        prompt = engage.hook_prompt(body.get("title"), body.get("brief"), body.get("lines"))
+        return jsonify(hooks=ask_ai(engage.HOOK_SYSTEM, prompt, engage.HOOK_SCHEMA, engage.hooks))
+
+    @app.post("/api/replies")
+    @guarded
+    def draft_replies():
+        items = engage.comments((request.get_json(silent=True) or {}).get("comments"))
+        out = ask_ai(engage.REPLY_SYSTEM, engage.reply_prompt(items), engage.REPLY_SCHEMA, lambda r: engage.replies(r, len(items)))
+        return jsonify(replies=out)
+
+    @app.get("/api/comments")
+    @guarded
+    def new_comments():
+        if not youtube_stats():
+            raise WorkflowError("Connect YouTube first, or paste the comments yourself.")
+        titles = {}
+        for post in store.posts_in(("posted", "scheduled")):
+            for d in store.deliveries_for(post["id"]):
+                found = YT_ID.search(d["ref"] or "") if d["platform"] == "youtube" and d["status"] == "posted" else None
+                if found:
+                    titles[found.group(1)] = (d["posted_at"] or "", post["title"])
+        newest = sorted(titles, key=lambda v: titles[v][0], reverse=True)[:5]
+        got = youtube.comments(newest)
+        return jsonify(comments=[{"title": titles[c["video"]][1], "author": c["author"], "text": c["text"]} for c in got], videos=len(newest))
+
+    @app.post("/api/posts/<int:post_id>/translate")
+    @guarded
+    def translate_post(post_id):
+        code = str((request.get_json(silent=True) or {}).get("language", ""))
+        return jsonify(id=pipeline.submit_translation(post_id, code, translator)), 202
+
+    # ---- Create: who writes the picture prompts, and making a picture here ------------------------------------------------
+    @app.get("/api/create-tools")
+    @guarded
+    def create_tools():
+        return jsonify(gemini=team.engine == "gemini", local=bool(local and local.available()),
+                       pictures=bool(pipeline.pictures.cloud_keys()))
+
+    @app.post("/api/prompts")
+    @guarded
+    def write_prompts():
+        writer, lines, start, count, characters, style = prompts.check(request.get_json(silent=True) or {})
+        ask = prompts.request(lines, start, count, characters, style)
+        if writer == "gemini":
+            if team.engine != "gemini":
+                raise WorkflowError("There is no Gemini key: pick another writer.")
+            reply = team._ask(prompts.SYSTEM, ask, True)
+        else:
+            if not local or not local.available():
+                raise WorkflowError("The AI on this computer is not running: start Ollama, or pick another writer.")
+            if local.busy():
+                raise WorkflowError("A video is rendering on this computer: try again when it is done, or pick another writer.")
+            reply = local.ask(prompts.SYSTEM, ask, prompts.SCHEMA)
+        scenes = prompts.scenes(reply, count)
+        if not scenes:
+            who = "Gemini" if writer == "gemini" else "The AI on this computer"
+            raise WorkflowError(f"{who} gave no usable answer (busy, or the free allowance is used up). Try again or pick another writer.")
+        return jsonify(start=start, scenes=scenes)
+
+    @app.post("/api/picture")
+    @guarded
+    def make_picture():
+        prompt = " ".join(request.form.get("prompt", "").split())[:1900]
+        if not prompt:
+            raise ValueError("There is no prompt to draw.")
+        given = request.files.get("reference")
+        try:
+            picture = pipeline.pictures.free(prompt, given.read() if given else None, sheet=request.form.get("sheet") == "1")
+        except ImageUnavailable as exc:
+            raise WorkflowError(f"{exc}.") from None
+        except OSError:
+            raise ValueError("The first picture could not be read.") from None
+        kind = "image/png" if picture[1:4] == b"PNG" else "image/jpeg"
+        return jsonify(image=base64.b64encode(picture).decode(), type=kind)
+
     @app.post("/api/montages")
     @guarded
     def create_montage():
@@ -616,7 +742,8 @@ def create_app(config=None):
         post_id = pipeline.submit_montage(request.form.get("title", ""), request.form.get("brief", ""), [f.read() for f in photos],
                                           texts, request.form.getlist("platforms"), request.form.get("sound", "beat"), narration,
                                           request.form.get("captions", "lines"), request.form.get("voice", ""),
-                                          request.form.get("tone", "normal"))
+                                          request.form.get("tone", "normal"),
+                                          keep={k: request.form.get(k) for k in ("characters", "style", "hook_kind")})
         return jsonify(id=post_id), 202
 
     def action(name):

@@ -25,6 +25,7 @@ RANK = {r: i for i, r in enumerate(ROLES)}
 EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[A-Za-z]{2,24}$")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 MIN_PASSWORD = 10
+LINK_TRIES, LINK_TRIES_ALL = 5, 20      # wrong WhatsApp linking codes: from one number in an hour, from everyone in 15 minutes
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -173,6 +174,32 @@ class Accounts:
             c.execute("UPDATE users SET failed = ?, locked_until = ? WHERE id = ?",
                       (0 if n >= 5 else n, self.clock() + 600 if n >= 5 else 0, user_id))
 
+    def confirm_password(self, user_id, password):
+        """Ask again before something that would hurt in the wrong hands. Wrong tries count towards the lock."""
+        with self._conn() as c:
+            row = c.execute("SELECT password, failed, locked_until FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is None:
+            raise AccountError("Sign in first.")
+        if row["locked_until"] > self.clock():
+            raise AccountError("Too many tries: wait ten minutes and try again.")
+        if not check_password_hash(row["password"], str(password or "")):
+            self._failed(user_id, row["failed"] + 1)
+            raise AccountError("Your current password is not right.")
+
+    # ---- signed-in browsers ----
+    def session_version(self, user_id):
+        return (self.get("session_versions", {}) or {}).get(str(user_id), 0)
+
+    def session_user(self, session):
+        """The user id of this signed cookie, unless the password or the second step changed since it was made."""
+        uid = session.get("uid")
+        return uid if uid and session.get("v", 0) == self.session_version(uid) else None
+
+    def end_sessions(self, user_id):
+        versions = self.get("session_versions", {}) or {}
+        versions[str(user_id)] = versions.get(str(user_id), 0) + 1
+        self.set("session_versions", versions)
+
     def change_password(self, user_id, old, new):
         with self._conn() as c:
             row = c.execute("SELECT password FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -182,11 +209,15 @@ class Accounts:
             raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
         with self._conn() as c:
             c.execute("UPDATE users SET password = ? WHERE id = ?", (generate_password_hash(new), user_id))
+        self.end_sessions(user_id)
 
     # ---- the second step ----
     def start_totp(self, user_id):
         secret = new_totp_secret()
         with self._conn() as c:
+            on = c.execute("SELECT totp_on FROM users WHERE id = ?", (user_id,)).fetchone()
+            if on and on["totp_on"]:     # starting again would switch it off without a code
+                raise AccountError("Two-step sign-in is already on: turn it off with a code first.")
             c.execute("UPDATE users SET totp_secret = ?, totp_on = 0 WHERE id = ?", (secret, user_id))
             email = c.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()["email"]
         return secret, f"otpauth://totp/Agent%20HQ:{email}?secret={secret}&issuer=Agent%20HQ"
@@ -197,6 +228,7 @@ class Accounts:
             if row is None or not totp_ok(row["totp_secret"], code, self.clock()):
                 raise AccountError("That code is not right. Type the 6 digits your app shows now.")
             c.execute("UPDATE users SET totp_on = 1 WHERE id = ?", (user_id,))
+        self.end_sessions(user_id)
 
     def stop_totp(self, user_id, code):
         with self._conn() as c:
@@ -204,6 +236,7 @@ class Accounts:
             if row is None or (row["totp_on"] and not totp_ok(row["totp_secret"], code, self.clock())):
                 raise AccountError("That code is not right.")
             c.execute("UPDATE users SET totp_on = 0, totp_secret = '' WHERE id = ?", (user_id,))
+        self.end_sessions(user_id)
 
     # ---- WhatsApp: a number is linked by sending the 6-digit code from it ----
     def pairing_code(self, user_id):
@@ -214,11 +247,21 @@ class Accounts:
         return code
 
     def pair_chat(self, code, chat_id):
+        """The linked user id, None for a wrong or old code, False when there were too many wrong ones to even answer."""
+        now = self.clock()
+        fails = [f for f in (self.get("wa_link_fails", []) or []) if f[1] > now - 3600]
+        if sum(f[0] == str(chat_id) for f in fails) >= LINK_TRIES:
+            return False
         codes = self.get("wa_codes", {}) or {}
         entry = codes.pop(str(code).strip(), None)
-        self.set("wa_codes", codes)
-        if not entry or entry["at"] < self.clock() - 900:
+        if not entry or entry["at"] < now - 900:
+            fails.append([str(chat_id), now])
+            self.set("wa_link_fails", fails[-200:])
+            if sum(f[1] > now - 900 for f in fails) >= LINK_TRIES_ALL:     # many numbers guessing: drop every waiting code
+                codes = {}
+            self.set("wa_codes", codes)
             return None
+        self.set("wa_codes", codes)
         with self._conn() as c:
             c.execute("UPDATE users SET wa_id = '' WHERE wa_id = ?", (str(chat_id),))
             c.execute("UPDATE users SET wa_id = ? WHERE id = ?", (str(chat_id), entry["user"]))
@@ -292,6 +335,7 @@ def required_role(method, path):
     if path.startswith(("/api/ideas/", "/api/learning/")):
         return "approver"
     if path in ("/api/posts", "/api/videos", "/api/montages", "/api/team/meetings", "/api/music", "/api/autopilot/run", "/api/translate",
-                "/api/tick", "/api/chief/check") or re.match(r"^/api/posts/\d+/remove$", path):
+                "/api/prompts", "/api/picture", "/api/characters", "/api/hooks", "/api/replies",
+                "/api/tick", "/api/chief/check") or re.match(r"^/api/posts/\d+/(remove|translate)$|^/api/characters/[0-9a-f]+/remove$", path):
         return "editor"
     return "owner"

@@ -2,9 +2,9 @@
 // a big wall screen, a café with an espresso machine and food, a ping-pong table and an arcade corner. Idle robots hang out in the
 // shared areas; a robot with a task walks to its own cubicle (around the furniture, never through it), sits down and its monitor
 // lights up. Drag to turn the camera, scroll to zoom, right-drag to move.
-// Loaded as a module by app.js; three.js comes from a CDN (see the import map in index.html), so offline the Workflow view is used.
+// Loaded as a module by app.js; three.js is kept in static/vendor (see the import map in index.html).
 import * as THREE from "three";
-import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js";
+import { OrbitControls } from "/static/vendor/OrbitControls.js";
 
 const COLORS = {
   reel: 0xe0793f, splice: 0xc45ab3, montage: 0xff8fab, toon: 0xff6f3c, echo: 0x5fd4f0, proof: 0x4f9fd6, frame: 0xe3b341,

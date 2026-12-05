@@ -21,7 +21,7 @@ import threading
 
 import requests
 
-from . import editor, edit_review, media, montage, music, pictures, studio3d, thumbnail, toon, transcribe, video_editor
+from . import editor, edit_review, engage, media, montage, music, pictures, prompts, studio3d, thumbnail, toon, transcribe, video_editor
 from .buffer import BUFFER_REF, BufferGaveUp
 from .platforms import BOOKED_REF, HELD_REF, INBOX_REF, PLATFORMS, STUDIO_REF
 from .review import review
@@ -30,7 +30,8 @@ from . import timezones
 from .seo import review_seo
 from .store import iso, utcnow, parse_iso
 from .poster import PostError
-from .voiceover import TONES, tone_speed
+from .translator import TranslateError
+from .voiceover import DEFAULT_VOICE, LANGUAGES, TONES, tone_speed
 
 BOOK_AHEAD = timedelta(minutes=15)        # a YouTube time at least this far off is booked on YouTube; nearer ones are just waited for
 BOOKED_CHECK = timedelta(minutes=2)       # after the booked time, how long before asking YouTube whether it went public
@@ -343,7 +344,7 @@ class Pipeline:
 
     # ---- 1b. photos to video: Montage makes the clip, then the video team takes over ------------------------------
     def submit_montage(self, title: str, brief: str, images: list, texts, platforms, sound: str = "beat", narration=None,
-                       captions: str = "lines", voice: str = "", tone: str = "normal", origin: dict = None) -> int:
+                       captions: str = "lines", voice: str = "", tone: str = "normal", origin: dict = None, keep: dict = None) -> int:
         title, brief = (title or "").strip()[:120], (brief or "").strip()[:600]
         if not title:
             raise ValueError("A title is required.")
@@ -369,11 +370,56 @@ class Pipeline:
         cut = video_editor.clean_settings({"jump_cuts": False, "hook": "", **({"max_seconds": hard_max} if narration else {})}, self.brand)
         self.store.update_post(post_id, edit={"settings": cut, "montage": {"texts": texts, "sound": sound, "photos": len(decoded),
                                                                            "narration": narration, "captions": captions,
-                                                                           **({"voice": voice_pick} if voice_pick else {})},
+                                                                           **({"voice": voice_pick} if voice_pick else {}),
+                                                                           **self._remembered(keep, narration)},
                                        **({"origin": origin} if origin else {})})
         self.store.log("montage", post_id, f'New photos-to-video "{title}" received ({len(decoded)} photos)')
         self._run(self._make_montage, post_id)
         return post_id
+
+    @staticmethod
+    def _remembered(keep, narration):
+        """What "Make part 2" and the opening-line results need later: the characters, the picture style and the kind of opening."""
+        keep = keep or {}
+        out = {}
+        characters = str(keep.get("characters") or "").strip()[:600]
+        if characters:
+            out["characters"] = characters
+        if keep.get("style") in prompts.STYLES:
+            out["style"] = keep["style"]
+        if keep.get("hook_kind") in engage.HOOKS and narration:
+            out["hook_kind"] = keep["hook_kind"]
+        return out
+
+    def submit_translation(self, post_id, code: str, translator) -> int:
+        """The same photos, voiced and captioned in another language, as a new post that waits for approval like any other."""
+        post = self._need(post_id)
+        plan = (post["edit"] or {}).get("montage") or {}
+        if post["kind"] != "video" or not plan or plan.get("animated"):
+            raise WorkflowError("Only a Photos to video can be made in another language.")
+        photos = [os.path.join(self.media_dir, f"{int(post_id)}_photo{i}.jpg") for i in range(plan["photos"])]
+        if not all(os.path.exists(p) for p in photos):
+            raise WorkflowError("Its photos were deleted when it finished: translate a video before it is posted everywhere.")
+        key = next((k for k, v in LANGUAGES.items() if v["code"] == code), None)
+        if key is None:
+            raise ValueError("Pick one of the listed languages.")
+        language = LANGUAGES[key]["english"]
+        narration, texts = list(plan.get("narration") or []), list(plan.get("texts") or [])
+        try:
+            out = translator.translate(language, {"narration": narration, "texts": [*texts, post["title"]]})
+        except TranslateError as exc:
+            raise WorkflowError(str(exc)) from None
+        voice = DEFAULT_VOICE[key] if narration and self.echo and self.echo.engine == "kokoro" else ""
+        brief = f"{post['brief'][:520]} Write the title, description and caption in {language}.".strip()
+        images = []
+        for path in photos:
+            with open(path, "rb") as f:
+                images.append(f.read())
+        keep = {k: plan.get(k) for k in ("characters", "style", "hook_kind")}
+        return self.submit_montage(out["texts"][-1] or post["title"], brief, images, out["texts"][:-1], post["platforms"], plan["sound"],
+                                   out.get("narration") or [], plan.get("captions", "lines"), voice,
+                                   (plan.get("voice") or {}).get("tone", "normal"), origin={"translated_from": int(post_id), "language": code},
+                                   keep=keep)
 
     def _make_montage(self, post_id):
         try:

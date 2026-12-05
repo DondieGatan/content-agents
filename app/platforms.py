@@ -32,6 +32,7 @@ YT_VIDEOS = "https://www.googleapis.com/youtube/v3/videos"
 YT_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
 YT_THUMB = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 YT_CHANNELS = "https://www.googleapis.com/youtube/v3/channels"
+YT_COMMENTS = "https://www.googleapis.com/youtube/v3/commentThreads"
 
 TT_AUTH = "https://www.tiktok.com/v2/auth/authorize/"
 TT_TOKEN = "https://open.tiktokapis.com/v2/oauth/token/"
@@ -239,6 +240,26 @@ class YouTube:
         if r.status_code in (401, 403):
             return " (subtitles not added: press Disconnect, then Connect YouTube again to allow them)"
         return f" (subtitles not added: HTTP {r.status_code})"
+
+    def comments(self, video_ids, each: int = 10):
+        """The newest comments on our own videos: [{"video", "author", "text"}]. Reading only; nothing is ever posted."""
+        out, refused = [], ""
+        ids = [v for v in dict.fromkeys(video_ids) if v][:5]
+        for video in ids:
+            r = self.http.get(YT_COMMENTS, params={"part": "snippet", "videoId": video, "maxResults": each, "order": "time",
+                                                   "textFormat": "plainText"},
+                              headers={"Authorization": f"Bearer {self._token()}"}, timeout=20)
+            if r.status_code != 200:            # comments switched off, or a video that is gone: try the others
+                refused = _safe(r)
+                continue
+            for item in r.json().get("items", []):
+                top = (((item.get("snippet") or {}).get("topLevelComment") or {}).get("snippet")) or {}
+                text = " ".join(str(top.get("textDisplay") or "").split())[:500]
+                if text:
+                    out.append({"video": video, "author": str(top.get("authorDisplayName") or "")[:60], "text": text})
+        if refused and not out and ids:
+            raise PostError("YouTube would not share the comments: " + refused)
+        return out
 
     def stats(self, video_ids):
         """{video_id: {"views", "likes", "comments"}} for our own videos (the readonly permission is enough)."""

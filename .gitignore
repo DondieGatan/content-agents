@@ -2,5 +2,12 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
+.env.*
+!.env.example
+*.key
+*.pem
+client_secret*.json
 data/
 *.db
+*.hqbackup
+restored/

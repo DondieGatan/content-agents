@@ -34,11 +34,11 @@ Chief watches all of it.
 
 ## The office
 
-The dashboard opens on a **3D office** (`static/office3d.js`, three.js loaded from a CDN): a desk for each agent, a lounge with a TV,
+The dashboard opens on a **3D office** (`static/office3d.js`, with three.js kept in `static/vendor`): a desk for each agent, a lounge with a TV,
 a café bar, a court and a game corner. Idle agents hang out together; an agent with a task walks to its own desk, sits down and its
 monitor lights up, then rejoins the others. Click an agent (or its name in the list) for its card: what it does alone, what it asks
 first, its last 24 hours, and a "Say hi" button. The **Workflow** tab shows the same agents as connected cards in the order work flows;
-working agents glow and their links animate. Without a connection the Workflow tab is shown instead of the 3D office.
+working agents glow and their links animate. If the browser cannot draw 3D, the Workflow tab is shown instead.
 
 ## The team room
 
@@ -63,6 +63,42 @@ back first, improved by the team.
   titles and hashtags are written by `qwen3.5:4b` in [Ollama](https://ollama.com) (`ollama pull qwen3.5:4b`). It is free but
   slow (a minute or more per post), waits while Blender renders, and falls back to the plain template if Ollama is not
   running or the rules reject its text. `LOCAL_MODEL=off` in `.env` turns it off.
+
+## Picture prompts on the Create screen
+
+Under **Photos to video**, write one voiceover line per picture, then open **Need pictures?** and choose two tools:
+
+- **Who writes the prompts:** your own lines as they are, Gemini (your key), the small model in Ollama (free, slow), or any chat
+  app you paste into (ChatGPT, Claude, Gemini, Grok, Copilot) and whose numbered answer you paste back.
+- **What draws the pictures:** Agent HQ itself on Cloudflare's free daily allowance (needs the Cloudflare keys; the pictures go
+  straight into your photos, and picture 1 is the reference for the rest), or an app such as the Gemini app or ChatGPT, where you
+  copy each prompt, save the picture and add it yourself.
+
+Drawing here never falls back to a service that can charge. Check every picture before you send the video to the agents.
+
+## Helpers for a series
+
+- **Saved characters** (inside *Need pictures?*): save a name, a description and, if you like, a picture; up to 30. Ticking one
+  adds it to your characters, and its picture guides what Agent HQ draws.
+- **Three opening lines:** *Suggest 3 opening lines* offers a question, a shock and a promise for line 1. The **Learning** screen
+  compares the average YouTube views and likes of each kind once the videos are out (not watch time).
+- **Make part 2** (on a photos-to-video card): fills in Create with the next part number, the same voice, music, captions and
+  characters, and shows how the last part ended. You write the new lines and add the pictures.
+- **Make it in this language** (same card): Gemini translates the words and the video is made again with the same pictures, then
+  waits for your OK. It needs `GEMINI_API_KEY`, and the photos must not have been deleted yet.
+- **Reply to comments** (Review): paste up to 10 comments, or read the newest from a connected YouTube channel, and get drafts to
+  check and copy. Agent HQ never posts a reply.
+
+## Backup
+
+On **Account**, the admin types their sign-in password and a new backup password (10 characters or more) and downloads one
+encrypted file: accounts, posts, connections, keys (including `.env`), lessons, characters and your music. Videos, pictures and
+voice models are not in it. Keep it off this computer; without its password it cannot be opened. To restore into a new, empty
+folder:
+
+```powershell
+python -m app.backup restore agent-hq-backup.hqbackup --to restored
+```
 
 ## Your time zone and posts you upload yourself
 
@@ -109,7 +145,7 @@ back first, improved by the team.
 ```bash
 pip install -r requirements.txt   # includes imageio-ffmpeg, which brings its own ffmpeg (or set FFMPEG_PATH)
 python run.py                     # http://127.0.0.1:5057
-python -m pytest -q               # 153 tests; the video ones run the real ffmpeg on small generated clips
+python -m pytest -q               # 335 tests, about 15 minutes; the video ones run the real ffmpeg on small generated clips
 python autostart.py install       # Windows: start Agent HQ in the background at log-in (remove / status too)
 ```
 
@@ -258,6 +294,33 @@ Sign in once, in PowerShell:
 ```
 
 (If you installed Claude Code yourself, `claude auth login --claudeai` does the same.)
+
+## Security
+
+What Agent HQ does by itself:
+
+- Listens only on this computer. Through the tunnel, only WhatsApp's webhook is answered, and every call must carry Meta's signature.
+- Answers only to its own names (`127.0.0.1`, `localhost`, the one in `APP_URL`, and `ALLOWED_HOSTS`).
+- Pages cannot be framed and run only scripts served by Agent HQ (the libraries are kept in `static/vendor`).
+- Passwords are stored as salted hashes; five wrong tries lock the account for ten minutes. Changing the password or the second
+  step signs every other browser out.
+- Wrong WhatsApp linking codes are limited, and each WhatsApp message is acted on once.
+- A change asked for on WhatsApp cannot edit sign-in, the front door or the start-up files. It can still edit other code, which the
+  test run then executes, so treat your WhatsApp as a key to this computer.
+
+On Windows you can also keep other accounts on the computer out of `data/`:
+
+```powershell
+icacls data /inheritance:r /grant:r "$(whoami):(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+```
+
+(`icacls data /reset /T` puts the normal permissions back.)
+
+What only you can do:
+
+- Turn on two-step sign-in (**Account**), and also on GitHub, Google, TikTok, Meta, Cloudflare, ngrok and Buffer.
+- Lock the computer and turn on device encryption: `data/` holds the platform tokens and keys as they are.
+- Keep the repository private, and never paste keys into chats or screenshots. If one gets out, make a new one.
 
 ## Proof listens, and the team learns from real results
 

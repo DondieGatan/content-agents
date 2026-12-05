@@ -669,3 +669,43 @@ body::before { background: radial-gradient(circle at center, transparent 0 1.9px
 
 /* anything marked hidden stays hidden, whatever its display style */
 [hidden] { display: none !important; }
+
+/* Create > Photos to video: the photos in order, and picture prompts */
+.photoorder { margin: -4px 0 14px; }
+.photoorder .po-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.photoorder .note, .photoorder .msg { margin: 0; }
+.photostrip { display: flex; gap: 10px; overflow-x: auto; list-style: none; padding: 8px 0 6px; margin: 0; }
+.photostrip li { flex: 0 0 118px; display: grid; gap: 5px; align-content: start; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); }
+.photostrip img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; }
+.photostrip small { color: var(--dim); font-size: 0.74rem; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-word; }
+.photostrip .strip-tools { display: flex; gap: 4px; justify-content: space-between; }
+.photostrip .strip-tools button { padding: 3px 8px; }
+details.prompts { margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+details.prompts summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+details.prompts[open] summary { margin-bottom: 8px; }
+.promptlist { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; max-height: 420px; overflow-y: auto; }
+.promptlist li { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--bg); }
+.promptlist .prompt-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.toolpick { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0 12px; }
+.pchat { margin: 10px 0 0; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--radius-sm); display: grid; gap: 8px; justify-items: start; }
+.pchat label { width: 100%; margin: 0; }
+.pchat .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.promptlist .prompt-head .acts { display: flex; gap: 6px; }
+#promptmsg a { margin: 0 10px; }
+.hooks { margin: 0 0 14px; }
+.hooks > .opt { margin-left: 8px; }
+.hooks .msg, .cast + .castadd + .msg { margin: 4px 0 0; }
+.hooklist, .replies { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
+.hooklist li { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.hooklist li span { flex: 1 1 220px; }
+.cast { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 0.88rem; margin-bottom: 8px; }
+.castlist { display: contents; }
+.castchip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border: 1px solid var(--line); border-radius: 999px; }
+.castchip label { display: inline-flex; gap: 4px; align-items: center; margin: 0; }
+.castadd { margin: 0 0 12px; }
+.castadd summary { cursor: pointer; font-size: 0.86rem; }
+.replies li { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px; display: grid; gap: 6px; justify-items: start; }
+.replies p { margin: 0; }
+.replies textarea { width: 100%; }
+.langpick { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.promptlist pre { white-space: pre-wrap; word-break: break-word; font: 500 0.8rem/1.45 var(--font); color: var(--dim); margin: 6px 0 0; }

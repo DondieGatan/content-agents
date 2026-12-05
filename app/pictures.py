@@ -205,6 +205,17 @@ class Pictures:
     def available(self):
         return bool(self._generate or self.cloud_keys() or self.api_key)
 
+    def free(self, prompt, reference=None, sheet=False) -> bytes:
+        """One upright picture from Cloudflare's free allowance, or ImageUnavailable: this never asks Gemini, which could cost."""
+        keys = self.cloud_keys()
+        if not keys:
+            raise ImageUnavailable("Save your Cloudflare Account ID and token on the Account page to make pictures here")
+        keep = ""
+        if reference:
+            keep = (" The character is the one in image 0: keep their look, not their pose or background." if sheet
+                    else " Keep exactly the same characters and art style as image 0.")
+        return cloudflare_image(*keys, prompt + keep, reference, http=self._http)
+
     def image(self, prompt, reference=None, sheet=False, wide=False) -> bytes:
         """One picture (PNG/JPEG bytes). With `reference`, its characters and style are kept; `sheet` says the reference is a character
         sheet, so only the designs are taken from it. `wide` asks for a landscape picture. Raises ImageUnavailable."""

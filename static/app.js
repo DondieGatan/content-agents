@@ -61,7 +61,7 @@ function askKey() {
 }
 
 // ---- the office: a 3D view (office3d.js) and a Workflow view, with tabs ------------------------------------------------------
-// The 3D office needs three.js from a CDN; if it cannot load (offline, no WebGL) the Workflow view is shown instead.
+// The 3D office uses the three.js kept in static/vendor; if it cannot load (no WebGL) the Workflow view is shown instead.
 let model = null;     // the last /api/state
 let office = null;    // the 3D office, once loaded
 const emotes = new Map();
@@ -87,7 +87,7 @@ import("/static/office3d.js")
     if (model) office.sync(model);
   })
   .catch(() => {
-    $("office3d").replaceChildren(el("p", { className: "empty", textContent: "The 3D office needs an internet connection (it loads three.js). The Workflow view works offline." }));
+    $("office3d").replaceChildren(el("p", { className: "empty", textContent: "The 3D office could not start in this browser. The Workflow view shows the same team." }));
     showView("workflow");
   });
 
@@ -771,6 +771,7 @@ function videoCard(p, full) {
   } else {
     tailButtons(p, body, msg);
   }
+  if (window.videoExtras) window.videoExtras(p, body, msg);
   body.append(msg);
   return el("article", { className: "card video" }, left, body);
 }
@@ -859,6 +860,7 @@ $("new").addEventListener("submit", async (ev) => {
       if (pickedVoice()) fd.append("voice", pickedVoice());
       fd.append("tone", pickedTone());
     }
+    if (window.extraFields) window.extraFields(fd);
     msg.className = "msg"; msg.textContent = "Sending the photos to Montage…";
   } else if (kind() === "video") {
     path = "/api/videos";
@@ -1444,6 +1446,10 @@ async function loadLearning() {
       el("span", { textContent: ` ${r.title || "a video"} · ${r.likes} likes` }),
       r.judged && r.judged !== "usual" ? el("span", { className: `tchip ${r.judged === "hit" ? "like" : "dislike"}`, textContent: r.judged === "hit" ? "hit" : "flop" }) : "")) :
       [el("li", { className: "empty", textContent: "No numbers yet: they come from YouTube once a day, or press Read YouTube results." })]));
+    const opened = s.openings || [];
+    $("openings").replaceChildren(...(opened.length ? opened.map((o) => el("li", {}, el("b", { textContent: `${o.views.toLocaleString()} views` }),
+      el("span", { textContent: ` ${{ question: "Question", shock: "Shock", promise: "Promise" }[o.kind] || o.kind} · ${o.videos} video${o.videos === 1 ? "" : "s"}` }))) :
+      [el("li", { className: "empty", textContent: "Pick a suggested opening on Create; the numbers appear once those videos are out." })]));
     $("decisions").replaceChildren(...(s.recent.length ? s.recent.map((d) => el("li", {}, el("b", { textContent: EVENT_LABEL[d.event] || d.event }),
       el("span", { textContent: ` ${d.title}` }), d.note ? el("em", { textContent: ` "${d.note}"` }) : "", el("small", { textContent: ` · ${ago(d.created_at)}` })))
       : [el("li", { className: "empty", textContent: "Nothing yet." })]));
@@ -1545,6 +1551,7 @@ async function loadAccount() {
   wa.replaceChildren(...parts);
   // AI pictures (Cloudflare): the admin only; saved keys are never sent back to the page
   $("cfcard").hidden = !u.admin;
+  $("backupcard").hidden = !u.admin;
   if (u.admin) {
     const cf = me.pictures || {};
     const account = el("input", { type: "text", placeholder: cf.has_account ? "Account ID (saved)" : "Account ID", autocomplete: "off" });

@@ -27,7 +27,10 @@ _SECRET_NAME = re.compile(r"(?i)^(claude|anthropic)|key|token|secret|passw|autht
 
 # what Claude may never open or change, whatever the request says
 DENY = ["Read(./data/**)", "Read(./.env)", "Read(./.env.*)", "Edit(./data/**)", "Edit(./.env)", "Edit(./.env.*)", "Edit(./.git/**)",
-        "Edit(./.claude/**)", "Edit(./app/dev_desk.py)", "Edit(./tests/test_dev_desk.py)"]
+        "Edit(./.claude/**)", "Edit(./app/dev_desk.py)", "Edit(./tests/test_dev_desk.py)",
+        # sign-in, the front door and what starts Agent HQ: changed only at the computer
+        "Edit(./app/security.py)", "Edit(./app/accounts.py)", "Edit(./app/hub.py)", "Edit(./app/envfile.py)", "Edit(./app/backup.py)", "Edit(./run.py)",
+        "Edit(./autostart.py)", "Edit(./.gitignore)", "Edit(./tests/test_security.py)", "Edit(./tests/test_hub.py)"]
 
 RULES = (
     "You are looking after this project (Agent HQ) for its owner, who wrote a request on WhatsApp. Your answer is read on a "

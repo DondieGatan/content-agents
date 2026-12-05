@@ -413,6 +413,17 @@ class WhatsAppBot:
                         if wa_id and self.accounts.user_by_chat(wa_id) is not None:
                             self.text(wa_id, "Sorry, something went wrong on my side while doing that. Please try again in a minute.")
 
+    def _seen(self, message_id):
+        """True for a message already handled: Meta may deliver one twice, and a copied request must not act again."""
+        if not message_id:
+            return False
+        with self._lock:
+            seen = list(self.accounts.get("wa_seen", []) or [])
+            if message_id in seen:
+                return True
+            self.accounts.set("wa_seen", (seen + [message_id])[-SENT_KEEP:])
+        return False
+
     def _status(self, st):
         """Delivery reports. A failed video card is kept and sent again when the person next writes."""
         if st.get("status") != "failed":
@@ -425,7 +436,7 @@ class WhatsAppBot:
 
     def _message(self, msg):
         wa_id = str(msg.get("from", ""))
-        if not wa_id:
+        if not wa_id or self._seen(msg.get("id")):
             return
         last = self.accounts.get("wa_last_in", {}) or {}
         last[wa_id] = self.clock()
@@ -434,6 +445,8 @@ class WhatsAppBot:
         m = re.match(r"(?i)^link\s+(\d{6})$", text)
         if m:
             uid = self.accounts.pair_chat(m.group(1), wa_id)
+            if uid is False:
+                return
             self.text(wa_id, "Linked! I'll send videos here for you to approve. Write *help* to see everything I can do."
                       if uid else "That code did not work (it lasts 15 minutes). Make a new one on your Account screen in Agent HQ.")
             return

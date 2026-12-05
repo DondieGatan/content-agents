@@ -1,4 +1,5 @@
 """WhatsApp: understanding what people write (rules first, then the model) and doing it, with the right role, always answering."""
+import itertools
 import json
 import os
 
@@ -109,8 +110,11 @@ def linked(tmp_path, clock, intent=None):
     return hub, bot, http, b
 
 
+_ids = itertools.count(1)
+
+
 def say(bot, text, kind="text", **extra):
-    msg = {"from": "971500000001", "id": "wamid.in", "type": kind, **extra}
+    msg = {"from": "971500000001", "id": f"wamid.{next(_ids)}", "type": kind, **extra}
     if kind == "text":
         msg["text"] = {"body": text}
     bot.handle({"entry": [{"changes": [{"value": {"messages": [msg]}}]}]})

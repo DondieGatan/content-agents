@@ -28,7 +28,7 @@ STOP = set("the a an and or of to in on for with is are was be it this that my o
 LIKE, DISLIKE, MIN_SEEN = 0.65, 0.35, 2
 MAX_LESSONS = 5
 LABEL = {"kind": "format", "maker": "made by", "mood": "music mood", "music": "music", "captions": "caption style", "tone": "voice tone",
-         "length": "length", "topic": "topic", "idea_from": "ideas from", "idea_format": "idea format"}
+         "length": "length", "opening": "opening line", "topic": "topic", "idea_from": "ideas from", "idea_format": "idea format"}
 NICE = {"photos_to_video": "photos-to-video", "words": "one word at a time", "boxed": "one word on a box", "lines": "full lines",
         "autopilot": "Autopilot", "owner": "you"}
 LINKISH = re.compile(r"https?://|www\.|@\w", re.I)
@@ -63,6 +63,8 @@ def post_features(post) -> dict:
         f["mood"] = music.BUILTIN[key][1] if key in music.BUILTIN else (edit.get("origin") or {}).get("mood", "own track")
     if mont.get("captions"):
         f["captions"] = mont["captions"]
+    if mont.get("hook_kind"):
+        f["opening"] = mont["hook_kind"]
     tone = (mont.get("voice") or {}).get("tone") or settings.get("tone")
     if tone:
         f["tone"] = tone
@@ -297,10 +299,21 @@ class Learner:
     def refresh(self):
         self.brand["learned"] = self.guidance()
 
+    def openings(self):
+        """Average YouTube views and likes for each kind of opening line the owner picked."""
+        tally = defaultdict(list)
+        for row in self.performance(500):
+            post = self.store.get_post(row["post_id"])
+            kind = (((post or {}).get("edit") or {}).get("montage") or {}).get("hook_kind")
+            if kind:
+                tally[kind].append(row)
+        return sorted(({"kind": k, "videos": len(v), "views": round(sum(r["views"] for r in v) / len(v)),
+                        "likes": round(sum(r["likes"] for r in v) / len(v))} for k, v in tally.items()), key=lambda x: -x["views"])
+
     def state(self):
         last = self.store.get_setting("learning_last", {}) or {}
         counts = Counter(fb["event"] for fb in self.recent(500))
-        return {"lessons": self.lessons(), "taste": self.taste(), "decisions": dict(counts), "total": sum(counts.values()),
+        return {"openings": self.openings(), "lessons": self.lessons(), "taste": self.taste(), "decisions": dict(counts), "total": sum(counts.values()),
                 "last_reflection": last.get("at"), "engine": "gemini" if self._ask else "rules",
                 "recent": [{k: fb[k] for k in ("event", "title", "note", "created_at")} for fb in self.recent(8)],
                 "results": [{k: r[k] for k in ("title", "views", "likes", "comments", "judged", "checked_at")} for r in self.performance(8)]}
