@@ -38,6 +38,8 @@ BOOKED_ASK_EVERY = timedelta(minutes=10)
 BOOKED_GIVE_UP = timedelta(hours=1)       # still not public by then: tell the owner
 BUFFER_ASK_EVERY = timedelta(minutes=1)
 BUFFER_GIVE_UP = timedelta(hours=2)       # Buffer still has not published it: tell the owner
+WRITTEN_BY = {"ai": "AI", "local": "AI on this computer", "template": "template", "mixed": "AI and template",
+              "local-mixed": "AI on this computer and template"}
 MAX_AUTO_FIXES = 2
 MAX_EDIT_FIXES = 2
 MAX_NOTE_CHARS = 300
@@ -140,7 +142,7 @@ class Pipeline:
                     post["title"], post["brief"], post["notes"], issues, post["caption"] if attempt else "",
                 )
             self.store.update_post(post_id, caption=caption)
-            self.store.log("quill", post_id, f"Wrote a caption ({'AI' if source == 'ai' else 'template'})")
+            self.store.log("quill", post_id, f"Wrote a caption ({WRITTEN_BY.get(source, source)})")
             self.store.update_post(post_id, status="reviewing")
             with self.board.working("judge", f"Checking #{post_id}"):
                 issues = review(caption, self.brand)
@@ -682,7 +684,7 @@ class Pipeline:
             summary = (seo.get("tiktok") or {}).get("caption") or (seo.get("youtube") or {}).get("title", "")
             self.store.update_post(post_id, seo=seo, caption=summary)
             self.store.log("scout", post_id, f"Wrote the {' and '.join(PLATFORMS[p] for p in post['platforms'])} text "
-                                             f"({'AI' if source == 'ai' else 'template' if source == 'template' else 'AI and template'})")
+                                             f"({WRITTEN_BY.get(source, source)})")
             self.store.update_post(post_id, status="reviewing")
             with self.board.working("judge", f"Checking #{post_id}"):
                 issues = review_seo(seo, self.brand)

@@ -18,6 +18,7 @@ from .captioner import Captioner
 from . import montage, music
 from .autopilot import Autopilot
 from .buffer import Buffer
+from .local_ai import MODEL as LOCAL_MODEL, LocalWriter
 from .learning import Learner
 from .transcribe import Transcriber
 from .notify import Notifier
@@ -42,6 +43,8 @@ def create_app(config=None):
         "DATA_DIR": os.path.join(ROOT, "data"),
         "BRAND_FILE": os.environ.get("BRAND_FILE") or os.path.join(ROOT, "brand", "pixel.json"),
         "GEMINI_API_KEY": os.environ.get("GEMINI_API_KEY", ""),
+        "LOCAL_MODEL": os.environ.get("LOCAL_MODEL") or LOCAL_MODEL,    # backup writer in Ollama; "off" turns it off
+        "LOCAL_HTTP": None,
         "POSTER": os.environ.get("POSTER", "dry-run"),
         "WEBHOOK_URL": os.environ.get("WEBHOOK_URL", ""),
         "WEBHOOK_SECRET": os.environ.get("WEBHOOK_SECRET", ""),
@@ -100,12 +103,15 @@ def create_app(config=None):
     media_dir = os.path.join(cfg["DATA_DIR"], "media")
     store = Store(os.path.join(cfg["DATA_DIR"], "agents.db"), clock=cfg["CLOCK"])
     board = AgentBoard()
-    captioner = Captioner(brand, cfg["GEMINI_API_KEY"], generate=cfg["GENERATE"])
+    local = None
+    if cfg["LOCAL_MODEL"] != "off" and (cfg["LOCAL_HTTP"] or not cfg["SYNC"]):
+        local = LocalWriter(cfg["LOCAL_MODEL"], **({"http": cfg["LOCAL_HTTP"]} if cfg["LOCAL_HTTP"] else {}))
+    captioner = Captioner(brand, cfg["GEMINI_API_KEY"], generate=cfg["GENERATE"], local=local)
     if cfg["POSTER"] == "webhook":
         poster = WebhookPoster(cfg["WEBHOOK_URL"], cfg["WEBHOOK_SECRET"], allow_http_localhost=cfg["ALLOW_HTTP_WEBHOOK"])
     else:
         poster = DryRunPoster(os.path.join(cfg["DATA_DIR"], "outbox"))
-    scout = Scout(brand, cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_SEO"])
+    scout = Scout(brand, cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_SEO"], local=local)
     http = cfg["HTTP"] or __import__("requests")
     youtube = YouTube(store, cfg["YOUTUBE_CLIENT_ID"], cfg["YOUTUBE_CLIENT_SECRET"], cfg["APP_URL"] + "/connect/youtube/callback",
                       privacy=cfg["YOUTUBE_PRIVACY"], category=str(brand.get("platforms", {}).get("youtube", {}).get("category_id", "26")),

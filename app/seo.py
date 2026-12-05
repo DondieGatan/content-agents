@@ -5,7 +5,8 @@
   * TikTok: one caption with the keyword in the first line and a few hashtags (TikTok search reads captions and hashtags).
 
 Keywords come from the brand file and the post itself (a drink named in the title), never invented. With a Gemini key the wording is
-the model's, checked field by field; without one, or if the reply is unusable, plain templates fill in. Judge then checks every field
+the model's, checked field by field; without one, or if the reply is unusable, the model on this computer (app/local_ai.py) is
+asked, and plain templates fill in whatever is still missing. Judge then checks every field
 with the same rules as a caption (no links, contact details, unknown prices, health or best-seller claims)."""
 import json
 import re
@@ -171,16 +172,40 @@ def build_prompt(brand, title, brief, platforms, notes, issues, words):
     return system, "\n\n".join(parts)
 
 
+def with_hashtags(brand, title, brief, reply):
+    """The small model often forgets the hashtags: add the brand's own, fitting this post, where there are none."""
+    brand = fitting_brand(brand, title, brief)
+    cap = brand.get("platforms", {}).get("tiktok", {}).get("max_hashtags", 5)
+    add = {"tiktok_caption": " ".join(brand["hashtags"][:cap]), "youtube_description": " ".join(["#Shorts", *brand["hashtags"][:2]])}
+    for field, tags in add.items():
+        text = reply.get(field)
+        if isinstance(text, str) and text.strip() and "#" not in text:
+            reply[field] = f"{text.strip()}\n{tags}"
+    return reply
+
+
+def schema(platforms):
+    """The shape of the reply, for the model on this computer: only what these platforms need."""
+    words = {"type": "string"}
+    fields = {}
+    if "youtube" in platforms:
+        fields.update(youtube_title=words, youtube_description=words, youtube_tags={"type": "array", "items": words})
+    if "tiktok" in platforms:
+        fields.update(tiktok_caption=words)
+    return {"type": "object", "properties": fields, "required": list(fields)}
+
+
 def _text(value, limit):
     return clean(value, limit) if isinstance(value, str) else ""
 
 
 class Scout:
-    def __init__(self, brand: dict, api_key: str = "", generate=None):
+    def __init__(self, brand: dict, api_key: str = "", generate=None, local=None):
         self.brand, self.api_key, self._generate = brand, api_key, generate  # generate: (system, prompt) -> dict, for tests
+        self.local = local          # the backup writer on this computer, or None
 
     def write(self, title, brief, platforms, notes=None, issues=None) -> tuple:
-        """({platform: fields}, source) where source is 'ai', 'mixed' or 'template'."""
+        """({platform: fields}, source): 'ai', 'mixed' or 'template', and 'local' or 'local-mixed' for this computer's model."""
         base = template(self.brand, title, brief, platforms)
         words = keywords(self.brand, title, brief)
         system, prompt = build_prompt(self.brand, title, brief, platforms, notes or [], issues or [], words)
@@ -189,6 +214,13 @@ class Scout:
             reply = self._generate(system, prompt)
         elif self.api_key:
             reply = _gemini_json(self.api_key, system, prompt)
+        local = False
+        if not isinstance(reply, dict) and self.local and not issues:
+            try:
+                reply, local = json.loads(self.local.ask(system, prompt, schema(platforms)) or ""), True
+                reply = with_hashtags(self.brand, title, brief, reply) if isinstance(reply, dict) else reply
+            except ValueError:
+                reply = None
         if not isinstance(reply, dict):
             return base, "template"
         used, out = 0, json.loads(json.dumps(base))
@@ -209,7 +241,11 @@ class Scout:
             if c:
                 out["tiktok"]["caption"], used = c, used + 1
         fields = (3 if "youtube" in out else 0) + (1 if "tiktok" in out else 0)
-        return out, ("ai" if used == fields else "mixed" if used else "template")
+        if not used:
+            return out, "template"
+        if local:
+            return out, "local" if used == fields else "local-mixed"
+        return out, "ai" if used == fields else "mixed"
 
 
 def review_seo(seo: dict, brand: dict) -> list:

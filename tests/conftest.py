@@ -38,7 +38,7 @@ def clock():
 @pytest.fixture
 def make_app(tmp_path, clock):
     def build(**cfg):
-        base = {"DATA_DIR": str(tmp_path / "data"), "SYNC": True, "CLOCK": clock, "GEMINI_API_KEY": "", "BRAND_FILE": SAMPLE_BRAND,
+        base = {"DATA_DIR": str(tmp_path / "data"), "SYNC": True, "CLOCK": clock, "GEMINI_API_KEY": "", "LOCAL_MODEL": "off", "BRAND_FILE": SAMPLE_BRAND,
                 "EAR": False}   # the real speech model is not run in tests: a test passes its own TRANSCRIBE
         base.update(cfg)
         return create_app(base)

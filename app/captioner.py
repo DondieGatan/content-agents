@@ -1,5 +1,6 @@
 """Quill: the captioning agent. With a Gemini key it writes the caption from the brand file, the brief and any notes or review issues;
-without a key, or if the model fails, it falls back to a plain template so the pipeline always produces a draft."""
+without a key, or if the model fails, the model on this computer (app/local_ai.py) writes the first draft, and failing that a plain
+template, so the pipeline always produces a draft."""
 import re
 
 import requests
@@ -67,14 +68,15 @@ def template_caption(brand: dict, title: str, brief: str) -> str:
 
 
 class Captioner:
-    def __init__(self, brand: dict, api_key: str = "", generate=None, timeout: int = 12):
+    def __init__(self, brand: dict, api_key: str = "", generate=None, timeout: int = 12, local=None):
+        self.local = local          # the backup writer on this computer, or None
         self.brand = brand
         self.api_key = api_key
         self.timeout = timeout
         self._generate = generate  # injectable for tests: (system, prompt) -> text or None
 
     def write(self, title: str, brief: str, notes=None, issues=None, previous: str = "") -> tuple:
-        """Return (caption, source) where source is "ai" or "template"."""
+        """Return (caption, source) where source is "ai", "local" or "template"."""
         system, prompt = build_prompt(self.brand, title, brief, notes or [], issues or [], previous)
         text = None
         if self._generate is not None:
@@ -84,6 +86,10 @@ class Captioner:
         text = clean(text, self.brand["max_chars"]) if text else ""
         if text:
             return text, "ai"
+        if self.local and not issues:       # not after a rejected draft: the template is certain to be quick and to pass
+            text = clean(self.local.ask(system, prompt) or "", self.brand["max_chars"])
+            if text:
+                return text, "local"
         return template_caption(self.brand, title, brief), "template"
 
     def _gemini(self, system: str, prompt: str):

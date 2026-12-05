@@ -59,6 +59,10 @@ back first, improved by the team.
   are dropped, and a language version of the same video is folded into the original idea.
 - With `GEMINI_API_KEY` set, the agents think with Gemini; the free tier allows a few calls a minute, so a busy turn waits and
   retries. Without a key the same meeting runs on rules over the same facts, so the room always works.
+- **Backup captions on your computer:** when Gemini gives nothing (no key, busy, or the free allowance is used up), captions,
+  titles and hashtags are written by `qwen3.5:4b` in [Ollama](https://ollama.com) (`ollama pull qwen3.5:4b`). It is free but
+  slow (a minute or more per post), waits while Blender renders, and falls back to the plain template if Ollama is not
+  running or the rules reject its text. `LOCAL_MODEL=off` in `.env` turns it off.
 
 ## Your time zone and posts you upload yourself
 
