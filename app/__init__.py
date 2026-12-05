@@ -32,6 +32,7 @@ from .poster import DryRunPoster, PostError, WebhookPoster
 from .seo import Scout
 from . import timezones
 from .teamroom import TeamRoom
+from .trends import Trends
 from .translator import Translator
 from .voiceover import LANGUAGES, TONES, Echo, VoiceError, kokoro_ready, voice_catalog
 from .pictures import ImageUnavailable, Pictures, cloudflare_keys
@@ -165,6 +166,8 @@ def create_app(config=None):
     autopilot = Autopilot(store, board, brand, pipeline, team, cfg["CLOCK"], synchronous=cfg["SYNC"], ask=team._ask)
     learner = Learner(store, brand, cfg["CLOCK"], ask=team._ask if team.engine == "gemini" else None)
     autopilot.learner = learner
+    trends = Trends(store, brand, cfg["CLOCK"], search=youtube.search, http=cfg["HTTP"],
+                    connected=lambda: bool(store.get_connection("youtube") and youtube.configured))
     pipeline.pictures = Pictures(cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_IMAGE"], locate=cfg["LOCATE_MOUTH"],
                                  cloudflare=lambda: cloudflare_keys(accounts), http=cfg["HTTP"])
     pipeline.ear = Transcriber(os.path.join(cfg["DATA_DIR"], "models", "whisper"), transcribe=cfg["TRANSCRIBE"]) if cfg["EAR"] else None
@@ -184,7 +187,7 @@ def create_app(config=None):
     app.extensions["hq"] = {"store": store, "board": board, "pipeline": pipeline, "brand": brand, "media_dir": media_dir, "poster": poster,
                             "chief": chief, "clients": clients, "video_mode": mode,
                             "team": team, "autopilot": autopilot, "notifier": notifier, "music": library, "learner": learner,
-                            "youtube_stats": youtube_stats}
+                            "youtube_stats": youtube_stats, "trends": trends}
 
     # ---- access control ----------------------------------------------------------------------------------------
     # With ADMIN_KEY set, every API call needs it in the X-Admin-Key header. Without one, only this computer may call the API.
@@ -574,6 +577,30 @@ def create_app(config=None):
         store.log("chief", None, f'Owner {"picked" if action == "use" else "set aside"} the idea "{idea["title"][:60]}"')
         return jsonify(idea=store.get_idea(idea_id))
 
+    # ---- trends: what is doing well on YouTube, and what the owner saw on TikTok --------------------------------------
+    @app.get("/api/trends")
+    @guarded
+    def trends_state():
+        return jsonify(trends.state())
+
+    @app.post("/api/trends/check")
+    @guarded
+    def trends_check():
+        return jsonify(trends.check())
+
+    @app.post("/api/trends/notes")
+    @guarded
+    def trends_note():
+        trends.add_note((request.get_json(silent=True) or {}).get("text"))
+        return jsonify(trends.state()), 201
+
+    @app.post("/api/trends/notes/<note_id>/remove")
+    @guarded
+    def trends_note_remove(note_id):
+        if not trends.remove_note(note_id):
+            abort(404)
+        return jsonify(trends.state())
+
     # ---- voices: the picker, "how does it sound" previews, and translating the text into the voice's language -------------
     @app.get("/api/voices")
     @guarded
@@ -863,11 +890,11 @@ def start_ticker(app, interval: int = 30):
     """Background timer: posts whatever is due, then the manager checks on the team, every `interval` seconds."""
     hq = app.extensions["hq"]
     pipeline, chief, team, autopilot, notifier = hq["pipeline"], hq["chief"], hq["team"], hq["autopilot"], hq["notifier"]
-    learner, youtube_stats = hq["learner"], hq["youtube_stats"]
+    learner, youtube_stats, trends = hq["learner"], hq["youtube_stats"], hq["trends"]
 
     def loop():
         while True:
-            for job in (pipeline.tick, chief.inspect, team.maybe_auto, autopilot.maybe_run, notifier.check, learner.maybe_reflect,
+            for job in (pipeline.tick, chief.inspect, trends.maybe_check, team.maybe_auto, autopilot.maybe_run, notifier.check, learner.maybe_reflect,
                         lambda: learner.maybe_check_performance(youtube_stats())):
                 try:
                     job()

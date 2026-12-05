@@ -708,4 +708,11 @@ details.prompts[open] summary { margin-bottom: 8px; }
 .replies p { margin: 0; }
 .replies textarea { width: 100%; }
 .langpick { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.trends { margin: 4px 0 18px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.trends h3, .trends h4 { margin: 0 0 4px; }
+.trends h4 { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.trendcols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.trendlist { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+.trendlist li { display: grid; gap: 2px; justify-items: start; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow-wrap: anywhere; font-size: 0.88rem; }
+.trendlist a { color: inherit; }
 .promptlist pre { white-space: pre-wrap; word-break: break-word; font: 500 0.8rem/1.45 var(--font); color: var(--dim); margin: 6px 0 0; }

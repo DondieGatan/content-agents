@@ -199,6 +199,8 @@ def gather(store, brand, chief_report, now, zone_name=timezones.DEFAULT):
     if blocked:
         facts["judge"].append(f"{len(blocked)} post(s) are blocked by a rule right now.")
 
+    if brand.get("trending"):
+        shared.append(brand["trending"])
     if brand.get("learned"):
         shared.append("What the team has learned from the owner's approvals, rejections and notes (follow it): " + brand["learned"])
     past_ideas = store.recent_idea_titles(40)
@@ -216,7 +218,8 @@ def gather(store, brand, chief_report, now, zone_name=timezones.DEFAULT):
 
     return {"shared": shared, "by_agent": facts, "series": series, "langs": list(langs), "keys": keys, "used": dict(used),
             "kinds": dict(kinds), "newest_video": vids[0]["title"] if vids else "", "free_slots": max(0, total - len(soon)),
-            "past_ideas": past_ideas, "made": made, "sparks": fresh, "coming_up": soon_days}
+            "past_ideas": past_ideas, "made": made, "sparks": fresh, "coming_up": soon_days,
+            "trend_titles": list(brand.get("trending_titles") or [])}
 
 
 def find_series(titles):
@@ -362,7 +365,7 @@ class TeamRoom:
                 if not rules_now[0]:
                     try:
                         closing = self._closing(m["topic"], facts, talk)
-                        ideas = self._usable(closing, facts["past_ideas"])
+                        ideas = self._usable(closing, facts["past_ideas"] + facts["trend_titles"])   # never someone else's video renamed
                         if not ideas:
                             switch_to_rules("The summary came back without a usable idea.")
                     except NoAI as exc:

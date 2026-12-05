@@ -124,6 +124,33 @@
         <span class="sw-text"><b>Morning meeting</b><small>Every day after 8:00 AM</small></span></label>
     </form>
     <p class="msg" id="meetmsg" role="status"></p>
+    <div class="trends">
+      <div class="panel-head">
+        <div>
+          <h3>Trends</h3>
+          <p class="hint">The team reads these before it suggests. It borrows themes only, never anyone's story or footage.</p>
+        </div>
+        <button type="button" class="small primary" id="tr-suggest">Suggest ideas from these</button>
+      </div>
+      <div class="trendcols">
+        <div>
+          <h4>YouTube this week <button type="button" class="small" id="tr-check">Check now</button></h4>
+          <p class="when" id="tr-when"></p>
+          <ul class="trendlist" id="tr-videos"></ul>
+        </div>
+        <div>
+          <h4>What you saw on TikTok</h4>
+          <form id="tr-form" class="row" autocomplete="off">
+            <input type="text" id="tr-text" maxlength="600" aria-label="A TikTok link, hashtags or a note"
+              placeholder="Paste a TikTok link, hashtags or a note">
+            <button type="submit" class="small">Add</button>
+          </form>
+          <p class="hint">TikTok gives apps no trends list, so you add them. Notes older than 14 days are no longer used.</p>
+          <ul class="trendlist" id="tr-notes"></ul>
+        </div>
+      </div>
+      <p class="msg" id="tr-msg" role="status"></p>
+    </div>
     <div class="roomcols">
       <div class="meeting">
         <h3 id="meet-h">The meeting</h3>

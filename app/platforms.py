@@ -33,6 +33,7 @@ YT_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
 YT_THUMB = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 YT_CHANNELS = "https://www.googleapis.com/youtube/v3/channels"
 YT_COMMENTS = "https://www.googleapis.com/youtube/v3/commentThreads"
+YT_SEARCH = "https://www.googleapis.com/youtube/v3/search"
 
 TT_AUTH = "https://www.tiktok.com/v2/auth/authorize/"
 TT_TOKEN = "https://open.tiktokapis.com/v2/oauth/token/"
@@ -260,6 +261,22 @@ class YouTube:
         if refused and not out and ids:
             raise PostError("YouTube would not share the comments: " + refused)
         return out
+
+    def search(self, query, since, limit: int = 10):
+        """The most viewed short videos for a search since a date (UTC, ISO): [{"id", "title", "channel", "views"}]. Reading only."""
+        auth = {"Authorization": f"Bearer {self._token()}"}
+        r = self.http.get(YT_SEARCH, params={"part": "snippet", "q": query, "type": "video", "order": "viewCount", "publishedAfter": since,
+                                             "videoDuration": "short", "safeSearch": "strict", "maxResults": limit}, headers=auth, timeout=20)
+        if r.status_code != 200:
+            raise PostError("YouTube would not search: " + _safe(r))
+        ids = [i["id"]["videoId"] for i in r.json().get("items", []) if (i.get("id") or {}).get("videoId")]
+        if not ids:
+            return []
+        r = self.http.get(YT_VIDEOS, params={"part": "snippet,statistics", "id": ",".join(ids)}, headers=auth, timeout=20)
+        if r.status_code != 200:
+            raise PostError("YouTube would not share the numbers: " + _safe(r))
+        return [{"id": v["id"], "title": (v.get("snippet") or {}).get("title", ""), "channel": (v.get("snippet") or {}).get("channelTitle", ""),
+                 "views": int((v.get("statistics") or {}).get("viewCount", 0))} for v in r.json().get("items", [])]
 
     def stats(self, video_ids):
         """{video_id: {"views", "likes", "comments"}} for our own videos (the readonly permission is enough)."""

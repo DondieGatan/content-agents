@@ -336,6 +336,7 @@ def required_role(method, path):
         return "approver"
     if path in ("/api/posts", "/api/videos", "/api/montages", "/api/team/meetings", "/api/music", "/api/autopilot/run", "/api/translate",
                 "/api/prompts", "/api/picture", "/api/characters", "/api/hooks", "/api/replies",
-                "/api/tick", "/api/chief/check") or re.match(r"^/api/posts/\d+/(remove|translate)$|^/api/characters/[0-9a-f]+/remove$", path):
+                "/api/trends/check", "/api/trends/notes",
+                "/api/tick", "/api/chief/check") or re.match(r"^/api/posts/\d+/(remove|translate)$|^/api/(characters|trends/notes)/[0-9a-f]+/remove$", path):
         return "editor"
     return "owner"

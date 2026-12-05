@@ -195,4 +195,46 @@
     } catch (e) { note(msg, e.message, true); }
     go.disabled = false;
   });
+
+  // ---- trends: YouTube's popular videos and the owner's TikTok notes ---------------------------------------------------------
+  const link = (href, text) => el("a", { href, textContent: text, target: "_blank", rel: "noopener noreferrer" });
+  function showTrends(t) {
+    const yt = t.youtube;
+    $("tr-check").disabled = !yt.connected;
+    $("tr-when").textContent = !yt.connected ? "Connect YouTube under Platforms to see these."
+      : yt.error ? `Could not check: ${yt.error}`
+      : yt.checked_at ? `Checked ${new Date(yt.checked_at).toLocaleString()} for: ${yt.searches.join(", ")}`
+      : "Not checked yet. It is checked once a day.";
+    $("tr-videos").replaceChildren(...yt.videos.slice(0, 8).map((v) => el("li", {},
+      link(`https://www.youtube.com/shorts/${encodeURIComponent(v.id)}`, v.title),
+      el("small", { textContent: `${v.views.toLocaleString()} views · ${v.channel}` }))));
+    $("tr-notes").replaceChildren(...(t.notes.length ? t.notes.slice(0, 10).map((n) => el("li", {},
+      el("span", { textContent: n.text || n.title }),
+      n.title && n.text !== n.title ? el("small", { textContent: n.title }) : "",
+      n.link.startsWith("https://") ? link(n.link, "Open on TikTok") : "",
+      small("Remove", async () => {
+        try { showTrends(await api(`/api/trends/notes/${n.id}/remove`, "POST")); } catch (e) { note($("tr-msg"), e.message, true); }
+      }))) : [el("li", { className: "empty", textContent: "Nothing added yet." })]));
+  }
+  async function loadTrends() {
+    try { showTrends(await api("/api/trends")); } catch { /* asked again the next time the screen opens */ }
+  }
+  window.addEventListener("hashchange", () => { if (location.hash === "#team") loadTrends(); });
+  if (location.hash === "#team") loadTrends();
+  $("tr-check").addEventListener("click", async () => {
+    $("tr-check").disabled = true; note($("tr-msg"), "Looking at YouTube…");
+    try { showTrends(await api("/api/trends/check", "POST")); note($("tr-msg"), ""); }
+    catch (e) { note($("tr-msg"), e.message, true); $("tr-check").disabled = false; }
+  });
+  $("tr-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try { showTrends(await api("/api/trends/notes", "POST", { text: $("tr-text").value })); $("tr-text").value = ""; note($("tr-msg"), "Added."); }
+    catch (e) { note($("tr-msg"), e.message, true); }
+  });
+  $("tr-suggest").addEventListener("click", async () => {
+    try {
+      await api("/api/team/meetings", "POST", { topic: "What should we make next, going by this week's trends?" });
+      note($("tr-msg"), "The team is meeting. Their ideas appear below."); refresh(false);
+    } catch (e) { note($("tr-msg"), e.message, true); }
+  });
 })();

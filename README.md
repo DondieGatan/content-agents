@@ -64,6 +64,21 @@ back first, improved by the team.
   slow (a minute or more per post), waits while Blender renders, and falls back to the plain template if Ollama is not
   running or the rules reject its text. `LOCAL_MODEL=off` in `.env` turns it off.
 
+## Trends
+
+At the top of the Team room, **Trends** holds what the team reads before it suggests:
+
+- **YouTube this week:** once a day (and with *Check now*), the most viewed short videos of the last 7 days for the brand's story
+  keywords, through the connected channel's official search, reading only. Set `seo.trend_searches` in the brand file to choose
+  the searches.
+- **What you saw on TikTok:** TikTok gives apps no trends list and does not allow collecting it by program, so you paste a link,
+  hashtags or a note. A TikTok video link's title is read through TikTok's public oEmbed address. Notes older than 14 days are
+  left out.
+
+*Suggest ideas from these* starts a meeting about them; **Morning meeting** does it every day, and Autopilot takes the newest
+idea. The team takes themes only: the words are treated as quotes from strangers, and an idea that just renames one of those
+videos is dropped. Meetings without Gemini follow fixed rules and do not use the trends.
+
 ## Picture prompts on the Create screen
 
 Under **Photos to video**, write one voiceover line per picture, then open **Need pictures?** and choose two tools:
@@ -145,7 +160,7 @@ python -m app.backup restore agent-hq-backup.hqbackup --to restored
 ```bash
 pip install -r requirements.txt   # includes imageio-ffmpeg, which brings its own ffmpeg (or set FFMPEG_PATH)
 python run.py                     # http://127.0.0.1:5057
-python -m pytest -q               # 335 tests, about 15 minutes; the video ones run the real ffmpeg on small generated clips
+python -m pytest -q               # 344 tests, about 15 minutes; the video ones run the real ffmpeg on small generated clips
 python autostart.py install       # Windows: start Agent HQ in the background at log-in (remove / status too)
 ```
 
