@@ -277,6 +277,26 @@ class Pipeline:
         self.free_space(post_id)
         self.store.log("postie", post_id, f"Owner posted #{post_id} by hand" + (": " + ", ".join(PLATFORMS[p] for p, u in refs.items() if u) if any(refs.values()) else ""))
 
+    def finish(self, post_id):
+        """Done with what already went out: the platforms still missing are dropped, not recorded as posted."""
+        self._need(post_id, "scheduled", "failed")
+        if not self._tick_lock.acquire(timeout=5):     # an upload in flight could post it behind our back
+            raise WorkflowError("An upload is running right now. Try again in a minute.")
+        try:
+            ds = self.store.deliveries_for(post_id)
+            if not any(d["status"] == "posted" for d in ds):
+                raise WorkflowError("Nothing of this video is posted yet. Use Cancel if you do not want it posted.")
+            if any(self.booked(d) or self.with_buffer(d) for d in ds):
+                raise WorkflowError("YouTube or Buffer still has a copy it publishes by itself. Wait for that first.")
+            missing = [d for d in ds if d["status"] not in ("posted", "cancelled")]
+            for d in missing:
+                self.store.update_delivery(d["id"], status="cancelled", error="")
+            self._settle(post_id)
+            self.store.log("postie", post_id, f"Owner finished #{post_id} without "
+                           + (" and ".join(PLATFORMS[d["platform"]] for d in missing) or "anything else"))
+        finally:
+            self._tick_lock.release()
+
     def retry(self, post_id):
         post = self._need(post_id, "failed")
         if not post["approved_at"]:

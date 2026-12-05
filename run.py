@@ -1,7 +1,10 @@
 """Start the dashboard: python run.py  ->  http://127.0.0.1:5057
 
 python run.py --background   no console output (it goes to data/agent_hq.log), and quits quietly if Agent HQ is
-                             already running. This is what `python autostart.py install` starts at log-in.
+                             already running. This is what `python autostart.py install` starts at log-in and
+                             keeps checking every minute.
+
+Only one Agent HQ can run at a time (two would post the same video twice).
 """
 import os
 import socket
@@ -16,11 +19,37 @@ def already_running(port: int = PORT) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def single_instance(path: str):
+    """A lock held for as long as this process lives, however it ends. None when another Agent HQ holds it, even one that is
+    still starting and has not opened its port yet."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    f = open(path, "a+")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
+LOCK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "agent_hq.lock")
+
+if __name__ == "__main__":
+    background = "--background" in sys.argv
+    held = None if already_running() else single_instance(LOCK)
+    if held is None:
+        if not background:
+            print(f"Agent HQ is already running at http://127.0.0.1:{PORT}")
+        raise SystemExit(0)
+
 if __name__ == "__main__" and "--background" in sys.argv:
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
-    if already_running():
-        raise SystemExit(0)
-    os.makedirs("data", exist_ok=True)
     log = open(os.path.join("data", "agent_hq.log"), "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = log   # pythonw has no console: without this the server's output has nowhere to go
 

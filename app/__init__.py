@@ -636,6 +636,8 @@ def create_app(config=None):
                 pipeline.edit_seo(post_id, body.get("seo") or {})
             elif name == "posted":
                 pipeline.mark_posted(post_id, body.get("links") or {})
+            elif name == "finish":
+                pipeline.finish(post_id)
             elif name == "remove":
                 pipeline.remove_post(post_id)
                 return jsonify(ok=True, removed=post_id)
@@ -649,7 +651,7 @@ def create_app(config=None):
             return jsonify(ok=True, post=store.get_post(post_id))
         return run
 
-    for n in ("approve", "revise", "caption", "reject", "retry", "recut", "thumbnail", "seo", "posted", "remove"):
+    for n in ("approve", "revise", "caption", "reject", "retry", "recut", "thumbnail", "seo", "posted", "finish", "remove"):
         action(n)
 
     # ---- the manager -------------------------------------------------------------------------------------------

@@ -583,6 +583,17 @@ function photoCard(p, full) {
   return el("article", { className: "card" }, img, body);
 }
 
+// a copy YouTube or Buffer holds goes out without anyone pressing anything
+const publishesItself = (d) => d.status === "inbox" && /booked on YouTube|handed to Buffer/.test(d.ref || "");
+
+// "scheduled" is wrong when nothing will happen on its own: what is left needs the owner
+function statusChip(p) {
+  const ds = p.deliveries || [];
+  const waiting = p.status === "scheduled" && ds.some((d) => d.status === "inbox")
+    && !ds.some((d) => d.status === "scheduled" || publishesItself(d));
+  return el("span", { className: `status ${waiting ? "waiting" : p.status}`, textContent: waiting ? "waiting for you" : LABEL[p.status] || p.status });
+}
+
 function tailButtons(p, body, msg) {
   const row = el("div", { className: "row" });
   if (p.status === "failed") { const r = el("button", { textContent: "Try again", className: "small" }); r.onclick = () => act(r, `/api/posts/${p.id}/retry`, null, msg); row.append(r); }
@@ -591,7 +602,21 @@ function tailButtons(p, body, msg) {
     mine.onclick = () => { mine.disabled = true; body.insertBefore(postedForm(p, msg), msg); };
     row.append(mine);
   }
-  if (p.status === "scheduled") { const r = el("button", { className: "danger small", textContent: "Cancel" }); r.onclick = () => act(r, `/api/posts/${p.id}/reject`, null, msg); row.append(r); }
+  const ds = p.deliveries || [];
+  const missing = ds.filter((d) => !["posted", "cancelled"].includes(d.status));
+  // part of it is out already: the rest can be dropped without calling the whole video cancelled
+  const canFinish = ["scheduled", "failed"].includes(p.status) && ds.some((d) => d.status === "posted") && missing.length && !missing.some(publishesItself);
+  if (canFinish) {
+    const label = `Done without ${missing.map((d) => PLAT[d.platform]).join(" and ")}`;
+    const f = el("button", { type: "button", className: "small", textContent: label });
+    f.title = "Moves it to Done as it is. The video files are deleted, as for any finished video.";
+    f.onclick = () => {
+      if (f.textContent === label) { f.textContent = "Press again to confirm"; setTimeout(() => { f.textContent = label; }, 4000); return; }
+      act(f, `/api/posts/${p.id}/finish`, null, msg);
+    };
+    row.append(f);
+  }
+  if (p.status === "scheduled" && !canFinish) { const r = el("button", { className: "danger small", textContent: "Cancel" }); r.onclick = () => act(r, `/api/posts/${p.id}/reject`, null, msg); row.append(r); }
   if (["posted", "rejected"].includes(p.status)) {
     const r = el("button", { type: "button", className: "small", textContent: "Remove" });
     r.title = "Delete it from Agent HQ (nothing on TikTok or YouTube is touched)";
@@ -654,8 +679,7 @@ function videoCard(p, full) {
     };
     left.append(watch);
   }
-  const body = el("div", {}, el("h3", {}, p.title, el("span", { className: "status kindtag", textContent: "video" }),
-    el("span", { className: `status ${p.status}`, textContent: LABEL[p.status] || p.status })));
+  const body = el("div", {}, el("h3", {}, p.title, el("span", { className: "status kindtag", textContent: "video" }), statusChip(p)));
   const msg = el("p", { className: "msg", role: "status" });
   const summary = editSummary(p);
   if (summary) body.append(el("div", { className: "when", textContent: summary }));
@@ -672,7 +696,7 @@ function videoCard(p, full) {
       ` handed to Buffer, which is publishing it${d.error ? ": " + d.error : ""}`)
     : el("div", { className: `deliv ${d.status}` },
     el("b", { textContent: PLAT[d.platform] }),
-    ` ${d.status === "inbox" ? /held until/.test(d.ref || "") ? "held until you say upload" : (/TikTok Studio/.test(d.ref || "") ? (due(d) ? "is waiting for you to post it in TikTok Studio, due since" : "to schedule in TikTok Studio") : "waiting in your TikTok inbox") : d.status}${d.posted_at ? " " + when.format(new Date(d.posted_at)) : d.scheduled_at && !/held until/.test(d.ref || "") ? (due(d) ? " " : " for ") + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`,
+    ` ${d.status === "inbox" ? /held until/.test(d.ref || "") ? "held until you say upload" : (/TikTok Studio/.test(d.ref || "") ? (due(d) ? "is waiting for you to post it in TikTok Studio, due since" : "to schedule in TikTok Studio") : "waiting in your TikTok inbox") : d.status === "cancelled" ? "not posted" : d.status}${d.status === "cancelled" ? "" : d.posted_at ?" " + when.format(new Date(d.posted_at)) : d.scheduled_at && !/held until/.test(d.ref || "") ? (due(d) ? " " : " for ") + when.format(new Date(d.scheduled_at)) : ""}${d.error ? ": " + d.error : ""}`,
     ...(d.status === "posted" && /^https:\/\//.test(d.ref || "") ? [" · ", el("a", { href: d.ref, target: "_blank", rel: "noopener", textContent: "Open" })]
       : d.status === "posted" && d.ref === "posted by hand" ? [" (by hand)"]
       : d.status === "inbox" && /TikTok Studio/.test(d.ref || "") ? [": ", el("a", { href: "https://www.tiktok.com/tiktokstudio/upload", target: "_blank", rel: "noopener", textContent: "open TikTok Studio" }),
@@ -755,36 +779,31 @@ const card = (p, full) => (p.kind === "video" ? videoCard(p, full) : photoCard(p
 
 let lastShown = "";
 let showRejected = false;
-let showDone = false;
 function renderPosts(posts) {
   const needs = posts.filter((p) => NEEDS.includes(p.status));
   const rejected = posts.filter((p) => p.status === "rejected");
   const done = posts.filter((p) => p.status === "posted");
-  const rest = posts.filter((p) => !NEEDS.includes(p.status) && (showRejected || p.status !== "rejected") && (showDone || p.status !== "posted"));
+  const rest = posts.filter((p) => !NEEDS.includes(p.status) && !["posted", "rejected"].includes(p.status));
   $("needcount").textContent = needs.length;
   $("navcount").textContent = needs.length;
-  const sig = JSON.stringify([showRejected, showDone, ...posts.map((p) => [p.id, p.status, p.caption, p.issues, p.scheduled_at, p.posted_at, p.error, p.notes, p.seo, p.edit, p.thumb, p.deliveries, p.revisions])]);
+  $("restcount").textContent = rest.length;
+  $("donecount").textContent = done.length;
+  const sig = JSON.stringify([showRejected, ...posts.map((p) => [p.id, p.status, p.caption, p.issues, p.scheduled_at, p.posted_at, p.error, p.notes, p.seo, p.edit, p.thumb, p.deliveries, p.revisions])]);
   if (sig === lastShown) return;
   const active = document.activeElement;
-  if (active && ($("needs").contains(active) || $("rest").contains(active)) && ["TEXTAREA", "INPUT"].includes(active.tagName)) return; // do not wipe what you are typing
+  if (active && ["needs", "rest", "donelist"].some((id) => $(id).contains(active)) && ["TEXTAREA", "INPUT"].includes(active.tagName)) return; // do not wipe what you are typing
   if (document.querySelector("#needs details[open]") && active && $("needs").contains(active)) return;
   lastShown = sig;
   const nodes = (list, full, empty) => (list.length ? list.map((p) => card(p, full)) : [el("p", { className: "empty", textContent: empty })]);
   $("needs").replaceChildren(...nodes(needs, true, "Nothing is waiting for you."));
   $("rest").replaceChildren(...nodes(rest, false, "Nothing scheduled yet."));
-  const links = el("div", { className: "row" });
-  if (done.length) {
-    const t = el("button", { type: "button", className: "small linkbtn", textContent: showDone ? "Hide done posts" : `Show done posts (${done.length})` });
-    t.onclick = () => { showDone = !showDone; lastShown = ""; renderPosts(model.posts); };
-    links.append(t);
-  }
+  $("donelist").replaceChildren(...nodes(done, false, "Nothing finished yet."));
   if (rejected.length) {
     const t = el("button", { type: "button", className: "small linkbtn",
       textContent: showRejected ? "Hide rejected posts" : `Show rejected posts (${rejected.length})` });
     t.onclick = () => { showRejected = !showRejected; lastShown = ""; renderPosts(model.posts); };
-    links.append(t);
+    $("donelist").append(el("div", { className: "row" }, t), ...(showRejected ? rejected.map((p) => card(p, false)) : []));
   }
-  if (links.childNodes.length) $("rest").append(links);
 }
 
 async function refresh(force) {
@@ -1348,7 +1367,7 @@ async function openPast(id) {
 // ---- screens: one at a time, picked in the sidebar (the address remembers it, so Back and refresh keep your place) ----------
 const SCREENS = {
   home: ["Home", "What needs you, and your team at work."],
-  review: ["Review", "Approve, change or reject what the team made. Scheduled and done posts are below."],
+  review: ["Review", "Approve, change or reject what the team made. Scheduled and finished videos are listed separately below."],
   create: ["Create", "Send a photo, a video or a set of pictures to the team."],
   team: ["Team room", "The agents talk it through and pitch ideas. Earlier meetings are under Past meetings."],
   autopilot: ["Autopilot", "Let the team make videos by itself. You only approve."],
@@ -1388,9 +1407,12 @@ function renderHome(m) {
   const needs = m.posts.filter((p) => NEEDS.includes(p.status));
   $("t-needs").textContent = needs.length;
   $("t-needs-sub").textContent = needs.length === 1 ? "video to approve" : needs.length ? "posts to approve" : "all clear";
-  const next = m.posts.flatMap((p) => (p.deliveries || []).filter((d) => ["scheduled", "inbox"].includes(d.status) && d.scheduled_at)
+  // a draft sitting in an inbox from earlier is not "coming up": only what is still ahead, or due and about to be sent
+  const next = m.posts.filter((p) => p.status === "scheduled").flatMap((p) => (p.deliveries || [])
+    .filter((d) => d.scheduled_at && (d.status === "scheduled" ? new Date(d.scheduled_at) > new Date(Date.now() - 3600e3)
+      : d.status === "inbox" && !/held until/.test(d.ref || "") && new Date(d.scheduled_at) > new Date()))
     .map((d) => ({ at: new Date(d.scheduled_at), plat: d.platform, title: p.title })))
-    .filter((d) => d.at > new Date(Date.now() - 3600e3)).sort((a, b) => a.at - b.at)[0];
+    .sort((a, b) => a.at - b.at)[0];
   $("t-next").textContent = next ? next.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "None";
   $("t-next-sub").textContent = next ? `${PLAT[next.plat]} · ${next.at.toLocaleDateString([], { weekday: "short" })}` : "nothing scheduled";
   const p = m.autopilot || {};

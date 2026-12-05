@@ -287,7 +287,7 @@ def required_role(method, path):
     """What a request needs: looking is for viewers, deciding for approvers, making for editors, settings and keys for owners."""
     if method in ("GET", "HEAD"):
         return "viewer"
-    if re.match(r"^/api/posts/\d+/(approve|reject|revise|caption|seo|posted|thumbnail|recut|retry)$", path):
+    if re.match(r"^/api/posts/\d+/(approve|reject|revise|caption|seo|posted|finish|thumbnail|recut|retry)$", path):
         return "approver"
     if path.startswith(("/api/ideas/", "/api/learning/")):
         return "approver"

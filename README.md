@@ -67,7 +67,11 @@ back first, improved by the team.
   channel brand (`brand/pixel.json`) starts on UAE time.
 - **I posted it myself:** for a scheduled post you uploaded by hand in TikTok or YouTube. It stops the schedule (nothing is sent later),
   marks it posted and keeps the links you paste (only https links on tiktok.com or youtube.com are accepted).
-- Rejected posts leave *Scheduled and done*; a small link shows them again.
+- **Scheduled and Done** are two separate lists under *Review*. A video where nothing will happen on its own (a draft sitting in your
+  TikTok inbox, say) is labelled *waiting for you* instead of *scheduled*.
+- **Done without TikTok / YouTube:** when one platform has the video and you will not post it on the other, this moves it to Done. The
+  missing platform shows *not posted*; nothing is recorded as posted that was not.
+- Rejected posts leave both lists; a small link under *Done* shows them again.
 
 ## Editing ads and long clips (Splice)
 
@@ -106,7 +110,9 @@ python autostart.py install       # Windows: start Agent HQ in the background at
 ```
 
 Scheduled posts only go out while Agent HQ is running, so `autostart.py` adds it to your own Windows start-up apps (no admin
-rights; output in `data/agent_hq.log`).
+rights; output in `data/agent_hq.log`) and to Task Scheduler, which starts it again within a minute if it ever stops. Only one
+copy can run at a time. To stop it for good, run `python autostart.py remove` first. Nothing runs while the computer is off or
+asleep.
 
 **Autopilot** (top of the dashboard) lets the team work by itself: once a day it takes an idea from the Team room (or holds a
 meeting to get one), Toon plans it and animates cartoon characters acting it out (or, with the *Drawn cards* style, Montage draws
@@ -227,6 +233,27 @@ Each person can only do what their role allows (viewer < approver < editor < own
 after you last wrote, so write "hi" once a day: anything waiting is sent at once, and a card that failed to arrive is kept and sent
 then too. Agent HQ checks ngrok every 5 minutes and starts it again if it stopped. Only the webhook is reachable from outside, and
 every call is checked against the app secret.
+
+## Suggestions on WhatsApp
+
+Write `claude make the captions bigger` or `fix: the captions cover the faces` (the admin's linked number only), and Claude Code on
+your computer looks at it:
+
+1. It reads the code and answers on WhatsApp with what it found and what it would change. Nothing changes at this step.
+2. Reply **yes** (or tap *Yes, do it*). It edits the files, Agent HQ runs the tests, and you get the result. If the tests fail, every
+   file is put back. If Python files changed, Agent HQ restarts itself when no video is being made or posted.
+
+What it cannot do: run commands (so no commit, push, posting or deleting), open `data/` or `.env`, or edit its own safety code
+(`app/dev_desk.py`). Backups of each change are in `data/dev_backups/`. A message nobody understands gets a *Send to Claude* button.
+
+It needs your computer on, and Claude Code signed in with your Claude subscription (it refuses to run on a pay-per-use API key).
+Sign in once, in PowerShell:
+
+```powershell
+& (Get-ChildItem "$env:LOCALAPPDATA\Claude-Data\*\claude-code\*\*\claude.exe" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName auth login --claudeai
+```
+
+(If you installed Claude Code yourself, `claude auth login --claudeai` does the same.)
 
 ## Proof listens, and the team learns from real results
 

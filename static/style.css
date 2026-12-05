@@ -209,6 +209,7 @@ svg.flow .node.working text.r { fill: var(--amber); }
 .status { display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line2); color: var(--dim); }
 .status.ready_for_approval { color: var(--blue); border-color: rgba(96, 165, 250, 0.5); background: rgba(96, 165, 250, 0.1); }
 .status.blocked, .status.failed { color: var(--red); border-color: rgba(248, 113, 113, 0.5); background: rgba(248, 113, 113, 0.1); }
+.status.waiting { color: var(--blue); border-color: rgba(96, 165, 250, 0.5); background: rgba(96, 165, 250, 0.1); }
 .status.scheduled { color: var(--amber); border-color: rgba(251, 191, 36, 0.5); background: rgba(251, 191, 36, 0.1); }
 .status.posted { color: var(--green); border-color: rgba(52, 211, 153, 0.5); background: rgba(52, 211, 153, 0.1); }
 .status.editing, .status.checking_edit, .status.thumbnail, .status.drafting, .status.reviewing { color: var(--amber); }

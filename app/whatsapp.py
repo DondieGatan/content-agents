@@ -47,6 +47,7 @@ class WhatsAppBot:
         self.accounts, self.apps, self.http, self.clock, self.synchronous = accounts, apps, http or requests, clock, synchronous
         self.watch_tunnel = watch_tunnel   # restart ngrok when it stops (only for the real app, never in tests)
         self.waiting_note = {}               # wa_id -> (workspace, post id) after "Change"
+        self.desk = None                     # suggestions about Agent HQ itself go to Claude (app/dev_desk.py)
         self._lock = threading.Lock()
         self._work_lock = threading.Lock()
         self._stop = threading.Event()
@@ -90,9 +91,13 @@ class WhatsAppBot:
         if self.synchronous:
             return
         threading.Thread(target=self._worker, daemon=True, name="whatsapp-worker").start()
+        if self.desk:
+            self.desk.start()
 
     def stop(self):
         self._stop.set()
+        if self.desk:
+            self.desk.stop()
 
     def _worker(self):
         rounds = 0
@@ -295,7 +300,7 @@ class WhatsAppBot:
             interactive["header"] = header
         sent = self._send({"to": wa_id, "type": "interactive", "interactive": interactive}, about={"slug": slug, "pid": pid, "wa_id": wa_id})
         if sent:
-            self._remember(wa_id, slug=slug, last_post=pid)
+            self._remember(wa_id, slug=slug, last_post=pid, dev_wait=None)     # a bare "ok" now means this video
         return sent
 
     def _keep_for_later(self, wa_id, slug, pid):
@@ -436,6 +441,8 @@ class WhatsAppBot:
         if user_id is None:
             return                                   # an unknown number: no answer, nothing done
         self.mark_read(msg.get("id"))
+        if self.desk and self._is_admin(user_id):
+            self.desk.flush(wa_id)
         kind = msg.get("type")
         if kind == "interactive":
             reply = (msg.get("interactive") or {}).get("button_reply") or {}
@@ -453,6 +460,15 @@ class WhatsAppBot:
 
     # ---- buttons ----
     def _button(self, wa_id, user_id, data):
+        d = re.match(r"^dv\|(ok|no|send)\|(\d+)$", data)
+        if d:
+            if not (self.desk and self._is_admin(user_id)):
+                return self.text(wa_id, "Only the admin can ask for changes to Agent HQ.")
+            if d.group(1) == "send":
+                offered = self._ctx(wa_id).get("dev_offer")
+                self._remember(wa_id, dev_offer=None)
+                return self.desk.ask(wa_id, offered) if offered else self.text(wa_id, "Write *claude* and then what you want changed.")
+            return self.desk.decide(wa_id, int(d.group(2)), d.group(1) == "ok")
         m = re.match(r"^(ok|no|ch|cx|mk|up)\|([a-z0-9-]{2,31})\|(\d+)(?:\|(tiktok|youtube|all))?$", data)
         if not m:
             return
@@ -536,9 +552,17 @@ class WhatsAppBot:
         ws, spaces = self._workspace(wa_id, user_id)
         if ws is None:
             return self.text(wa_id, "Your account is not part of any workspace yet. Ask the admin to add you.")
+        wait = self._ctx(wa_id).get("dev_wait")
+        if wait and self.desk and self._is_admin(user_id):        # a plan waits for their answer
+            short = re.sub(r"[\s.!,]+$", "", text.strip().lower())
+            if short in ("yes", "yes do it", "yes please", "do it", "go ahead", "ok", "okay", "sure"):
+                return self.desk.decide(wa_id, wait, True)
+            if short in ("no", "no thanks", "cancel", "don't", "stop"):
+                return self.desk.decide(wa_id, wait, False)
         context = self._context(wa_id, ws, spaces)
         act = wa_brain.understand(text, context, self._ask(ws["slug"]))
         act["said"] = text[:400]
+        act["full"] = text[:1500]
         self._heard(wa_id, "owner", text)
         handler = getattr(self, "_do_" + act["do"], None)
         if handler is None:
@@ -564,8 +588,22 @@ class WhatsAppBot:
         options = store.posts_in(statuses)
         return options[0] if len(options) == 1 else None
 
+    def _is_admin(self, user_id):
+        return bool((self.accounts.user(user_id) or {}).get("admin"))
+
+    def _do_system(self, wa_id, user_id, ws, act):
+        if not (self.desk and self._is_admin(user_id)):
+            return self.text(wa_id, "Only the admin can ask for changes to Agent HQ.")
+        request = act["request"] if "request" in act else act.get("full", "")
+        return self.desk.ask(wa_id, request) if request else self.desk.status(wa_id)
+
     def _do_unknown(self, wa_id, user_id, ws, act):
-        self.text(wa_id, "I'm not sure what you mean. " + wa_brain.HELP)
+        words = "I'm not sure what you mean. " + wa_brain.HELP
+        if self.desk and self.desk.runner is not None and self._is_admin(user_id) and act.get("full"):
+            self._remember(wa_id, dev_offer=act["full"])
+            self.text(wa_id, words)
+            return self.buttons(wa_id, "Or should Claude look at what you wrote?", [("dv|send|0", "Send to Claude")])
+        self.text(wa_id, words)
 
     def _do_help(self, wa_id, user_id, ws, act):
         self.text(wa_id, wa_brain.HELP)
