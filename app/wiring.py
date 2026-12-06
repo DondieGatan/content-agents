@@ -13,6 +13,7 @@ from .buffer import Buffer
 from .captioner import Captioner
 from .characters import Cast
 from .chief import Chief
+from . import trace
 from .autobackup import AutoBackup
 from .heartbeat import Heartbeat
 from .learning import Learner
@@ -88,7 +89,7 @@ def build(cfg):
                 try:
                     music.sample(key, os.path.join(cfg["DATA_DIR"], "voice_samples"))
                 except Exception:
-                    pass
+                    trace.note("music preview " + key)
         __import__("threading").Thread(target=warm, daemon=True, name="music-previews").start()
     translator = Translator(cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_TRANSLATE"])
     samples_dir = os.path.join(cfg["DATA_DIR"], "voice_samples")
