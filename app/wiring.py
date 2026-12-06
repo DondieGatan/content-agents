@@ -80,7 +80,7 @@ def build(cfg):
                         echo=echo)
     library = music.Library(store, os.path.join(cfg["DATA_DIR"], "music"))
     pipeline.music = library
-    buffer = Buffer(store, http=http, sleep=(lambda s: None) if cfg["SYNC"] else time.sleep)
+    buffer = Buffer(store, http=http, sleep=(lambda s: None) if cfg["SYNC"] else time.sleep, clock=cfg["CLOCK"])
     if mode == "live":
         pipeline.buffer = buffer
     if not cfg["SYNC"]:   # make the built-in tracks' previews ahead, so the first ▶ plays at once

@@ -163,3 +163,23 @@ def test_a_test_run_sends_nothing_to_buffer(buf, clock):
     pid = due(pipeline, store, clock)
     pipeline.tick()
     assert fake.created == [] and fake.uploads == [] and one(store, pid, "tiktok")["status"] == "posted"
+
+
+def test_an_old_buffer_key_is_warned_about_before_it_expires(buf, clock):
+    pipeline, store, client, fake, told = buf()
+    app_look = client.application.extensions["hq"]["lookout"]
+    assert pipeline.buffer.key_age_days(clock.now) == 0
+    assert not any("Buffer API key" in f["text"] for f in app_look.inspect()["findings"])
+    clock.now += timedelta(days=340)
+    assert pipeline.buffer.key_age_days(clock.now) >= 340
+    assert any("Buffer API key" in f["text"] and "340" in f["text"] for f in app_look.inspect()["findings"])
+    assert KEY not in str(app_look.inspect())
+
+
+def test_a_key_saved_before_its_date_was_recorded_is_counted_from_the_first_look(buf, clock):
+    pipeline, store, client, fake, told = buf()
+    saved = dict(store.get_setting("buffer"))
+    saved.pop("saved_at")
+    store.set_setting("buffer", saved)
+    assert pipeline.buffer.key_age_days(clock.now) == 0
+    assert store.get_setting("buffer")["saved_at"]

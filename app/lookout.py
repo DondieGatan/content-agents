@@ -14,8 +14,8 @@ from datetime import timedelta
 
 import requests
 
-from .buffer import BufferUnsure
 from . import trace
+from .buffer import WARN_AFTER_DAYS, BufferUnsure
 from .pipeline import video_files
 from .platforms import PLATFORMS
 from .poster import PostError
@@ -130,6 +130,11 @@ class Lookout:
             free = self._free()
             if free is not None and free < LOW_DISK:
                 find(f"disk:{now.date()}", f"Only {free / 1024 ** 3:.1f} GB is free on this disk: new videos may fail.")
+            buffer = getattr(self.pipeline, "buffer", None)
+            days = buffer.key_age_days(now) if buffer else 0
+            if days >= WARN_AFTER_DAYS:
+                find(f"buffer_key:{now.date()}", f"The Buffer API key is {days} days old and Buffer keys last at most a year: make a new one in Buffer "
+                                                  "(Settings, API) and save it under Platforms before TikTok uploads stop.")
             saved = self.store.get_setting("auto_backup", {}) or {}
             if saved.get("at") and (saved.get("error") or now - parse_iso(saved["at"]) > STALE_BACKUP):
                 find(f"backup:{now.date()}", "The daily backup of the databases has not worked for a day: " + (saved.get("error") or "it did not run") + ".")

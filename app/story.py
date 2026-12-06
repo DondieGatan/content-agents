@@ -5,10 +5,12 @@ part. The words are read aloud by Echo, Blender draws each shot to the length of
 finished video goes into Agent HQ as a post that waits for the owner's OK. Nothing here approves, posts or deletes anything.
 
     python -m app.story best_friend 3 voice | stills [shot ...] | video [shot ...] | submit
+    python -m app.story best_friend 5 new freeze call learns ...     starts part 5: its series.json entry and a scene file with one shot each
 """
 import ast
 import glob
 import json
+import keyword
 import os
 import shutil
 import subprocess
@@ -262,11 +264,77 @@ class Storyteller:
         return pid
 
 
+SHOT_TEMPLATE = """
+
+def {name}(frames, env, cues):
+    hall(warm=0.55, opened=0.0)
+    jay = toy("JAY")
+    cam = lens(3.8)
+    cam.data.lens = 38
+    for f in range(1, frames + 1):
+        t = f / FPS
+        stand(jay, f, 0.55, 0.3, face=-1.1, t=t, nod=0.1)
+        face_anim(jay, f, t, env[f - 1], wide=0.5, scared=0.7)
+        u = ramp(t, 0.0, frames / FPS)
+        aim(cam, f, mix((1.2, -7.0, 2.1), (0.9, -6.0, 2.0), u), mix((-0.3, 1.0, 1.7), (-0.1, 0.9, 1.7), u))
+"""
+
+SCENE_TEMPLATE = '''"""Runs inside Blender: the shots of part {number}, "{title}".
+blender -b --factory-startup --python part{number}.py -- job.json"""
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WORLD = os.path.join(HERE, "world.py")
+exec(compile(open(WORLD, encoding="utf-8").read(), WORLD, "exec"))   # the cast, the places and run()
+NIGHT_FILE = os.path.join(HERE, "night.py")
+exec(compile(open(NIGHT_FILE, encoding="utf-8").read(), NIGHT_FILE, "exec"))   # the hall and the tools parts 3 and 4 share
+{shots}
+
+SHOTS = {{{table}}}
+
+
+run()
+'''
+
+
+def scaffold(series: "Series", number: int, shots: list, title: str = "") -> str:
+    """Starts a part: its entry in series.json (empty words, to be written) and a scene file with one starting shot each. Refuses to overwrite."""
+    shots = [s.strip() for s in shots if s.strip()]
+    if not shots:
+        raise StoryError("Name the shots, for example: new freeze call learns")
+    for s in shots:
+        if not s.isidentifier() or keyword.iskeyword(s):
+            raise StoryError(f"'{s}' cannot be a shot name: use letters, digits and underscores, and not a Python word")
+    if len(set(shots)) != len(shots):
+        raise StoryError("A shot is named twice")
+    if any(p["part"] == number for p in series.parts):
+        raise StoryError(f"Part {number} is already in series.json")
+    scene = os.path.join(series.folder, f"part{number}.py")
+    if os.path.exists(scene):
+        raise StoryError(f"{os.path.basename(scene)} already exists: nothing overwritten")
+    title = title or f"PART {number}: ..."
+    with open(os.path.join(series.folder, "series.json"), encoding="utf-8") as f:
+        data = json.load(f)
+    data["parts"].append({"part": number, "title": title, "post_title": title.replace("PART", "Part", 1), "scene": f"part{number}.py", "impacts": [],
+                          "shots": [{"shot": s, "text": ""} for s in shots], "brief": "",
+                          "posting": {"youtube": {"title": "", "description": ""}, "tiktok": {"caption": ""}}})
+    body = "".join(SHOT_TEMPLATE.format(name=s) for s in shots)
+    with open(scene, "w", encoding="utf-8", newline=chr(10)) as f:
+        f.write(SCENE_TEMPLATE.format(number=number, title=title, shots=body, table=", ".join(f'"{s}": {s}' for s in shots)))
+    with open(os.path.join(series.folder, "series.json"), "w", encoding="utf-8", newline=chr(10)) as f:
+        json.dump(data, f, indent=1, ensure_ascii=False)
+    return scene
+
+
 def main(argv):
-    if len(argv) < 3 or argv[2] not in ("voice", "stills", "video", "submit", "check"):
+    if len(argv) < 3 or argv[2] not in ("voice", "stills", "video", "submit", "check", "new"):
         print(__doc__)
         return 2
     series, number, mode, named = Series.named(argv[0]), int(argv[1]), argv[2], argv[3:]
+    if mode == "new":
+        print(scaffold(series, number, named))
+        print("Now write the words of each shot in series.json (and the posting text), then edit the scene; 'check' lists what is still missing.")
+        return 0
     if mode == "check":
         bad = series.problems(number)
         print("\n".join(bad) or "ready")

@@ -11,10 +11,13 @@ import time
 import requests
 
 from .poster import PostError
+from .store import iso, parse_iso, utcnow
 
 API = "https://api.buffer.com"
 UPLOADS = "https://uploads.buffer.com/uploads"
 SETTING = "buffer"
+KEY_LIFE_DAYS = 365   # Buffer's longest key; the owner may have chosen a shorter one, so the warning comes early
+WARN_AFTER_DAYS = 330
 BUFFER_REF = "handed to Buffer: it is publishing it on TikTok"
 ONE_REQUEST = 100 * 1024 * 1024   # the largest file Buffer's upload service takes in one request
 
@@ -37,8 +40,8 @@ def _text(value) -> str:
 class Buffer:
     name = "buffer"
 
-    def __init__(self, store, http=requests, sleep=time.sleep):
-        self.store, self.http, self.sleep = store, http, sleep
+    def __init__(self, store, http=requests, sleep=time.sleep, clock=utcnow):
+        self.store, self.http, self.sleep, self.clock = store, http, sleep, clock
 
     def saved(self) -> dict:
         return self.store.get_setting(SETTING, {}) or {}
@@ -85,10 +88,20 @@ class Buffer:
             for c in channels:
                 if c.get("service") == "tiktok" and not c.get("isDisconnected") and not c.get("isLocked"):
                     name = str(c.get("displayName") or c.get("name") or "TikTok account")[:80]
-                    self.store.set_setting(SETTING, {"key": key, "organization": org["id"], "channel": c["id"], "account": name})
+                    self.store.set_setting(SETTING, {"key": key, "organization": org["id"], "channel": c["id"], "account": name, "saved_at": iso(self.clock())})
                     return name
         raise ValueError("The key works, but there is no TikTok channel in that Buffer account. Connect your TikTok in Buffer "
                          "first (Channels, Connect), then save the key again.")
+
+    def key_age_days(self, now) -> int:
+        """How old the saved key is. A key saved before this was recorded is counted from now on (the first time it is asked)."""
+        s = self.saved()
+        if not self.connected():
+            return 0
+        if not s.get("saved_at"):
+            self.store.set_setting(SETTING, dict(s, saved_at=iso(now)))
+            return 0
+        return max((now - parse_iso(s["saved_at"])).days, 0)
 
     def forget(self):
         self.store.set_setting(SETTING, {})

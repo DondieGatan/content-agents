@@ -216,3 +216,27 @@ def test_speak_refuses_a_series_with_problems(tmp_path):
 def test_check_command_reports_ready(capsys):
     assert story.main(["best_friend", "4", "check"]) == 0
     assert capsys.readouterr().out.strip() == "ready"
+
+
+def test_new_part_scaffold_writes_the_entry_and_a_scene_check_can_read(tmp_path):
+    s = make_series(tmp_path, [part(1)], {"part1.py": SCENE})
+    path = story.scaffold(s, 2, ["freeze", "call"], title="PART 2: Test")
+    again = story.Series(s.folder)
+    assert os.path.basename(path) == "part2.py" and [p["part"] for p in again.parts] == [1, 2]
+    assert story.scene_shots(path) == ["freeze", "call"]
+    compile(open(path, encoding="utf-8").read(), path, "exec")
+    text = " | ".join(again.problems(2))
+    assert "no words" in text and "no YouTube and TikTok text" in text      # what is left to write is listed, nothing passes by accident
+
+
+def test_scaffold_refuses_bad_names_repeats_and_overwrites(tmp_path):
+    s = make_series(tmp_path, [part(1)], {"part1.py": SCENE})
+    for bad in (["not a name"], ["class"], ["a", "a"], []):
+        with pytest.raises(story.StoryError):
+            story.scaffold(s, 2, bad)
+    with pytest.raises(story.StoryError, match="already in series.json"):
+        story.scaffold(s, 1, ["x"])
+    (tmp_path / "tale" / "part3.py").write_text("keep me", encoding="utf-8")
+    with pytest.raises(story.StoryError, match="already exists"):
+        story.scaffold(s, 3, ["x"])
+    assert (tmp_path / "tale" / "part3.py").read_text(encoding="utf-8") == "keep me"

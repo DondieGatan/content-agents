@@ -122,6 +122,11 @@ python -m app.story best_friend 3 submit           # add it to Agent HQ, waiting
 
 It never approves, schedules or posts. The work files go in `data/stories/` (not in git; the series itself is).
 
+## Buffer key
+
+A Buffer API key lasts at most a year. Lookout warns once the saved key is 330 days old (counted from the day it was saved here), so TikTok
+uploads never stop without notice. Make a new key in Buffer (Settings, API) and save it again under Platforms.
+
 ## Backup
 
 Every day Agent HQ also copies its databases by itself into `data/auto_backups/<date>/` (the newest 7 days are kept). That protects against
