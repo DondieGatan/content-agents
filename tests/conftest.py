@@ -66,3 +66,10 @@ def upload(client, title="Blueberry Tea is here", brief="New drink, purple and g
         data={"title": title, "brief": brief, "image": (io.BytesIO(data or png_bytes()), name)},
         content_type="multipart/form-data",
     )
+
+
+def pytest_collection_modifyitems(items):
+    from tests.slow_tests import SLOW
+    for item in items:
+        if item.nodeid in SLOW:
+            item.add_marker(pytest.mark.slow)

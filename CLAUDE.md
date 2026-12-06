@@ -28,7 +28,7 @@ Fourteen small agents turn a photo, a set of photos or a raw video clip into sch
 9. Autopilot only makes videos while the owner has it on, at most the owner's number a day, never while 3 or more posts wait for the owner, and everything it makes stops at ready_for_approval. Its story passes the same word rules (banned phrases, links, handles, phone numbers). Uploaded music is recognised by its bytes and re-encoded with the container named for ffmpeg.
 
 ## Working here
-- Run the tests: `python -m pytest -q`. Run the app: `python run.py` then open http://127.0.0.1:5057
+- Run the tests: `python -m pytest -q` (about 27 minutes); while working use `python -m pytest -q -m "not slow"` (about 6 minutes; slow ones are listed in tests/slow_tests.py). Run the app: `python run.py` then open http://127.0.0.1:5057
 - With no `GEMINI_API_KEY` the text comes from templates; with `POSTER=dry-run` and `VIDEO_POSTING=dry-run` (defaults) nothing leaves the computer.
 - Real TikTok and YouTube posting stays private by default (`TIKTOK_PRIVACY=SELF_ONLY`, `YOUTUBE_PRIVACY=private`): both platforms require their audit before an app may post publicly. Do not change those defaults.
 - Do not add real posting to another platform without an approval step, a daily cap and a test that proves unapproved posts are refused.

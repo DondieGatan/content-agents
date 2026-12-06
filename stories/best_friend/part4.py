@@ -131,10 +131,10 @@ def handle(frames, env, cues):
     for f in range(1, frames + 1):
         t = f / FPS
         go = ramp(t, reach, reach + 0.9)
-        x, y = MOM_AT[0] + (-0.1 - MOM_AT[0]) * go, MOM_AT[1] + (0.95 - MOM_AT[1]) * go
+        x, y = MOM_AT[0] + (-0.2 - MOM_AT[0]) * go, MOM_AT[1] + (0.95 - MOM_AT[1]) * go
         stand(mum, f, x, y, face=face_to(x, y, *KNOB), t=t, step=1.0 if 0 < go < 1 else 0.0, arms={-1: (-1.7 * go, 0.12, -0.3 * go)})
         face_anim(mum, f, t, env[f - 1] if t >= poor else 0.0, wide=0.1)
-        jay_stands(jay, f, t, face=-1.0, phone_at=0.0, nod=0.1)
+        jay_stands(jay, f, t, x=1.4, y=-0.3, face=-0.9, phone_at=0.0, nod=0.1)
         face_anim(jay, f, t, 0.0, wide=0.9, scared=0.9)
         rattle(hinge, f, t, (its + 0.05, its + 0.5, please + 0.1))
         red_under(under, f, 1.0)
@@ -160,9 +160,9 @@ def question(frames, env, cues):
     for f in range(1, frames + 1):
         t = f / FPS
         slide = ramp(t, wrote + 0.3, wrote + 1.1)
-        stand(mum, f, -0.05, 0.55, face=face_to(-0.05, 0.55, 0.45, -0.4) * ramp(t, no, no + 0.4), t=t)
+        stand(mum, f, -0.2, 0.95, face=face_to(-0.2, 0.95, 0.9, -0.3) * ramp(t, no, no + 0.4), t=t)
         face_anim(mum, f, t, 0.0, wide=0.2)
-        stand(jay, f, 0.55, 0.0, face=-0.5 + 1.0 * ramp(t, no, no + 0.3), t=t, hop=0.1 * math.sin(PI * ramp(t, no, no + 0.4)))
+        stand(jay, f, 1.0, -0.2, face=-0.5 + 1.0 * ramp(t, no, no + 0.3), t=t, hop=0.1 * math.sin(PI * ramp(t, no, no + 0.4)))
         face_anim(jay, f, t, env[f - 1] if t < idea else 0.0, wide=0.8, scared=0.9 - 0.4 * ramp(t, idea, idea + 0.4))
         key(note, f, loc=(0.4 - 0.9 * slide, 0.3 + 1.7 * slide, 0.03), scale=(1, 1, 1) if t >= wrote else (0.001,) * 3)
         red_under(under, f, 1.0)
@@ -178,7 +178,7 @@ def marble(frames, env, cues):
     hall(warm=0.55, opened=0.0)
     jay = toy("JAY")
     came, writing, red, right = cues[0], cues[1], cues[2], cues[3]
-    note = box((0, 0, 0), (0.5, 0.36, 0.025), mat("note", (240, 236, 214), rough=0.9, coat=0), 0.01)
+    note = box((0, 0, 0), (0.7, 0.5, 0.03), mat("note", (240, 236, 214), rough=0.9, coat=0), 0.01)
     ball = sphere((0, 0, 0), (0.07,) * 3, mat("marble", (255, 40, 40), rough=0.1, emit=2.0))
     hand = card([("perfect handwriting", 0.15, WHITE)], (0.1, -0.4, 3.2), 1.7)
     answer = card([("A RED MARBLE", 0.24, RED)], (0.1, -0.4, 3.4), 1.7)
@@ -189,16 +189,16 @@ def marble(frames, env, cues):
     for f in range(1, frames + 1):
         t = f / FPS
         slide = ramp(t, came, came + 0.8)
-        key(note, f, loc=(-0.2 + 0.7 * slide, 1.9 - 1.5 * slide, 0.03 + 0.0 * slide), rot=(0, 0, 0.3 * slide), scale=(1, 1, 1) if t >= came else (0.001,) * 3)
-        key(ball, f, loc=(0.35, 0.55, 0.09), scale=(1, 1, 1) if t >= red else (0.001,) * 3)
-        jay_stands(jay, f, t, x=0.9, y=-0.4, face=-0.3, nod=0.1)
+        key(note, f, loc=(-0.1 + 0.5 * slide, 1.9 - 2.1 * slide, 0.04), rot=(0, 0, 0.3 * slide), scale=(1, 1, 1) if t >= came else (0.001,) * 3)
+        key(ball, f, loc=(0.25, 0.1, 0.1), scale=(0.07,) * 3 if t >= red else (0.001,) * 3)
+        jay_stands(jay, f, t, x=1.5, y=-0.3, face=-0.6, nod=0.1)
         face_anim(jay, f, t, 0.0, wide=0.4 + 0.6 * ramp(t, red, right), scared=0.7)
         red_under(under, f, 1.0)
         pop(hand, f, t, writing, stop=red - 0.05)
         pop(answer, f, t, red, stop=right - 0.05)
         pop(verdict, f, t, right)
         u = ramp(t, 0.0, frames / FPS)
-        aim(cam, f, mix((1.6, -5.6, 2.3), (0.9, -3.8, 1.5), u), mix((0.4, 0.6, 0.6), (0.4, 0.5, 0.35), u))
+        aim(cam, f, mix((1.2, -6.4, 2.6), (0.7, -5.0, 2.2), u), mix((0.5, 0.2, 0.5), (0.4, 0.2, 0.4), u))
 
 
 # ---- 8: only two people knew ----------------------------------------------------------------------------------------------------
@@ -231,7 +231,7 @@ def both(frames, env, cues):
     jay = toy("JAY")
     phone_in_hand(jay)
     phone_, door_, same, words, time_ = cues[0], cues[1], cues[2], cues[3], cues[4]
-    from_phone = card([("Jay, it's me", 0.2, GREEN)], (1.15, -0.5, 2.55), 1.4)
+    from_phone = card([("Jay, it's me", 0.2, GREEN)], (0.5, -0.5, 2.5), 1.3)
     from_door = card([("Jay, it's me", 0.2, PURPLE)], (-0.7, 1.2, 3.4), 1.5)
     same_card = card([("SAME VOICE", 0.2, WHITE), ("SAME WORDS", 0.2, WHITE)], (0.1, -0.5, 3.45), 1.6)
     now = card([("AT THE", 0.17, WHITE), ("SAME TIME", 0.28, RED)], (0.1, -0.5, 3.4), 1.6)

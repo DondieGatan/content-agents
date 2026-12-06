@@ -185,7 +185,8 @@ computer at that time, so it must be on. If you approve after the time has passe
 ```bash
 pip install -r requirements.txt   # includes imageio-ffmpeg, which brings its own ffmpeg (or set FFMPEG_PATH)
 python run.py                     # http://127.0.0.1:5057
-python -m pytest -q               # 356 tests, about 15 to 20 minutes; the video ones run the real ffmpeg on small generated clips
+python -m pytest -q                  # all 457 tests, about 27 minutes; the video ones run the real ffmpeg on small generated clips
+python -m pytest -q -m "not slow"   # the quick loop: 417 tests, about 6 minutes (the 40 slow ones are listed in tests/slow_tests.py)
 python autostart.py install       # Windows: start Agent HQ in the background at log-in (remove / status too)
 ```
 
