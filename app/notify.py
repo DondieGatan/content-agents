@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from xml.sax.saxutils import escape, quoteattr
+from . import trace
 
 SCRIPT = (
     "$ErrorActionPreference='Stop';"
@@ -75,7 +76,7 @@ class Notifier:
             try:
                 hook(ready, failed)
             except Exception:
-                pass
+                trace.note("notifier hook")
         if not self.on:
             return 0
         if ready:

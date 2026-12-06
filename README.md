@@ -404,6 +404,23 @@ Agent HQ uploads the video file to Buffer and asks it to publish at once (or at 
 it, and says so on WhatsApp. Once Buffer has a video, rejecting it here cannot stop it. Buffer disconnected: TikTok goes back to the
 TikTok app connection. "Post TikTok from TikTok Studio" takes priority over both. Your Buffer plan's own limits apply.
 
+## How the code is organised
+
+| Where | What it does |
+|---|---|
+| `run.py`, `app/hub.py` | starts everything: sign-in, one Agent HQ per brand (workspace), WhatsApp, the tunnel |
+| `app/__init__.py` (`create_app`) | reads the settings and joins the three parts below |
+| `app/wiring.py` | builds one Agent HQ: the database, the agents, the platform clients |
+| `app/web/*.py` | the routes by topic (`access` decides who may call; `pages`, `posts`, `team`, `settings`, `studio`, `platforms`) |
+| `app/pipeline.py`, `app/flow/*.py` | the workflow of a post: the owner's decisions in `pipeline.py`; photos, videos, delivery (posting, booking, retries) and housekeeping in `flow/` |
+| `app/heartbeat.py` | the timer behind everything that happens by itself; each job is timed and scored, failures are logged, `/api/health` shows it |
+| `app/*.py` (one per agent) | Reel, Splice, Montage, Toon, Echo, Proof, Frame, Quill, Scout, Judge, Clock, Postie, Chief, Lookout, Storyteller |
+| `app/store.py`, `app/accounts.py` | the two SQLite databases (write-ahead logging, so many writers never block each other) |
+| `stories/`, `app/blender/` | the animated stories and the shared Blender code |
+
+If something that happens by itself stops working, open `/api/health` (or ask Chief): a job that fails, hangs or a timer that stopped is named
+there, and the traceback is in `data/agent_hq.log` (keys and tokens are blanked out of it).
+
 ## What is enforced (and tested)
 
 - Nothing posts without a person's approval; Judge re-checks the text at approval time, and a video only reaches approval after Proof passes the edit.

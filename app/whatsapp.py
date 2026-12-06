@@ -24,6 +24,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import requests
+from . import trace
 
 from . import media, wa_brain
 from .accounts import RANK
@@ -105,8 +106,9 @@ class WhatsAppBot:
         while not self._stop.wait(WORKER_EVERY):
             try:
                 self.work()
-            except Exception:
-                pass
+            except Exception as exc:
+                self._note_error("worker", exc)
+                trace.note("whatsapp worker")
             rounds += 1
             if self.watch_tunnel and rounds % 20 == 1 and self.status()["ready"]:   # about every 5 minutes
                 try:
@@ -114,7 +116,7 @@ class WhatsAppBot:
                     if tunnel.ensure() == "started":
                         self._note_error("tunnel", "ngrok had stopped: started it again")
                 except Exception:
-                    pass
+                    trace.note("whatsapp tunnel check")
 
     def work(self):
         """Start the next video someone asked for (when that workspace's team is free) and report finished meetings."""
@@ -420,12 +422,13 @@ class WhatsAppBot:
                     try:
                         self._status(st)
                     except Exception:
-                        pass
+                        trace.note("whatsapp delivery report")
                 for msg in value.get("messages", []) or []:
                     try:
                         self._message(msg)
                     except Exception as exc:   # one bad message must not stop the others, and the sender still hears back
                         self._note_error("message", exc)
+                        trace.note("whatsapp message")
                         wa_id = str(msg.get("from", ""))
                         if wa_id and self.accounts.user_by_chat(wa_id) is not None:
                             self.text(wa_id, "Sorry, something went wrong on my side while doing that. Please try again in a minute.")

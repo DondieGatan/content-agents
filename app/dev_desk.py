@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from . import trace
 
 ROOT = Path(__file__).resolve().parent.parent
 KEEP_JOBS = 20
@@ -290,12 +291,12 @@ class DevDesk:
         try:
             self.recover()
         except Exception:
-            pass
+            trace.note("dev desk recover")
         while not self._stop.wait(EVERY):
             try:
                 self.work()
             except Exception:
-                pass
+                trace.note("dev desk")
 
     def recover(self):
         """Agent HQ stopped in the middle of a job."""

@@ -68,12 +68,14 @@ class Accounts:
         self.path, self.clock = path, clock
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with self._conn() as c:
+            c.execute("PRAGMA journal_mode=WAL")   # see Store: readers do not wait for the writer, writers queue
             c.executescript(SCHEMA)
 
     @contextmanager
     def _conn(self):
-        c = sqlite3.connect(self.path, timeout=15)
+        c = sqlite3.connect(self.path, timeout=30)
         c.row_factory = sqlite3.Row
+        c.execute("PRAGMA synchronous=NORMAL")
         try:
             yield c
             c.commit()

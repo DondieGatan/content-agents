@@ -116,6 +116,7 @@ class Store:
         self.path = path
         self.clock = clock
         with self._conn() as c:
+            c.execute("PRAGMA journal_mode=WAL")   # readers never wait for the writer, and writers queue instead of failing "database is locked"
             c.executescript(SCHEMA)
             for table, cols in ADDED.items():
                 have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
@@ -124,8 +125,9 @@ class Store:
                         c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
 
     def _conn(self):
-        c = sqlite3.connect(self.path, timeout=10)
+        c = sqlite3.connect(self.path, timeout=30)
         c.row_factory = sqlite3.Row
+        c.execute("PRAGMA synchronous=NORMAL")   # safe with WAL: a crash can lose the last moment, never corrupt the file
         return c
 
     @staticmethod

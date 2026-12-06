@@ -26,6 +26,7 @@ from .editor import _font
 from .montage import W, H, clean_text
 from .platforms import PLATFORMS
 from .store import iso
+from . import trace
 
 MAX_WAITING = 3                    # posts waiting for the owner before the team stops making more
 IN_PROGRESS = ("new", "editing", "checking_edit", "thumbnail", "drafting", "reviewing")
@@ -421,12 +422,12 @@ class Autopilot:
                 try:
                     on_done(post_id, problem)
                 except Exception:
-                    pass
+                    trace.note("autopilot on_done")
             if self._line():
                 try:
                     self.next_in_line()       # the next video in line starts as soon as this one is handed over
                 except Exception:
-                    pass
+                    trace.note("autopilot next in line")
 
     # the animated way: Toon draws characters that act the story out
     def _animate(self, idea, three_d=False, pictures_=False, meme=False):

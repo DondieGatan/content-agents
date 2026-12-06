@@ -7,6 +7,7 @@ What it looks at:
   * late posts: something due more than ten minutes ago that has not gone out (the posting timer may not be running);
   * a failing platform: the last three posts to it all failed. Chief pauses that platform so it stops failing; the owner resumes it;
   * the owner's queue: posts that have waited for approval for more than a day;
+  * the timer itself: a job that keeps failing or runs for a very long time, or a timer that stopped (see heartbeat.py);
   * a scorecard per agent: work done and errors in the last 24 hours, and when it last did anything.
 
 Chief may do on its own only the two things above (restart abandoned work once, pause a failing platform). It never approves,
@@ -33,6 +34,7 @@ class Chief:
     def __init__(self, store, pipeline, board, clock):
         self.store, self.pipeline, self.board, self.clock = store, pipeline, board, clock
         self.last = {"checked_at": None, "verdict": "Not checked yet", "findings": [], "scorecard": []}
+        self.heartbeat = None   # the timer (app/heartbeat.py): Chief reports it when a job keeps failing or the timer stopped
 
     def _agent_for(self, post):
         if post["status"] in ("editing", "new"):
@@ -96,7 +98,11 @@ class Chief:
                 if age > WAITING_AFTER:
                     find("info", "chief", f"#{post['id']} “{post['title'][:40]}” has waited for you {age.days or 1} day(s).", post["id"])
 
-            # 5. the scorecard
+            # 5. the timer that runs all of this
+            for text in (self.heartbeat.problems() if self.heartbeat else []):
+                find("warn", "chief", text)
+
+            # 6. the scorecard
             activity = self.store.agent_activity(now - timedelta(hours=24))
             board = self.board.snapshot()
             scorecard = []

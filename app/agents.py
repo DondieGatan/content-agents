@@ -69,7 +69,7 @@ AGENTS = [
     },
     {
         "key": "chief", "name": "Chief", "role": "Manager", "room": "Manager's office",
-        "alone": ["Check every agent every half minute and report", "Restart abandoned work once, pause a platform that keeps failing",
+        "alone": ["Check every agent every half minute and report, including a recurring job that keeps failing or a timer that stopped", "Restart abandoned work once, pause a platform that keeps failing",
                   "Run the team meeting and sum up the project ideas",
                   "With Autopilot on: hand an idea to Montage once a day, and tell the owner when something needs them"],
         "ask": ["Approve, post, edit, reject or delete anything", "Resume a paused platform", "Start making an idea while Autopilot is off"],

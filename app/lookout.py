@@ -15,6 +15,7 @@ from datetime import timedelta
 import requests
 
 from .buffer import BufferUnsure
+from . import trace
 from .pipeline import video_files
 from .platforms import PLATFORMS
 from .poster import PostError
@@ -149,4 +150,4 @@ class Lookout:
             try:
                 hook(new)
             except Exception:      # telling someone must never stop the checks
-                pass
+                trace.note("lookout warning hook")
