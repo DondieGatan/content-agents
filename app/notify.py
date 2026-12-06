@@ -58,6 +58,11 @@ class Notifier:
         if self.on:
             self.send("Agent HQ: check before the next upload", " ".join(w["text"] for w in warnings[:2]), self.url)
 
+    def late(self, findings):
+        """Chief found an upload that is late."""
+        if self.on:
+            self.send("Agent HQ: an upload is late", " ".join(f["text"] for f in findings[:2]), self.url)
+
     def mark(self, post):
         """This version was just shown to the owner another way, so check() does not send it again."""
         seen = list(self.store.get_setting("notified", []) or [])

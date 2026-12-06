@@ -53,6 +53,13 @@ def test_create_app_is_small_and_the_routes_live_in_app_web():
         assert len(open(path, encoding="utf-8").read().splitlines()) < 400, path
 
 
+def test_the_hub_is_small_and_its_routes_live_in_app_web():
+    sizes = dict(_functions(os.path.join(ROOT, "app", "hub.py")))
+    assert sizes["_hub_app"] < 40, sizes["_hub_app"]
+    for name in ("hub_common", "hub_auth", "hub_admin"):
+        assert len(open(os.path.join(ROOT, "app", "web", name + ".py"), encoding="utf-8").read().splitlines()) < 250
+
+
 def test_the_parts_are_built_in_one_place():
     sizes = dict(_functions(os.path.join(ROOT, "app", "wiring.py")))
     assert sizes["build"] < 200

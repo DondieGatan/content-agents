@@ -203,3 +203,34 @@ def test_only_the_admin_saves_picture_keys_and_the_page_never_gets_them_back(tmp
     assert pat.post("/api/hub/pictures/keys", {"account": account}).status_code == 400
     assert pat.get("/api/hub/me").get_json()["pictures"] is None
     assert admin.post("/api/hub/pictures/remove", {}).get_json()["ready"] is False
+
+
+def test_a_late_upload_reaches_whatsapp_and_a_lookout_warning_keeps_its_own_title(tmp_path, clock):
+    hub = make_hub(tmp_path, clock)
+    said = []
+    hub.whatsapp.warn = lambda slug, warnings, title="LOOKOUT": said.append((slug, [w["text"] for w in warnings], title))
+    hq = hub.apps["main"].extensions["hq"]
+    hq["chief"].hooks[-1]([{"text": "#9 to TikTok is 20 minutes late."}])
+    hq["lookout"].hooks[-1]([{"text": "#9 is due soon."}])
+    assert said[0][0] == "main" and said[0][1] == ["#9 to TikTok is 20 minutes late."] and "late" in said[0][2]
+    assert said[1][2] == "LOOKOUT"
+
+
+def test_whatsapp_keeps_a_trace_of_what_arrived_and_of_refused_calls(tmp_path, clock):
+    http = FakeWhatsApp()
+    hub = make_hub(tmp_path, clock, WHATSAPP_HTTP=http)
+    b = Browser(hub)
+    b.post("/auth/setup", {"email": "boss@example.com", "password": "a-long-password"})
+    secret = "0123456789abcdef0123456789abcdef"
+    b.post("/api/hub/whatsapp/keys", {"token": "EAAG" + "x" * 60, "phone_id": "123456789012", "secret": secret})
+    body = json.dumps({"entry": []}).encode()
+    for _ in range(3):
+        assert b.post("/webhooks/whatsapp", data=body, headers={"X-Hub-Signature-256": "sha256=bad"}).status_code == 403
+    status = hub.whatsapp.status()
+    assert status["bad_signatures"]["count"] == 3                  # a wrong or rotated app secret would show up here
+    msg = {"entry": [{"changes": [{"value": {"messages": [{"from": "971500000000", "id": "w1", "type": "interactive",
+                                                            "interactive": {"button_reply": {"id": "ok|main|42|v12345678"}}}]}}]}]}
+    hub.whatsapp.handle(msg)
+    got = hub.whatsapp.status()["receipts"][-1]
+    assert got["kind"] == "interactive" and got["button"] == "ok|main|42|v12345678" and got["result"] == "handled"
+    assert "971500000000" not in json.dumps(hub.whatsapp.status())     # no phone numbers in the trace

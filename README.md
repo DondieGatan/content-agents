@@ -408,7 +408,7 @@ TikTok app connection. "Post TikTok from TikTok Studio" takes priority over both
 
 | Where | What it does |
 |---|---|
-| `run.py`, `app/hub.py` | starts everything: sign-in, one Agent HQ per brand (workspace), WhatsApp, the tunnel |
+| `run.py`, `app/hub.py`, `app/web/hub_*.py` | starts everything: sign-in, one Agent HQ per brand (workspace), WhatsApp, the tunnel |
 | `app/__init__.py` (`create_app`) | reads the settings and joins the three parts below |
 | `app/wiring.py` | builds one Agent HQ: the database, the agents, the platform clients |
 | `app/web/*.py` | the routes by topic (`access` decides who may call; `pages`, `posts`, `team`, `settings`, `studio`, `platforms`) |

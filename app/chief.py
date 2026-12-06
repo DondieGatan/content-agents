@@ -16,6 +16,7 @@ from datetime import timedelta
 
 from .agents import AGENTS
 from .platforms import PLATFORMS
+from . import trace
 from .store import WORKING, iso, parse_iso
 
 STUCK_AFTER = timedelta(minutes=3)
@@ -34,6 +35,7 @@ class Chief:
     def __init__(self, store, pipeline, board, clock):
         self.store, self.pipeline, self.board, self.clock = store, pipeline, board, clock
         self.last = {"checked_at": None, "verdict": "Not checked yet", "findings": [], "scorecard": []}
+        self.hooks = []         # ways to tell the owner a delivery is late (a Windows notification, WhatsApp): each gets the new warnings
         self.heartbeat = None   # the timer (app/heartbeat.py): Chief reports it when a job keeps failing or the timer stopped
 
     def _agent_for(self, post):
@@ -76,6 +78,7 @@ class Chief:
                 if d["platform"] not in paused:
                     late = now - parse_iso(d["scheduled_at"])
                     find("warn", "postie", f"#{d['post_id']} to {PLATFORMS[d['platform']]} is {_mins(late)} minutes late.", d["post_id"])
+                    findings[-1]["key"] = f"late:{d['post_id']}:{d['platform']}:{d['scheduled_at']}"
             for post in self.store.due_posts(now - LATE_AFTER):
                 find("warn", "postie", f"#{post['id']} is {_mins(now - parse_iso(post['scheduled_at']))} minutes late.", post["id"])
 
@@ -117,7 +120,21 @@ class Chief:
         problems = [f for f in findings if f["level"] == "warn"]
         verdict = "Every agent is doing its work." if not problems else f"{len(problems)} thing(s) need a look."
         self.last = {"checked_at": iso(now), "verdict": verdict, "findings": findings, "scorecard": scorecard}
+        self._tell_late([f for f in findings if f.get("key")])
         return self.last
+
+    def _tell_late(self, late):
+        """A delivery that is late is told to the owner once (a late upload usually means this computer was off or offline)."""
+        told = list(self.store.get_setting("chief_told", []) or [])
+        new = [f for f in late if f["key"] not in told]
+        if not new:
+            return
+        self.store.set_setting("chief_told", (told + [f["key"] for f in new])[-200:])
+        for hook in self.hooks:
+            try:
+                hook(new)
+            except Exception:       # telling someone must never stop the check
+                trace.note("chief late hook")
 
     def resume(self, platform):
         paused = self.pipeline.paused_platforms()

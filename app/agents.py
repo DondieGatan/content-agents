@@ -77,7 +77,8 @@ AGENTS = [
     {
         "key": "lookout", "name": "Lookout", "role": "Pre-flight check", "room": "Watch tower",
         "alone": ["Check that what is due in the next twelve hours can really go out, asking each platform without sending anything",
-                  "Warn the owner once when something is in the way"],
+                  "Warn the owner once when something is in the way",
+                  "Keep the computer awake while an upload is due within two hours or a video is being made"],
         "ask": ["Approve, post, edit, reject or delete anything", "Connect, disconnect or change any account or key", "Resume a paused platform"],
     },
 ]

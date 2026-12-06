@@ -86,7 +86,8 @@ class WhatsAppBot:
         k = self._keys()
         return {"ready": bool(k["token"] and k["phone_id"] and k["secret"]), "has_token": bool(k["token"]), "has_phone_id": bool(k["phone_id"]),
                 "has_secret": bool(k["secret"]), "verify_token": k["verify"], "webhook_path": "/webhooks/whatsapp",
-                "last_error": self.accounts.get("wa_last_error", {}) or {}, "queue": len(self.accounts.get("wa_requests", []) or [])}
+                "last_error": self.accounts.get("wa_last_error", {}) or {}, "receipts": (self.accounts.get("wa_receipts", []) or [])[-5:],
+                "bad_signatures": self.accounts.get("wa_bad_signature", {}) or {}, "queue": len(self.accounts.get("wa_requests", []) or [])}
 
     # ---- the background helper: video requests and meetings people asked for ----
     def start(self):
@@ -353,11 +354,11 @@ class WhatsAppBot:
                 if caption:          # on its own, so a long press copies exactly the caption and its hashtags
                     self.text(wa_id, caption)
 
-    def warn(self, slug, warnings):
-        """Lookout's warnings, to each linked approver whose chat window is open."""
+    def warn(self, slug, warnings, title="🔭 Before the next upload:"):
+        """Lookout's warnings (and Chief's late uploads), to each linked approver whose chat window is open."""
         if not self.status()["ready"]:
             return
-        body = "🔭 Before the next upload:\n" + "\n".join(f"• {w['text']}" for w in warnings[:5])
+        body = title + "\n" + "\n".join(f"• {w['text']}" for w in warnings[:5])
         for wa_id in self.accounts.chats_for(slug):
             if self._open(wa_id):
                 self.text(wa_id, body)
@@ -426,12 +427,29 @@ class WhatsAppBot:
                 for msg in value.get("messages", []) or []:
                     try:
                         self._message(msg)
+                        self._receipt(msg, "handled")
                     except Exception as exc:   # one bad message must not stop the others, and the sender still hears back
                         self._note_error("message", exc)
+                        self._receipt(msg, "error")
                         trace.note("whatsapp message")
                         wa_id = str(msg.get("from", ""))
                         if wa_id and self.accounts.user_by_chat(wa_id) is not None:
                             self.text(wa_id, "Sorry, something went wrong on my side while doing that. Please try again in a minute.")
+
+    def _receipt(self, msg, result):
+        """A line in the log of what arrived (the kind, a button's code, and what became of it), so a tap that seems lost can be traced.
+        No phone numbers and no message text are kept."""
+        kind = msg.get("type") or "?"
+        code = ((msg.get("interactive") or {}).get("button_reply") or {}).get("id", "") if kind == "interactive" else ""
+        log = list(self.accounts.get("wa_receipts", []) or [])
+        log.append({"at": _now_iso(self.clock), "kind": kind, "button": code[:40], "result": result})
+        self.accounts.set("wa_receipts", log[-30:])
+
+    def note_bad_signature(self):
+        """A call to the webhook that was not signed with the app secret was refused. Many of these in a row usually means the secret saved
+        here is no longer the one Meta uses, and every tap is being thrown away."""
+        bad = dict(self.accounts.get("wa_bad_signature", {}) or {})
+        self.accounts.set("wa_bad_signature", {"at": _now_iso(self.clock), "count": int(bad.get("count", 0)) + 1})
 
     def _seen(self, message_id):
         """True for a message already handled: Meta may deliver one twice, and a copied request must not act again."""

@@ -32,19 +32,20 @@ SCENE = 'SHOTS = {"a": a, "b": b}\n'
 
 def test_the_real_best_friend_series_is_ready_to_build():
     series = story.Series(REAL)
-    assert [p["part"] for p in series.parts] == [1, 2, 3]
+    assert [p["part"] for p in series.parts] == [1, 2, 3, 4]
     assert series.problems() == []
-    assert series.next_number() == 4
+    assert series.next_number() == 5
 
 
 def test_every_real_part_ends_on_a_cliffhanger():
     series = story.Series(REAL)
-    assert all(series.ends_on_cliffhanger(n) for n in (1, 2, 3))
+    assert all(series.ends_on_cliffhanger(n) for n in (1, 2, 3, 4))
 
 
 def test_the_real_scenes_are_in_the_repo_not_in_data():
-    for n in (1, 2, 3):
+    for n in (1, 2, 3, 4):
         assert os.path.exists(os.path.join(REAL, f"part{n}.py"))
+    assert os.path.exists(os.path.join(REAL, "night.py"))
     for name in ("base.py", "toys.py", "avatar.py"):
         assert os.path.exists(os.path.join(story.ROOT, "app", "blender", "story", name))
     for folder, _, files in os.walk(os.path.join(story.ROOT, "stories")):
@@ -213,5 +214,5 @@ def test_speak_refuses_a_series_with_problems(tmp_path):
 
 
 def test_check_command_reports_ready(capsys):
-    assert story.main(["best_friend", "3", "check"]) == 0
+    assert story.main(["best_friend", "4", "check"]) == 0
     assert capsys.readouterr().out.strip() == "ready"

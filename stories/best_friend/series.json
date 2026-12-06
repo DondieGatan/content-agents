@@ -181,6 +181,69 @@
      "caption": "PART 3: Which mom is real? 😨 Would you have figured it out? Follow for Part 4! #roblox #robloxstory #storytime #scarystory #part3"
     }
    }
+  },
+  {
+   "part": 4,
+   "title": "PART 4: Which Kai is real?",
+   "post_title": "Part 4: Which Kai is real?",
+   "scene": "part4.py",
+   "impacts": [
+    "learns",
+    "marble",
+    "both"
+   ],
+   "shots": [
+    {
+     "shot": "freeze",
+     "text": "I never opened the door. The knocking stopped. Then my phone rang. It was Kai."
+    },
+    {
+     "shot": "call",
+     "text": "Jay, did you say Fort Pickle out loud? Yes, I said, through the door. Kai went silent. Then he whispered, it listened."
+    },
+    {
+     "shot": "learns",
+     "text": "That thing learns from every answer you give. The secret move. The tree house. Every time I answered, I taught it."
+    },
+    {
+     "shot": "mom",
+     "text": "Then I heard slippers on the stairs. Mom came down, yawning. Who is knocking at this hour, she said."
+    },
+    {
+     "shot": "handle",
+     "text": "Mom, it's Kai! Please, I'm freezing! Mom smiled and reached for the handle. Oh, that poor boy."
+    },
+    {
+     "shot": "paper",
+     "text": "Mom, no! If you say yes, it comes in. Then I had an idea. I wrote a question and slid it under the door. What did I give you the day you moved away?"
+    },
+    {
+     "shot": "marble",
+     "text": "A note slid back. In perfect handwriting. A red marble. It was right."
+    },
+    {
+     "shot": "secret",
+     "text": "Then Kai whispered. Jay, I never told anyone about the marble. Not one person. Then how does it know, I asked."
+    },
+    {
+     "shot": "both",
+     "text": "Jay, it's me, said the phone. Jay, it's me, said the door. Same voice. Same words. At the same time."
+    },
+    {
+     "shot": "end",
+     "text": "Mom looked at me. Two Kais, and one of them is lying. So tell me. Which one would you believe? Follow for part five."
+    }
+   ],
+   "brief": "Original Roblox story, part 4: the thing at the door has learned every answer Jay gave it, Mom nearly lets it in, and a note under the door proves it knows a secret only the real Kai had. It ends with two identical Kai voices and asks viewers to follow for part 5.",
+   "posting": {
+    "youtube": {
+     "title": "PART 4: Which Kai is real? 😱 #Shorts",
+     "description": "It learns from every answer you give...\nWhich Kai would you believe? Comment below!\nFollow for Part 5!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "PART 4: Which Kai is real? 😱 Which one would you believe? Follow for Part 5! #roblox #robloxstory #storytime #scarystory #part4"
+    }
+   }
   }
  ]
 }

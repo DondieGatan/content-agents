@@ -245,3 +245,88 @@ def test_a_job_that_fails_with_a_key_in_its_message_does_not_leak_it():
                    err=lambda t: errs.append(t), log=told.append)
     hb.run_once()
     assert gemini not in " ".join(told) and gemini not in hb.snapshot()["jobs"][0]["error"]
+
+
+# ---- keeping the computer awake, and telling the owner a late upload ---------------------------------------------------
+def awake_of(app, calls):
+    from app.awake import Awake
+    hq = app.extensions["hq"]
+    return Awake(hq["store"], hq["pipeline"], hq["pipeline"].clock, call=calls.append)
+
+
+def test_awake_is_off_when_nothing_is_due(app):
+    calls = []
+    a = awake_of(app, calls)
+    assert a.keep() is False and a.reason() == ""
+    assert calls == [0x80000000]          # ES_CONTINUOUS alone: the computer may sleep
+
+
+def test_awake_holds_while_a_video_is_being_made_and_says_so_once(app):
+    from app.awake import ES_CONTINUOUS, ES_SYSTEM_REQUIRED
+    store = app.extensions["hq"]["store"]
+    calls = []
+    a = awake_of(app, calls)
+    pid = store.create_post("x", "y", kind="video")
+    store.update_post(pid, status="editing")
+    assert a.keep() is True and a.keep() is True
+    assert calls[-1] == ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+    assert [e["message"] for e in store.events(10) if "awake" in e["message"]] == ["Keeping this computer awake: a video is being made."]
+    store.update_post(pid, status="rejected")
+    assert a.keep() is False
+    assert any("may sleep again" in e["message"] for e in store.events(10))
+
+
+def test_awake_holds_for_an_upload_due_within_two_hours_only(app, clock):
+    from datetime import timedelta
+    from app.store import iso
+    store = app.extensions["hq"]["store"]
+    pid = store.create_post("x", "y", kind="video", platforms=["tiktok"])
+    store.update_post(pid, status="scheduled")
+    with store._conn() as c:
+        c.execute("INSERT INTO deliveries (post_id, platform, status, scheduled_at, updated_at) VALUES (?, 'tiktok', 'scheduled', ?, ?)",
+                  (pid, iso(clock.now + timedelta(hours=5)), iso(clock.now)))
+    calls = []
+    a = awake_of(app, calls)
+    assert a.keep() is False                       # five hours away: the computer may sleep meanwhile
+    clock.now += timedelta(hours=3, minutes=30)
+    assert a.keep() is True and f"#{pid}" in a.why
+
+
+def test_the_heartbeat_runs_the_awake_job(app):
+    assert "awake" in [name for name, _ in app.extensions["hq"]["heartbeat"].jobs]
+
+
+def test_a_late_upload_is_told_once(app, clock):
+    from datetime import timedelta
+    from app.store import iso
+    hq = app.extensions["hq"]
+    store, chief = hq["store"], hq["chief"]
+    pid = store.create_post("x", "y", kind="video", platforms=["tiktok"])
+    store.update_post(pid, status="scheduled")
+    with store._conn() as c:
+        c.execute("INSERT INTO deliveries (post_id, platform, status, scheduled_at, updated_at) VALUES (?, 'tiktok', 'scheduled', ?, ?)",
+                  (pid, iso(clock.now - timedelta(minutes=25)), iso(clock.now)))
+    told = []
+    chief.hooks[:] = [told.append]
+    chief.inspect()
+    chief.inspect()
+    assert len(told) == 1 and "25 minutes late" in told[0][0]["text"]
+
+
+def test_a_broken_late_hook_never_stops_the_manager(app, clock, capsys):
+    from datetime import timedelta
+    from app.store import iso
+    hq = app.extensions["hq"]
+    store = hq["store"]
+    pid = store.create_post("x", "y", kind="video", platforms=["tiktok"])
+    store.update_post(pid, status="scheduled")
+    with store._conn() as c:
+        c.execute("INSERT INTO deliveries (post_id, platform, status, scheduled_at, updated_at) VALUES (?, 'tiktok', 'scheduled', ?, ?)",
+                  (pid, iso(clock.now - timedelta(minutes=30)), iso(clock.now)))
+
+    def broken(late):
+        raise RuntimeError("no whatsapp")
+
+    hq["chief"].hooks[:] = [broken]
+    assert hq["chief"].inspect()["findings"]
+    assert "[chief late hook] failed" in capsys.readouterr().err

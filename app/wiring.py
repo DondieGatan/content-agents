@@ -8,6 +8,7 @@ import types
 from . import music
 from .agents import AgentBoard
 from .autopilot import Autopilot
+from .awake import Awake
 from .buffer import Buffer
 from .captioner import Captioner
 from .characters import Cast
@@ -108,6 +109,7 @@ def build(cfg):
         return youtube.stats if store.get_connection("youtube") and youtube.configured else None
     notifier = Notifier(store, cfg["APP_URL"] + "/", **({"send": cfg["NOTIFY_SEND"]} if cfg["NOTIFY_SEND"] else {}))
     lookout.hooks.append(notifier.warn)
+    chief.hooks.append(notifier.late)
     for p in store.posts_in(("posted",)):   # TikTok drafts counted as posted before the "inbox" state existed
         for d in store.deliveries_for(p["id"]):
             if d["status"] == "posted" and "sent to your TikTok inbox" in (d["ref"] or ""):
@@ -122,11 +124,13 @@ def build(cfg):
           "team": team, "autopilot": autopilot, "notifier": notifier, "music": library, "learner": learner,
           "youtube_stats": youtube_stats, "trends": trends, "lookout": lookout}
     # the recurring jobs: posting what is due, the manager, the look ahead, Autopilot, learning. start_ticker starts it.
-    heartbeat = Heartbeat([("posting", pipeline.tick), ("manager", chief.inspect), ("lookout", lookout.maybe_check), ("trends", trends.maybe_check),
+    awake = Awake(store, pipeline, cfg["CLOCK"], **({"call": cfg["AWAKE_CALL"]} if cfg.get("AWAKE_CALL") else {}))
+    heartbeat = Heartbeat([("posting", pipeline.tick), ("awake", awake.keep), ("manager", chief.inspect), ("lookout", lookout.maybe_check), ("trends", trends.maybe_check),
                            ("team_room", team.maybe_auto), ("autopilot", autopilot.maybe_run), ("notifier", notifier.check),
                            ("learning", learner.maybe_reflect), ("results", lambda: learner.maybe_check_performance(youtube_stats()))],
                           log=lambda message: store.log("chief", None, message, level="error"))
     hq["heartbeat"] = chief.heartbeat = heartbeat
+    hq["awake"] = awake
 
     # ---- the character library --------------------------------------------------------------------------------------
     cast = Cast(cfg["DATA_DIR"])
