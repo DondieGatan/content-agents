@@ -124,6 +124,9 @@ It never approves, schedules or posts. The work files go in `data/stories/` (not
 
 ## Backup
 
+Every day Agent HQ also copies its databases by itself into `data/auto_backups/<date>/` (the newest 7 days are kept). That protects against
+a broken file or a bad update, not a dead disk: put a folder on another drive in `.env` (`BACKUP_DIR=E:\hq-backups`) and the same copy goes there too.
+
 On **Account**, the admin types their sign-in password and a new backup password (10 characters or more) and downloads one
 encrypted file: accounts, posts, connections, keys (including `.env`), lessons, characters and your music. Videos, pictures and
 voice models are not in it. Keep it off this computer; without its password it cannot be opened. To restore into a new, empty

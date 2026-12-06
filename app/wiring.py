@@ -13,6 +13,7 @@ from .buffer import Buffer
 from .captioner import Captioner
 from .characters import Cast
 from .chief import Chief
+from .autobackup import AutoBackup
 from .heartbeat import Heartbeat
 from .learning import Learner
 from .local_ai import LocalWriter
@@ -125,12 +126,14 @@ def build(cfg):
           "youtube_stats": youtube_stats, "trends": trends, "lookout": lookout}
     # the recurring jobs: posting what is due, the manager, the look ahead, Autopilot, learning. start_ticker starts it.
     awake = Awake(store, pipeline, cfg["CLOCK"], **({"call": cfg["AWAKE_CALL"]} if cfg.get("AWAKE_CALL") else {}))
-    heartbeat = Heartbeat([("posting", pipeline.tick), ("awake", awake.keep), ("manager", chief.inspect), ("lookout", lookout.maybe_check), ("trends", trends.maybe_check),
+    backup = AutoBackup(store, cfg["DATA_DIR"], cfg["CLOCK"], extra_dir=cfg.get("BACKUP_DIR") or os.environ.get("BACKUP_DIR"))
+    heartbeat = Heartbeat([("posting", pipeline.tick), ("awake", awake.keep), ("backup", backup.maybe_run), ("manager", chief.inspect), ("lookout", lookout.maybe_check), ("trends", trends.maybe_check),
                            ("team_room", team.maybe_auto), ("autopilot", autopilot.maybe_run), ("notifier", notifier.check),
                            ("learning", learner.maybe_reflect), ("results", lambda: learner.maybe_check_performance(youtube_stats()))],
                           log=lambda message: store.log("chief", None, message, level="error"))
     hq["heartbeat"] = chief.heartbeat = heartbeat
     hq["awake"] = awake
+    hq["backup"] = backup
 
     # ---- the character library --------------------------------------------------------------------------------------
     cast = Cast(cfg["DATA_DIR"])

@@ -27,8 +27,8 @@ def freeze(frames, env, cues):
     phone_in_hand(jay)
     under = under_front()
     never, stopped, rang, itwas = cues[0], cues[1], cues[2], cues[3]
-    quiet = card([("THE KNOCKING", 0.15, WHITE), ("STOPPED", 0.26, RED)], (0.1, -0.4, 3.4), 1.6)
-    calling = card([("KAI", 0.22, GREEN), ("is calling...", 0.15, WHITE)], (0.15, -0.4, 3.4), 1.5)
+    quiet = card([("THE KNOCKING", 0.15, WHITE), ("STOPPED", 0.26, RED)], (0.1, -0.4, 2.6), 1.6)
+    calling = card([("KAI", 0.22, GREEN), ("is calling...", 0.15, WHITE)], (0.15, -0.4, 2.6), 1.5)
     cam = lens(3.8)
     cam.data.lens = 38
     for f in range(1, frames + 1):
