@@ -107,3 +107,15 @@ def test_a_new_setup_without_a_media_folder_can_still_be_checked(client, app, tm
     look = lookout_of(app, disk=disk)
     look.media_dir = str(tmp_path / "not" / "yet")
     assert client.post("/api/chief/check", headers=HDR).status_code == 200 and look.last["findings"] == []
+
+
+def test_a_daily_backup_that_failed_or_went_stale_is_warned_about(app, clock):
+    from app.store import iso
+    store, look = app.extensions["hq"]["store"], lookout_of(app)
+    assert not any("backup" in t for t in texts(look))                       # never run yet: nothing to say
+    store.set_setting("auto_backup", {"at": iso(clock.now), "files": 2, "error": ""})
+    assert not any("backup" in t for t in texts(look))                       # fresh
+    store.set_setting("auto_backup", {"at": iso(clock.now), "files": 0, "error": "OSError: disk is full"})
+    assert any("backup" in t and "disk is full" in t for t in texts(look))   # failed
+    store.set_setting("auto_backup", {"at": iso(clock.now - timedelta(hours=40)), "files": 2, "error": ""})
+    assert any("backup" in t for t in texts(look))                           # stale

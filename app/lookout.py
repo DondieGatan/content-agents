@@ -25,6 +25,7 @@ HORIZON = timedelta(hours=12)       # how far ahead to look
 UNAPPROVED = timedelta(hours=3)     # an asked time this close without an approval is worth a reminder
 EVERY = timedelta(minutes=10)       # the platforms are not asked more often than this
 LOW_DISK = 3 * 1024 ** 3
+STALE_BACKUP = timedelta(hours=36)
 TOLD_LIMIT = 200
 
 
@@ -129,6 +130,9 @@ class Lookout:
             free = self._free()
             if free is not None and free < LOW_DISK:
                 find(f"disk:{now.date()}", f"Only {free / 1024 ** 3:.1f} GB is free on this disk: new videos may fail.")
+            saved = self.store.get_setting("auto_backup", {}) or {}
+            if saved.get("at") and (saved.get("error") or now - parse_iso(saved["at"]) > STALE_BACKUP):
+                find(f"backup:{now.date()}", "The daily backup of the databases has not worked for a day: " + (saved.get("error") or "it did not run") + ".")
 
         verdict = "Nothing in the way." if not findings else f"{len(findings)} thing(s) could stop an upload."
         self.last = {"checked_at": iso(now), "verdict": verdict, "findings": findings}
