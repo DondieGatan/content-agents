@@ -105,6 +105,23 @@ Drawing here never falls back to a service that can charge. Check every picture 
 - **Reply to comments** (Review): paste up to 10 comments, or read the newest from a connected YouTube channel, and get drafts to
   check and copy. Agent HQ never posts a reply.
 
+## Story series (Storyteller)
+
+Animated stories with blocky avatars live in `stories/<series>/`: `series.json` (the words of every shot, the title, the posting text),
+one Blender scene per part (`part1.py`, `part2.py`, ...) and the cast and places in `world.py`. The shared toys, avatars and render
+settings are in `app/blender/story/`. Echo reads the words, Blender draws each shot to the length of its sentence, Montage joins them,
+and the video goes into Agent HQ as a post that waits for your OK:
+
+```
+python -m app.story best_friend 3 check            # is the series file consistent with the scene file?
+python -m app.story best_friend 3 voice            # how long each shot will be
+python -m app.story best_friend 3 stills [shot]    # four pictures of a shot to look at (about a minute)
+python -m app.story best_friend 3 video [shot]     # draw what is missing (about 2 minutes a shot), then join; named shots are drawn again
+python -m app.story best_friend 3 submit           # add it to Agent HQ, waiting for approval
+```
+
+It never approves, schedules or posts. The work files go in `data/stories/` (not in git; the series itself is).
+
 ## Backup
 
 On **Account**, the admin types their sign-in password and a new backup password (10 characters or more) and downloads one

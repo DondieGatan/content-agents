@@ -1,0 +1,186 @@
+{
+ "series": "best_friend",
+ "voice": "am_adam",
+ "speed": "normal",
+ "parts": [
+  {
+   "part": 1,
+   "title": "My best friend quit 2 years ago...",
+   "post_title": "My best friend quit 2 years ago",
+   "scene": "part1.py",
+   "impacts": [
+    "name",
+    "turn"
+   ],
+   "shots": [
+    {
+     "shot": "invite",
+     "text": "My best friend quit this game two years ago. Last night, at three in the morning, Kai sent me an invite."
+    },
+    {
+     "shot": "memory",
+     "text": "We used to play every day. We even built a tree house. Then Kai moved away, and never logged in again. Not one time."
+    },
+    {
+     "shot": "join",
+     "text": "I should have ignored it. I pressed join anyway. Our old server was dark and empty, but the tree house lights were on."
+    },
+    {
+     "shot": "figure",
+     "text": "And there was Kai. Same purple hoodie. Same headphones. Just standing there, facing the wall, not moving at all."
+    },
+    {
+     "shot": "secret",
+     "text": "I typed, is that you? Kai did our secret move. Jump, jump, spin. Nobody else knows it. So I walked closer."
+    },
+    {
+     "shot": "name",
+     "text": "Then I read the name over its head. It was not Kai. The letter I was a number one."
+    },
+    {
+     "shot": "phone",
+     "text": "My phone buzzed. It was the real Kai. I never invited you. Leave now. Do not let it see your face."
+    },
+    {
+     "shot": "turn",
+     "text": "Too late. Slowly, it turned around. And it was smiling. I smashed the leave button."
+    },
+    {
+     "shot": "follow",
+     "text": "Then my game opened by itself. A message said, your new friend is following you. Would you let it in? Follow for part two."
+    }
+   ],
+   "brief": "Original Roblox story, part 1: a best friend who quit two years ago suddenly sends an invite. It asks viewers if they would let it in and to follow for part 2.",
+   "posting": {
+    "youtube": {
+     "title": "My friend quit 2 years ago... then I got an invite 😨 #Shorts",
+     "description": "Last online: 2 years ago. So who sent the invite?\nWould you let it in? Comment YES or NO.\nFollow for Part 2!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "My friend quit 2 years ago... then I got an invite 😨 Would you let it in? Follow for Part 2! #roblox #robloxstory #storytime #scarystory #part1"
+    }
+   }
+  },
+  {
+   "part": 2,
+   "title": "PART 2: Don't answer the door",
+   "post_title": "Part 2: Do not answer the door",
+   "scene": "part2.py",
+   "impacts": [
+    "wrong",
+    "mom"
+   ],
+   "shots": [
+    {
+     "shot": "knock",
+     "text": "Rule one. If your best friend knocks at night, do not answer. Last night, the fake Kai followed me home. Then, someone knocked."
+    },
+    {
+     "shot": "voice",
+     "text": "Jay, it's me. Open up. It sounded exactly like Kai. But the real Kai lives nine hours away from my house."
+    },
+    {
+     "shot": "call",
+     "text": "So I called the real Kai. Do not open that door, Kai whispered. That thing copies the face of whoever lets it in."
+    },
+    {
+     "shot": "past",
+     "text": "Two years ago, it knocked for me. I said yes, just one time, and it took my avatar. That is why I quit."
+    },
+    {
+     "shot": "rules",
+     "text": "Listen to me. It cannot come in unless somebody says yes. And it always gets one thing wrong."
+    },
+    {
+     "shot": "test",
+     "text": "So I asked through the door. What is our secret move? Jump, jump, spin, it said. My stomach dropped."
+    },
+    {
+     "shot": "wrong",
+     "text": "So I asked one more. What did we call the tree house? Silence. Then it said, home. Wrong. We called it Fort Pickle."
+    },
+    {
+     "shot": "gone",
+     "text": "Go away, I shouted. The knocking stopped. The red light was gone. I did it, I told Kai. I never said yes."
+    },
+    {
+     "shot": "mom",
+     "text": "Then I heard my mom downstairs. Oh, hi Kai! Come in, honey. What would you do? Follow for part three."
+    }
+   ],
+   "brief": "Original Roblox story, part 2: the copy of a best friend knocks at night and cannot come in unless someone says yes. It asks viewers what they would do and to follow for part 3.",
+   "posting": {
+    "youtube": {
+     "title": "PART 2: If your best friend knocks, don't answer 😨 #Shorts",
+     "description": "I never said yes... but someone else did.\nWhat would you do? Comment below!\nFollow for Part 3!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "PART 2: If your best friend knocks at night, don't answer 😨 What would you do? Follow for Part 3! #roblox #robloxstory #storytime #scarystory #part2"
+    }
+   }
+  },
+  {
+   "part": 3,
+   "title": "PART 3: Which mom is real?",
+   "post_title": "Part 3: Which mom is real?",
+   "scene": "part3.py",
+   "impacts": [
+    "copy",
+    "vanish",
+    "end"
+   ],
+   "shots": [
+    {
+     "shot": "stairs",
+     "text": "I ran downstairs. Mom stood at the open door, smiling. The fake Kai was already inside. She had said yes."
+    },
+    {
+     "shot": "copy",
+     "text": "Its red eyes turned to Mom. Then it started to copy her. Her face. Her hair. Her pink shirt."
+    },
+    {
+     "shot": "two",
+     "text": "Now I had two moms. Jay, honey, come here, they said together. Only one was real."
+    },
+    {
+     "shot": "ask",
+     "text": "Then I remembered. It always gets one thing wrong. So I asked, Mom, what song do you sing me every night?"
+    },
+    {
+     "shot": "answer",
+     "text": "The first mom hummed our lullaby. The second one said, I don't remember. Her eyes glowed red."
+    },
+    {
+     "shot": "no",
+     "text": "It only came in because Mom said yes. So I shouted, Mom, say no! No, she said. You are not welcome here."
+    },
+    {
+     "shot": "vanish",
+     "text": "The copy screamed. Its face cracked into tiny blocks. And then it was gone."
+    },
+    {
+     "shot": "hug",
+     "text": "Mom hugged me and remembered nothing. Kai texted, I'm on my way. Then someone knocked."
+    },
+    {
+     "shot": "door",
+     "text": "Jay, it's me. Open up. What did we call the tree house, I asked. Fort Pickle, it said."
+    },
+    {
+     "shot": "end",
+     "text": "Right. Then my phone buzzed. Kai wrote, flight delayed, I'm still at the airport. So who is at my door? Follow for part four."
+    }
+   ],
+   "brief": "Original Roblox story, part 3: the copy now wears Mom's face, so Jay asks each mom one question and makes the real Mom take her yes back. It ends with a new knock and asks viewers to follow for part 4.",
+   "posting": {
+    "youtube": {
+     "title": "PART 3: Which mom is real? 😨 #Shorts",
+     "description": "It only came in because Mom said yes... so I had to make her take it back.\nWhich mom would you trust? Comment below!\nFollow for Part 4!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "PART 3: Which mom is real? 😨 Would you have figured it out? Follow for Part 4! #roblox #robloxstory #storytime #scarystory #part3"
+    }
+   }
+  }
+ ]
+}
