@@ -18,6 +18,7 @@ boundaries, and a pixel-art office shows them working.
 | **Judge** | Reviewer: plain rules for prices, claims, links, contact details, handles and limits, on every caption and every video text field | `app/review.py` |
 | **Clock** | Scheduler: next free slot (Manila time) and daily cap, separately for each platform | `app/scheduler.py` |
 | **Postie** | Poster: photos to a dry-run folder or a signed webhook; videos to TikTok and YouTube (dry run, webhook, or the official APIs) | `app/poster.py`, `app/platforms.py` |
+| **Lookout** | Pre-flight check: every ten minutes (and right after an approval) it looks at what is due in the next 12 hours: video file there, platform connected and not paused, YouTube and Buffer still accepting their keys (asked, nothing sent), laptop plugged in, disk space, and a video with a set time that still waits for your OK. Each problem is told once, on the dashboard, in a Windows notification and on WhatsApp | `app/lookout.py` |
 | **Chief** | Manager: every half minute checks for abandoned, slow or late work, failing platforms and posts waiting for you, keeps a scorecard, restarts abandoned work once and pauses a platform that keeps failing. Also chairs the team meeting (below) | `app/chief.py`, `app/teamroom.py` |
 
 ```
@@ -139,10 +140,17 @@ python -m app.backup restore agent-hq-backup.hqbackup --to restored
   the music and the clip's sound dip only while a line is spoken. A changed script is always recorded again.
 - All of it can be changed on the card ("Change the cut") and Splice makes a new cut.
 
+## Publish at a time you choose
+
+On a video that waits for your OK, set **Publish at** (a time in your zone) and then approve: it goes out at that moment, not
+before. On WhatsApp write `approve 14 at 6am`, `approve it tomorrow at 7:30pm` or `schedule 14 at 18:00` (the last sets the
+time and sends you the video to approve). YouTube is given the video early and publishes it itself; TikTok is sent from this
+computer at that time, so it must be on. If you approve after the time has passed, the video goes out the usual way.
+
 ## Uploading, spacing and clean-up
 
 - **Upload as soon as I approve** sends a video right away to each connected platform; **Space uploads at least N hours apart**
-  queues the next one on the same platform until N hours after the last.
+  queues one that is closer than N hours to another upload on that platform (a video booked for tomorrow does not delay today's).
 - **Let YouTube publish later videos itself** (on by default, needs `VIDEO_POSTING=live` and `YOUTUBE_PRIVACY=public`): a video
   due in 15 minutes or more is uploaded right away as private with its publish time, and YouTube makes it public then, so the
   computer may be off. Agent HQ checks afterwards before it marks it posted. Rejecting it takes the publish time off (the video
@@ -160,7 +168,7 @@ python -m app.backup restore agent-hq-backup.hqbackup --to restored
 ```bash
 pip install -r requirements.txt   # includes imageio-ffmpeg, which brings its own ffmpeg (or set FFMPEG_PATH)
 python run.py                     # http://127.0.0.1:5057
-python -m pytest -q               # 345 tests, about 15 minutes; the video ones run the real ffmpeg on small generated clips
+python -m pytest -q               # 356 tests, about 15 to 20 minutes; the video ones run the real ffmpeg on small generated clips
 python autostart.py install       # Windows: start Agent HQ in the background at log-in (remove / status too)
 ```
 
@@ -279,6 +287,7 @@ the rest; every message gets an answer):
 |---|---|
 | `what's waiting` / `hi` | sends every video that needs your OK |
 | `approve 14`, `approve it`, `reject` | decides (a vague "ok" or anything the AI guessed is confirmed with buttons first) |
+| `approve 14 at 6am`, `schedule 14 at 18:00` | books it for that time (see *Publish at a time you choose*) |
 | `change the title to …` | sends the note to the team, like the Change button |
 | `make a video about …` | Montage writes it, Echo voices it, the editors cut it; it arrives here when ready (requests wait in line) |
 | `ideas`, `make idea 2`, `hold a meeting about …` | lists ideas, makes one, or runs a team meeting and sends you the ideas |

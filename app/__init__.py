@@ -25,6 +25,7 @@ from .learning import YT_ID, Learner
 from .transcribe import Transcriber
 from .notify import Notifier
 from .chief import Chief
+from .lookout import Lookout
 from .editor import BadImage, media_path
 from .pipeline import Pipeline, WorkflowError, video_files
 from .platforms import PLATFORMS, DryRunVideo, TikTok, WebhookVideo, YouTube, new_oauth_state, check_keys, set_keys
@@ -160,6 +161,7 @@ def create_app(config=None):
     translator = Translator(cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_TRANSLATE"])
     samples_dir = os.path.join(cfg["DATA_DIR"], "voice_samples")
     chief = Chief(store, pipeline, board, cfg["CLOCK"])
+    lookout = Lookout(store, pipeline, board, cfg["CLOCK"], media_dir)
     team = TeamRoom(store, board, brand, cfg["GEMINI_API_KEY"], generate=cfg["GENERATE_TEAM"], clock=cfg["CLOCK"],
                     synchronous=cfg["SYNC"], chief=chief)
     team.recover()
@@ -175,6 +177,7 @@ def create_app(config=None):
     def youtube_stats():   # what the learner reads once a day; None when YouTube is not connected
         return youtube.stats if store.get_connection("youtube") and youtube.configured else None
     notifier = Notifier(store, cfg["APP_URL"] + "/", **({"send": cfg["NOTIFY_SEND"]} if cfg["NOTIFY_SEND"] else {}))
+    lookout.hooks.append(notifier.warn)
     for p in store.posts_in(("posted",)):   # TikTok drafts counted as posted before the "inbox" state existed
         for d in store.deliveries_for(p["id"]):
             if d["status"] == "posted" and "sent to your TikTok inbox" in (d["ref"] or ""):
@@ -187,7 +190,7 @@ def create_app(config=None):
     app.extensions["hq"] = {"store": store, "board": board, "pipeline": pipeline, "brand": brand, "media_dir": media_dir, "poster": poster,
                             "chief": chief, "clients": clients, "video_mode": mode,
                             "team": team, "autopilot": autopilot, "notifier": notifier, "music": library, "learner": learner,
-                            "youtube_stats": youtube_stats, "trends": trends}
+                            "youtube_stats": youtube_stats, "trends": trends, "lookout": lookout}
 
     # ---- access control ----------------------------------------------------------------------------------------
     # With ADMIN_KEY set, every API call needs it in the X-Admin-Key header. Without one, only this computer may call the API.
@@ -300,7 +303,7 @@ def create_app(config=None):
             poster=poster.name, video_posting=mode, ai=bool(cfg["GEMINI_API_KEY"] or cfg["GENERATE"]),
             me=me_info(),
             voice=echo.available, voice_engine=echo.engine, agents=agents, counts=counts,
-            needs_you=needs_you, posts=posts, events=store.events(40), platforms=platforms, chief=chief.last, team=team.state(),
+            needs_you=needs_you, posts=posts, events=store.events(40), platforms=platforms, chief=chief.last, lookout=lookout.last, team=team.state(),
         )
 
     @app.get("/api/media/<int:post_id>/<kind>")
@@ -786,6 +789,8 @@ def create_app(config=None):
                 pipeline.edit_caption(post_id, body.get("caption", ""))
             elif name == "reject":
                 pipeline.reject(post_id)
+            elif name == "publish_at":
+                pipeline.publish_at_local(post_id, body.get("at"))
             elif name == "retry":
                 pipeline.retry(post_id)
             elif name == "recut":
@@ -811,14 +816,14 @@ def create_app(config=None):
             return jsonify(ok=True, post=store.get_post(post_id))
         return run
 
-    for n in ("approve", "revise", "caption", "reject", "retry", "recut", "thumbnail", "seo", "posted", "finish", "remove"):
+    for n in ("approve", "publish_at", "revise", "caption", "reject", "retry", "recut", "thumbnail", "seo", "posted", "finish", "remove"):
         action(n)
 
     # ---- the manager -------------------------------------------------------------------------------------------
     @app.post("/api/chief/check")
     @guarded
     def chief_check():
-        return jsonify(chief=chief.inspect())
+        return jsonify(chief=chief.inspect(), lookout=lookout.inspect())
 
     @app.post("/api/platforms/<platform>/resume")
     @guarded
@@ -890,11 +895,11 @@ def start_ticker(app, interval: int = 30):
     """Background timer: posts whatever is due, then the manager checks on the team, every `interval` seconds."""
     hq = app.extensions["hq"]
     pipeline, chief, team, autopilot, notifier = hq["pipeline"], hq["chief"], hq["team"], hq["autopilot"], hq["notifier"]
-    learner, youtube_stats, trends = hq["learner"], hq["youtube_stats"], hq["trends"]
+    learner, youtube_stats, trends, lookout = hq["learner"], hq["youtube_stats"], hq["trends"], hq["lookout"]
 
     def loop():
         while True:
-            for job in (pipeline.tick, chief.inspect, trends.maybe_check, team.maybe_auto, autopilot.maybe_run, notifier.check, learner.maybe_reflect,
+            for job in (pipeline.tick, chief.inspect, lookout.maybe_check, trends.maybe_check, team.maybe_auto, autopilot.maybe_run, notifier.check, learner.maybe_reflect,
                         lambda: learner.maybe_check_performance(youtube_stats())):
                 try:
                     job()

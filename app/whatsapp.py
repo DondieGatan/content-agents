@@ -21,7 +21,7 @@ import re
 import secrets
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -293,6 +293,9 @@ class WhatsAppBot:
             header = {"type": "image", "image": {"id": mid}} if mid else None
         where = ", ".join(p.title() if p != "youtube" else "YouTube" for p in (post.get("platforms") or []))
         body = f"*{name}* · #{pid}: {post['title']}\n\n{cap}" + (f"\n\nGoes to: {where}" if where else "")
+        at = hq["pipeline"].asked_time(post)
+        if at:
+            body += f"\n\n⏰ Approve and it goes up on {self._local(hq['pipeline'], at)}, not before."
         buttons = [{"type": "reply", "reply": {"id": f"ok|{slug}|{pid}|v{version(post)}", "title": "Approve"}},
                    {"type": "reply", "reply": {"id": f"no|{slug}|{pid}", "title": "Reject"}},
                    {"type": "reply", "reply": {"id": f"ch|{slug}|{pid}", "title": "Change"}}]
@@ -303,6 +306,10 @@ class WhatsAppBot:
         if sent:
             self._remember(wa_id, slug=slug, last_post=pid, dev_wait=None)     # a bare "ok" now means this video
         return sent
+
+    @staticmethod
+    def _local(pipeline, at):
+        return at.astimezone(pipeline.tz()).strftime("%a %b %d, %I:%M %p")
 
     def _keep_for_later(self, wa_id, slug, pid):
         if not wa_id:
@@ -343,6 +350,15 @@ class WhatsAppBot:
                 self.text(wa_id, body)
                 if caption:          # on its own, so a long press copies exactly the caption and its hashtags
                     self.text(wa_id, caption)
+
+    def warn(self, slug, warnings):
+        """Lookout's warnings, to each linked approver whose chat window is open."""
+        if not self.status()["ready"]:
+            return
+        body = "🔭 Before the next upload:\n" + "\n".join(f"• {w['text']}" for w in warnings[:5])
+        for wa_id in self.accounts.chats_for(slug):
+            if self._open(wa_id):
+                self.text(wa_id, body)
 
     def notify(self, slug, ready, failed):
         """New posts that need someone: sent now to each linked approver whose chat window is open, kept for the others."""
@@ -532,6 +548,9 @@ class WhatsAppBot:
         self._remember(wa_id, slug=slug, last_post=pid)
         goes = ("It is uploading now, and I'll tell you here where it ends up." if action == "approve" and post["kind"] == "video"
                 and pipeline.post_on_approve() else "It goes out on schedule (write *schedule* to see when).")
+        asked = pipeline.asked_time(post) if action == "approve" and post["kind"] == "video" else None
+        if asked:
+            goes = f"It is scheduled for {self._local(pipeline, asked)}. Keep the computer on until then."
         self.text(wa_id, {"approve": f"✅ Approved: {post['title']}. {goes}",
                           "reject": f"❌ Rejected: {post['title']}.",
                           "revise": f"✏️ Sent to the team: \"{note[:120]}\". You'll get the new version here."}[action])
@@ -659,6 +678,41 @@ class WhatsAppBot:
         self.buttons(wa_id, f"{verb} #{post['id']} \"{post['title'][:80]}\"?",
                      [(f"{'ok' if action == 'approve' else 'no'}|{ws['slug']}|{post['id']}{seen}", f"Yes, {verb.lower()}"),
                       (f"cx|{ws['slug']}|{post['id']}", "No, leave it")])
+
+    def _do_publish_at(self, wa_id, user_id, ws, act):
+        """"approve 41 at 6am" books it for that moment; "schedule 41 at 6pm" sets the time and sends the card to approve."""
+        if not self._need(wa_id, user_id, ws, "approver"):
+            return
+        if act.get("hour") is None:
+            return self.text(wa_id, "Which time exactly? Write it with am or pm, like *approve 41 at 6am*.")
+        hq = self.apps[ws["slug"]].extensions["hq"]
+        pipeline, store = hq["pipeline"], hq["store"]
+        post = self._target(wa_id, ws, act, ("ready_for_approval",))
+        if post is None or post["status"] != "ready_for_approval" or post["kind"] != "video":
+            waiting = [p for p in store.posts_in(("ready_for_approval",)) if p["kind"] == "video"]
+            if post is not None:
+                return self.text(wa_id, f"A time can be set only for a video that waits for your OK, and #{post['id']} does not.")
+            if not waiting:
+                return self.text(wa_id, "No video is waiting for your OK right now.")
+            listed = "\n".join(f"#{p['id']} {p['title'][:60]}" for p in waiting[:8])
+            return self.text(wa_id, f"Which one? Write e.g. *approve {waiting[0]['id']} at 6am*:\n{listed}")
+        now = pipeline.clock().astimezone(pipeline.tz())
+        when = now.replace(hour=act["hour"], minute=act["minute"], second=0, microsecond=0)
+        if act.get("day") == "tomorrow":
+            when += timedelta(days=1)
+        elif when <= now:
+            if act.get("day") == "today":
+                return self.text(wa_id, "That time has already passed today. Nothing was changed.")
+            when += timedelta(days=1)
+        try:
+            pipeline.set_publish_at(post["id"], when.astimezone(timezone.utc))
+        except Exception as exc:
+            return self.text(wa_id, f"Could not do that: {str(exc)[:200]}")
+        if act.get("verb") == "approve":
+            return self._act(wa_id, user_id, "approve", ws["slug"], post["id"])
+        post = store.get_post(post["id"])
+        if self.send_post(wa_id, ws["slug"], post):
+            hq["notifier"].mark(post)
 
     def _do_approve(self, wa_id, user_id, ws, act):
         self._decide(wa_id, user_id, ws, act, "approve")
@@ -868,4 +922,6 @@ class WhatsAppBot:
             lines.append(f"⚠️ Last WhatsApp problem ({st['last_error'].get('at', '')[:16].replace('T', ' ')}): {st['last_error'].get('error', '')[:120]}")
         for e in problems:
             lines.append(f"⚠️ {e.get('message', '')[:140]}")
+        for f in hq["lookout"].inspect()["findings"][:3]:
+            lines.append(f"🔭 {f['text'][:200]}")
         self.text(wa_id, "🩺 Agent HQ health\n" + "\n".join(lines))

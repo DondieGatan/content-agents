@@ -17,6 +17,7 @@ HELP = (
     "• *what's waiting*: every video that needs your OK\n"
     "• *approve* / *reject* (the last video, or a number like *approve 14*)\n"
     "• *upload*, *upload 14*, *upload it to tiktok* / *youtube*: send it now\n"
+    "• *approve 14 at 6am* (or *tomorrow at 7:30pm*): it goes up then, not before\n"
     "• *change ...*: e.g. *change the title to Rainy day hacks*\n"
     "• *make a video about ...*: Toon invents the characters and animates it, Echo voices it, then it comes here\n"
     "• *ideas* / *make idea 2* / *hold a meeting about ...*\n"
@@ -37,6 +38,30 @@ _UPLOAD = re.compile(r"^(?:please\s+|pls\s+|can you\s+|could you\s+|now\s+)?(?P<
                      + r"(?:\s+(?:it|this|that|the video|the last video|the last one|the latest|video))?" + _NUM
                      + r"(?:\s+(?:now|please))?(?:\s+(?:to|on|in)\s+(?:my\s+)?(?P<platform>tik\s?tok(?: inbox)?|you\s?tube(?: shorts)?|both|all)|\s+(?P<every>everywhere))?"
                      + r"(?:\s+(?:now|please|too|as well))?$")
+_PUBLISH_AT = re.compile(r"^(?:please\s+|pls\s+|can you\s+)?(?P<verb>approve|schedule|publish|post|upload)"
+                         r"(?:\s+(?:post\s+|video\s+|number\s+|no\.?\s*)?#?(?P<post>\d{1,6}))?(?:\s+(?:it|this|that|the video|this one))?"
+                         r"(?:\s+(?:at|for|on))?(?:\s+(?P<day>today|tomorrow))?(?:\s+at)?"
+                         r"\s+(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<half>[ap]\.?m\.?)?"
+                         r"(?:\s+(?P<day2>today|tomorrow))?(?:\s+(?:uae|my|our|local)\s*time)?(?:\s+please)?$")
+
+
+def _publish_at(m, t):
+    """"approve 14 at 6am". A bare number such as "at 6" does not say morning or evening, so the hour is left out and asked."""
+    if not (m.group("half") or m.group("minute")) and not re.search(r"\b(at|today|tomorrow)\b", t):
+        return None      # "schedule 14": not a time at all
+    verb = "approve" if m.group("verb") == "approve" else "schedule"
+    act = {"do": "publish_at", "verb": verb, "post": int(m.group("post")) if m.group("post") else None, "hour": None, "minute": 0,
+           "day": m.group("day") or m.group("day2")}
+    hour, minute, half = int(m.group("hour")), int(m.group("minute") or 0), (m.group("half") or "")[:1]
+    if minute > 59 or hour > 23 or (half and not 1 <= hour <= 12):
+        return act
+    if half:
+        act.update(hour=hour % 12 + (12 if half == "p" else 0), minute=minute)
+    elif m.group("minute") and (hour == 0 or hour > 12):       # 18:30 needs no am or pm
+        act.update(hour=hour, minute=minute)
+    return act
+
+
 _APPROVE = re.compile(r"^(approve|approved|publish|post it|schedule it|ship it)" + _NUM + _TARGET + r"$")
 _REJECT = re.compile(r"^(reject|rejected|decline|discard|scrap|bin)" + _NUM + _TARGET + r"$")
 _VAGUE_YES = re.compile(r"^(ok|okay|yes|yep|yeah|sure|go ahead|looks good|lgtm|perfect|great|nice|good)$")
@@ -113,6 +138,11 @@ def rule_intent(text, workspaces=()):
         return {"do": "help"}
     if _WAITING.match(t):
         return {"do": "waiting"}
+    m = _PUBLISH_AT.match(t)
+    if m:
+        act = _publish_at(m, t)
+        if act:
+            return act
     m = _UPLOAD.match(t)
     if m and (m.group("verb") == "upload" or m.group("platform") or m.group("every")):     # a bare "post it" stays an approval
         where = (m.group("platform") or "").replace(" ", "")

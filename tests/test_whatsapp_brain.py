@@ -331,3 +331,40 @@ def test_saying_upload_sends_only_what_was_named_and_says_where_it_ended_up(tmp_
     texts = [body(m) for m in replies(http, n)]
     assert sent == ["tiktok", "youtube"] and any("youtube.com/shorts/abc123" in t and "(public)" in t for t in texts), texts
     assert STUDIO_REF not in [d["ref"] for d in store.deliveries_for(pid)]
+
+
+def test_a_time_in_the_message_books_the_video_for_it():
+    ask = lambda text: wa_brain.rule_intent(text)  # noqa: E731
+    assert ask("approve 41 at 6am") == {"do": "publish_at", "verb": "approve", "post": 41, "hour": 6, "minute": 0, "day": None}
+    assert ask("Approve it tomorrow at 7:30 pm.") == {"do": "publish_at", "verb": "approve", "post": None, "hour": 19, "minute": 30, "day": "tomorrow"}
+    assert ask("schedule 41 at 18:00") == {"do": "publish_at", "verb": "schedule", "post": 41, "hour": 18, "minute": 0, "day": None}
+    assert ask("upload 41 at 6 a.m. uae time")["hour"] == 6
+    assert ask("approve 41 at 6")["hour"] is None                  # morning or evening? it must be asked
+    assert ask("approve 41")["do"] == "approve" and ask("approve")["do"] == "approve"
+    assert ask("upload 41")["do"] == "upload" and ask("schedule")["do"] == "schedule"
+
+
+def test_approve_at_a_time_from_whatsapp_and_lookouts_warnings(tmp_path, clock):
+    hub, bot, http, _ = linked(tmp_path, clock)
+    say(bot, "make a video about a robot who learns to draw")
+    hq = hub.apps["main"].extensions["hq"]
+    store, pipeline = hq["store"], hq["pipeline"]
+    pid = [p for p in store.list_posts() if p["kind"] == "video"][0]["id"]
+    hq["notifier"].check()
+    say(bot, f"approve {pid} at 6")
+    assert "am or pm" in body(http.sent[-1]) and store.get_post(pid)["status"] == "ready_for_approval"
+    # "schedule" sets the time and sends the card to approve, once
+    say(bot, f"schedule {pid} at 6am")
+    card = http.sent[-1]
+    assert card["type"] == "interactive" and "Approve and it goes up on" in body(card)
+    assert hq["notifier"].check() == 0 and store.get_post(pid)["status"] == "ready_for_approval"
+    say(bot, f"approve {pid} at 7:30pm")
+    assert store.get_post(pid)["status"] == "scheduled" and "07:30 PM" in body(http.sent[-1])
+    at = {d["scheduled_at"] for d in store.deliveries_for(pid)}
+    assert len(at) == 1
+    from app.store import parse_iso
+    assert parse_iso(at.pop()).astimezone(pipeline.tz()).strftime("%H:%M") == "19:30"
+    # Lookout's warnings come here too
+    n = len(http.sent)
+    bot.warn("main", [{"text": "#1 is due on TikTok, but TikTok is paused."}])
+    assert "Before the next upload" in body(http.sent[n]) and "paused" in body(http.sent[n])

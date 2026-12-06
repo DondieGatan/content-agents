@@ -82,6 +82,7 @@ class Hub:
     def _hook(self, slug):
         hq = self.apps[slug].extensions["hq"]
         hq["notifier"].hooks.append(lambda ready, failed, s=slug: self.whatsapp.notify(s, ready, failed))
+        hq["lookout"].hooks.append(lambda warnings, s=slug: self.whatsapp.warn(s, warnings))
         hq["pipeline"].delivery_hooks.append(lambda post, platform, outcome, detail, s=slug: self.whatsapp.delivered(s, post, platform, outcome, detail))
 
     def add_workspace(self, name, brand):

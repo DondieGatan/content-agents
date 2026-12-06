@@ -101,12 +101,12 @@ const FLOW = {
   pos: {
     echo: [20, 30], montage: [210, 30], splice: [400, 30], proof: [590, 30], frame: [780, 30],
     reel: [20, 165], quill: [210, 165], judge: [495, 165], scout: [780, 165],
-    chief: [20, 300], toon: [258, 300], clock: [495, 300], postie: [780, 300],
+    chief: [20, 300], toon: [258, 300], clock: [495, 300], postie: [780, 300], lookout: [780, 400],
   },
   edges: [["toon", "montage"], ["echo", "montage"], ["montage", "splice"], ["splice", "proof"], ["proof", "frame"], ["frame", "scout"], ["scout", "judge"],
-          ["reel", "quill"], ["quill", "judge"], ["judge", "clock"], ["clock", "postie"]],
+          ["reel", "quill"], ["quill", "judge"], ["judge", "clock"], ["clock", "postie"], ["lookout", "postie"]],
   colors: { reel: "#e0793f", splice: "#c45ab3", montage: "#ff8fab", echo: "#5fd4f0", proof: "#4f9fd6", frame: "#e3b341", quill: "#6a7fd1",
-            scout: "#59b36b", judge: "#b84a62", clock: "#3d9a9a", postie: "#d1b44a", chief: "#3b4f8f", toon: "#ff6f3c" },
+            scout: "#59b36b", judge: "#b84a62", clock: "#3d9a9a", postie: "#d1b44a", chief: "#3b4f8f", toon: "#ff6f3c", lookout: "#7fb069" },
 };
 const CW = 180, CH = 64, NS = "http://www.w3.org/2000/svg";
 const svgEl = (tag, attrs = {}, ...kids) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); kids.forEach((k) => n.append(k)); return n; };
@@ -118,7 +118,7 @@ function renderWorkflow(m) {
   const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
   box.dataset.sig = sig;
   const byKey = Object.fromEntries(m.agents.map((a) => [a.key, a]));
-  const svg = svgEl("svg", { viewBox: "0 0 980 380", class: "flow", role: "group", "aria-label": "How work flows between the agents" });
+  const svg = svgEl("svg", { viewBox: "0 0 980 480", class: "flow", role: "group", "aria-label": "How work flows between the agents" });
   svg.append(svgEl("defs", {}, svgEl("marker", { id: "arrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" },
     svgEl("path", { d: "M0,0 L10,5 L0,10 z", fill: "#7b8f99" }))));
   const centre = (k, side) => { const [x, y] = FLOW.pos[k]; return side === "r" ? [x + CW, y + CH / 2] : side === "l" ? [x, y + CH / 2] : side === "b" ? [x + CW / 2, y + CH] : [x + CW / 2, y]; };
@@ -521,7 +521,15 @@ function renderPlatforms(m) {
   }));
 }
 
-function renderChief(c) {
+// what Lookout found about the next uploads, above the manager's report
+function lookoutNote(l) {
+  if (!l || !l.checked_at) return [];
+  return [el("p", { className: l.findings.length ? "verdict warn" : "verdict" }, `Next uploads: ${l.verdict}`,
+    el("span", { className: "when", textContent: `  checked ${ago(l.checked_at)}` })),
+  el("ul", { className: "findings" }, ...l.findings.map((f) => el("li", { className: `lvl-${f.level}` }, el("b", { textContent: "Before it goes: " }), f.text)))];
+}
+
+function renderChief(c, l = model && model.lookout) {
   const box = $("chief");
   const head = el("p", { className: c.findings && c.findings.some((f) => f.level === "warn") ? "verdict warn" : "verdict" },
     c.verdict, el("span", { className: "when", textContent: `  checked ${ago(c.checked_at)}` }));
@@ -535,7 +543,7 @@ function renderChief(c) {
     el("caption", { textContent: "Each agent in the last 24 hours" }),
     el("thead", {}, el("tr", {}, ...["Agent", "Role", "State", "Done", "Errors", "Last active"].map((t) => el("th", { scope: "col", textContent: t })))),
     el("tbody", {}, ...rows)));
-  box.replaceChildren(head, list, table);
+  box.replaceChildren(...lookoutNote(l), head, list, table);
 }
 
 // ---- post cards ---------------------------------------------------------------------------------------------------------
@@ -551,6 +559,20 @@ async function setSrc(node, path, bust) {
   const key = `${path}?v=${bust}`;
   const url = await blobUrl(key);
   if (url) node.src = url; else blobs.delete(key);   // not there yet: ask again on the next render
+}
+
+// "Publish at": a wall-clock time in the owner's zone. Approving then books the video for that moment.
+function publishAtRow(p, msg) {
+  const zone = model.brand.time_zone, at = (p.edit || {}).publish_at;
+  const pick = el("input", { type: "datetime-local", "aria-label": `Publish time for ${p.title}, ${zoneShort} time`,
+    value: at ? new Date(Date.parse(at) + zone.offset * 60000).toISOString().slice(0, 16) : "" });
+  const set = el("button", { textContent: "Set time", className: "small" });
+  set.onclick = () => act(set, `/api/posts/${p.id}/publish_at`, { at: pick.value }, msg);
+  const ahead = at && Date.parse(at) > Date.now();
+  return el("div", { className: "publishat" },
+    el("label", {}, `Publish at (${zoneShort} time, optional)`, el("span", { className: "row" }, pick, set)),
+    el("p", { className: "when", textContent: ahead ? `Approving books it for ${when.format(new Date(at))}.`
+      : at ? "That time has passed: approving sends it the usual way." : "Left empty, approving sends it the usual way." }));
 }
 
 function photoCard(p, full) {
@@ -733,7 +755,7 @@ function videoCard(p, full) {
     };
     const reject = el("button", { className: "danger", textContent: "Reject" });
     reject.onclick = () => act(reject, `/api/posts/${p.id}/reject`, null, msg);
-    body.append(el("div", { className: "row" }, approve, save, reject));
+    body.append(publishAtRow(p, msg), el("div", { className: "row" }, approve, save, reject));
 
     const note = el("input", { type: "text", maxLength: 300, placeholder: "Ask for different text, e.g. mention oat milk", "aria-label": "What should change in the text" });
     const ask = el("button", { textContent: "Ask Scout" });
@@ -812,7 +834,7 @@ async function refresh(force) {
     model = await api("/api/state");
     if (useZone(model.brand.time_zone)) { lastShown = ""; teamSig = ""; }
     if (force) lastShown = "";
-    renderTop(model); renderFeed(model.events); renderPlatforms(model); renderChief(model.chief); renderPosts(model.posts); syncOffice(model); renderTeam(model.team);
+    renderTop(model); renderFeed(model.events); renderPlatforms(model); renderChief(model.chief, model.lookout); renderPosts(model.posts); syncOffice(model); renderTeam(model.team);
     renderMusic(model.music); renderPilot(model.autopilot, model.brand); renderHome(model); renderMe(model.me);
     if (document.body.dataset.view === "learning" && model.learning && model.learning.decisions !== learnSeen) loadLearning();
   } catch (e) { /* the next poll will try again; a missing key opens the key box */ }
@@ -891,7 +913,7 @@ $("new").addEventListener("submit", async (ev) => {
 
 $("checknow").addEventListener("click", async (ev) => {
   const b = ev.currentTarget; b.disabled = true;
-  try { const r = await api("/api/chief/check", "POST"); model.chief = r.chief; renderChief(r.chief); }
+  try { const r = await api("/api/chief/check", "POST"); model.chief = r.chief; model.lookout = r.lookout; renderChief(r.chief, r.lookout); }
   catch (e) { /* shown on the next poll */ }
   finally { b.disabled = false; }
 });
@@ -1021,7 +1043,7 @@ loadVoices();
 // ---- the team room: the agents' meeting and the ideas it ends with ------------------------------------------------------------
 const TURN_ORDER = ["chief", "scout", "montage", "echo", "frame", "clock", "judge"];
 const AGENT_NAME = { owner: "You", chief: "Chief", scout: "Scout", montage: "Montage", echo: "Echo", frame: "Frame", clock: "Clock", judge: "Judge",
-  reel: "Reel", splice: "Splice", proof: "Proof", quill: "Quill", postie: "Postie", toon: "Toon" };
+  reel: "Reel", splice: "Splice", proof: "Proof", quill: "Quill", postie: "Postie", toon: "Toon", lookout: "Lookout" };
 const FORMAT_LABEL = { photos_to_video: "Photos to video", video: "Video", photo: "Photo" };
 let teamSig = "";
 

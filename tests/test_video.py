@@ -370,6 +370,36 @@ def test_approved_videos_are_spaced_out_on_each_platform(client, app, clips, clo
     assert client.post("/api/settings/upload_gap", headers=HDR, json={"hours": "lots"}).status_code == 400
 
 
+def test_a_video_with_a_publish_time_waits_for_it(client, app, clips, clock):
+    client.post("/api/settings/post_on_approve", headers=HDR, json={"on": True})
+    pid = send(client, clips["talk"], title="Morning").get_json()["id"]
+    pipeline = app.extensions["hq"]["pipeline"]
+    six = clock.now + timedelta(hours=2)
+    with pytest.raises(Exception, match="passed"):
+        pipeline.set_publish_at(pid, clock.now - timedelta(minutes=1))
+    pipeline.set_publish_at(pid, six)
+    client.post(f"/api/posts/{pid}/approve", headers=HDR)
+    p = post_of(client, pid)
+    assert p["status"] == "scheduled" and all(abs((video_editor_parse(d["scheduled_at"]) - six).total_seconds()) < 1 for d in p["deliveries"])
+    assert any("the time you asked for" in e["message"] for e in state(client)["events"])
+    client.post("/api/tick", headers=HDR)
+    assert post_of(client, pid)["status"] == "scheduled"                        # nothing goes out early
+    clock.now = six + timedelta(minutes=1)
+    client.post("/api/tick", headers=HDR)
+    assert post_of(client, pid)["status"] == "posted"
+
+
+def test_a_video_booked_for_tomorrow_does_not_hold_back_todays(client, app, clips, clock):
+    client.post("/api/settings/post_on_approve", headers=HDR, json={"on": True})
+    client.post("/api/settings/upload_gap", headers=HDR, json={"hours": 4})
+    tomorrow = send(client, clips["talk"], title="Tomorrow").get_json()["id"]
+    today = send(client, clips["talk"], title="Today").get_json()["id"]
+    app.extensions["hq"]["pipeline"].set_publish_at(tomorrow, clock.now + timedelta(days=1))
+    client.post(f"/api/posts/{tomorrow}/approve", headers=HDR)
+    client.post(f"/api/posts/{today}/approve", headers=HDR)
+    assert post_of(client, today)["status"] == "posted" and post_of(client, tomorrow)["status"] == "scheduled"
+
+
 def video_editor_parse(ts):
     from app.store import parse_iso
     return parse_iso(ts)

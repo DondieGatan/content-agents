@@ -39,7 +39,8 @@ def windows_toast(title: str, text: str, url: str) -> bool:
 def version(post: dict) -> str:
     """Changes whenever what the owner would be approving changes: the cut, the texts or where it goes."""
     what = [post.get("seo"), post.get("caption"), post.get("platforms"), post.get("revisions"), (post.get("edit") or {}).get("cut")]
-    return hashlib.sha1(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()[:8]
+    at = (post.get("edit") or {}).get("publish_at")
+    return hashlib.sha1(json.dumps(what + ([at] if at else []), sort_keys=True, default=str).encode()).hexdigest()[:8]
 
 
 class Notifier:
@@ -50,6 +51,16 @@ class Notifier:
     @property
     def on(self) -> bool:
         return bool(self.store.get_setting("notify", True))
+
+    def warn(self, warnings):
+        """Lookout found something in the way of an upload."""
+        if self.on:
+            self.send("Agent HQ: check before the next upload", " ".join(w["text"] for w in warnings[:2]), self.url)
+
+    def mark(self, post):
+        """This version was just shown to the owner another way, so check() does not send it again."""
+        seen = list(self.store.get_setting("notified", []) or [])
+        self.store.set_setting("notified", (seen + [f"{post['id']}:ready:{version(post)}"])[-SEEN_LIMIT:])
 
     def check(self) -> int:
         """One notification for the posts that newly need the owner. Returns how many posts it was about."""

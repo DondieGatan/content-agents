@@ -74,6 +74,12 @@ AGENTS = [
                   "With Autopilot on: hand an idea to Montage once a day, and tell the owner when something needs them"],
         "ask": ["Approve, post, edit, reject or delete anything", "Resume a paused platform", "Start making an idea while Autopilot is off"],
     },
+    {
+        "key": "lookout", "name": "Lookout", "role": "Pre-flight check", "room": "Watch tower",
+        "alone": ["Check that what is due in the next twelve hours can really go out, asking each platform without sending anything",
+                  "Warn the owner once when something is in the way"],
+        "ask": ["Approve, post, edit, reject or delete anything", "Connect, disconnect or change any account or key", "Resume a paused platform"],
+    },
 ]
 
 

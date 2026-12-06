@@ -11,7 +11,7 @@ Rules the code enforces, not just the docs:
   * Postie only ever posts a post that is scheduled AND has an approval time stamped on it;
   * a failed review sends the draft back to Quill at most MAX_AUTO_FIXES times, then it stops and waits for a person."""
 import hashlib
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from urllib.parse import urlparse
@@ -854,11 +854,45 @@ class Pipeline:
             except Exception:      # telling someone must never stop the posting
                 pass
 
+    def set_publish_at(self, post_id, when):
+        """A time the owner asked for ("6 am"): approving then books the video for that moment instead of sending it at once.
+        None takes the time off again."""
+        post = self._need(post_id, "ready_for_approval", "blocked")
+        if post["kind"] != "video":
+            raise WorkflowError("Only videos can be given a publish time this way.")
+        if when and when <= self.clock():
+            raise WorkflowError("That time has already passed.")
+        edit = dict(post["edit"] or {})
+        edit.pop("publish_at", None)
+        if when:
+            edit["publish_at"] = iso(when)
+        self.store.update_post(post_id, edit=edit)
+
+    def publish_at_local(self, post_id, text):
+        """"2026-12-06T06:00" as the owner reads a clock in their own time zone; empty takes the time off."""
+        text = str(text or "").strip()
+        if not text:
+            return self.set_publish_at(post_id, None)
+        try:
+            wall = datetime.strptime(text[:16], "%Y-%m-%dT%H:%M")
+        except ValueError:
+            raise WorkflowError("Pick a day and a time.") from None
+        when = wall.replace(tzinfo=self.tz()).astimezone(timezone.utc)
+        if when - self.clock() > timedelta(days=30):
+            raise WorkflowError("Pick a time within the next 30 days.")
+        self.set_publish_at(post_id, when)
+
+    def asked_time(self, post):
+        """The publish time asked for this video while it is still ahead, else None."""
+        at = (post.get("edit") or {}).get("publish_at")
+        at = parse_iso(at) if at else None
+        return at if at and at > self.clock() else None
+
     def _approve_video(self, post):
         post_id = post["id"]
         self._check_video(post)
         now, slots = self.clock(), []
-        post_now = self.post_on_approve()
+        post_now, asked = self.post_on_approve(), self.asked_time(post)
         left_out = [p for p in post["platforms"] if not self.can_post(p)]
         if len(left_out) == len(post["platforms"]):
             raise WorkflowError("None of this post's platforms is connected yet. Connect one under Platforms, or post it by hand and "
@@ -868,14 +902,18 @@ class Pipeline:
                 if p in left_out:
                     continue
                 cfg = self.brand.get("platforms", {}).get(p, {})
-                slot = self.spaced(p, now) if post_now else next_slot(now, self.store.platform_times(p), cfg.get("slots", self.brand["slots"]),
-                                                      cfg.get("daily_cap", self.brand["daily_cap"]), tz=self.tz())
+                slot = asked or (self.spaced(p, now) if post_now else next_slot(
+                    now, self.store.platform_times(p), cfg.get("slots", self.brand["slots"]), cfg.get("daily_cap", self.brand["daily_cap"]),
+                    tz=self.tz()))
                 self.store.add_delivery(post_id, p, iso(slot))
                 slots.append((p, slot))
         first = min(s for _, s in slots)
         self.store.update_post(post_id, status="scheduled", approved_at=iso(now), scheduled_at=iso(first), error="")
         tz = self.tz()
-        if post_now:
+        if asked:
+            self.store.log("clock", post_id, f"Scheduled for {asked.astimezone(tz).strftime('%a %b %d, %I:%M %p')} "
+                                             f"({timezones.short_label(self.zone_name())} time), the time you asked for")
+        elif post_now:
             right_away = [PLATFORMS[p] for p, s in slots if s <= now]
             later = [f"{PLATFORMS[p]} at {s.astimezone(tz).strftime('%a %I:%M %p')}" for p, s in slots if s > now]
             self.store.log("clock", post_id, ("Uploading now to " + ", ".join(right_away) if right_away else "")
@@ -997,15 +1035,18 @@ class Pipeline:
             return 0.0
 
     def spaced(self, platform, now, skip=None):
-        """Right away, unless the last upload to this platform (sent or waiting) was less than the gap ago: then the gap after it."""
+        """The first moment from now that is at least the gap away from every upload to this platform, sent or waiting. A video booked
+        for tomorrow morning does not hold back one approved today."""
         gap = self.upload_gap()
         if not gap:
             return now
         times = [parse_iso(d["scheduled_at"]) for d in self.store.platform_deliveries(platform)
                  if d["id"] != skip and d["status"] in ("scheduled", "posted", "inbox") and d["scheduled_at"]]
-        if not times:
-            return now
-        return max(now, max(times) + timedelta(hours=gap))
+        gap, at = timedelta(hours=gap), now
+        for t in sorted(times):
+            if t - gap < at < t + gap:
+                at = t + gap
+        return at
 
     def poster_for(self, platform):
         """TikTok goes through Buffer once the owner has connected it (it publishes with the caption); otherwise the usual desk."""

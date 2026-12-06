@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import io
 import json
+from datetime import timedelta
 
 from werkzeug.test import Client
 
@@ -167,9 +168,13 @@ def test_whatsapp_link_then_approve_with_a_button(tmp_path, clock):
     notifier = hub.apps["main"].extensions["hq"]["notifier"]
     store.update_post(pid, status="ready_for_approval", edit=dict(store.get_post(pid)["edit"], cut="another1"))
     assert notifier.check() == 1 and notifier.check() == 0
+    # a publish time is part of what is approved: it is sent again, saying when it goes up
+    pipeline = hub.apps["main"].extensions["hq"]["pipeline"]
+    pipeline.set_publish_at(pid, clock.now + timedelta(hours=2))
+    assert notifier.check() == 1 and "Approve and it goes up on" in http.sent[-1]["interactive"]["body"]["text"]
     new_ok = http.sent[-1]["interactive"]["action"]["buttons"][0]["reply"]["id"]
     bot.handle(msg(type="interactive", interactive={"button_reply": {"id": new_ok}}))
-    assert store.get_post(pid)["status"] == "scheduled" and "Approved" in http.sent[-1]["text"]["body"]
+    assert store.get_post(pid)["status"] == "scheduled" and "It is scheduled for" in http.sent[-1]["text"]["body"]
     learner = hub.apps["main"].extensions["hq"]["learner"]
     assert [fb["event"] for fb in learner.recent(2)] == ["approved", "revised"]
     # an unknown number can do nothing

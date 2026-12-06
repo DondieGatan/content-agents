@@ -8,7 +8,7 @@ import { OrbitControls } from "/static/vendor/OrbitControls.js";
 
 const COLORS = {
   reel: 0xe0793f, splice: 0xc45ab3, montage: 0xff8fab, toon: 0xff6f3c, echo: 0x5fd4f0, proof: 0x4f9fd6, frame: 0xe3b341,
-  quill: 0x6a7fd1, scout: 0x59b36b, judge: 0xb84a62, clock: 0x3d9a9a, postie: 0xd1b44a, chief: 0x3b4f8f,
+  quill: 0x6a7fd1, scout: 0x59b36b, judge: 0xb84a62, clock: 0x3d9a9a, postie: 0xd1b44a, chief: 0x3b4f8f, lookout: 0x7fb069,
 };
 // the shared areas: where idle robots go, what they do there, and where they look (an angle in radians)
 const SPOTS = [
@@ -352,6 +352,7 @@ function buildOffice(scene) {
   };
   for (let i = 0; i < 12; i++) cubicle(i, -19.5 + (i % 6) * 4.6, Math.floor(i / 6) === 0 ? -11.4 : -5.6);
   cubicle(12, 13.2, 11.6);   // the animation studio: Toon's own cubicle in the open space by the arcades
+  cubicle(13, 8.4, 11.6);    // Lookout's watch desk, beside it
   plant(scene, -21.4, -1.6, 1.3, 41); plant(scene, 5.6, -1.6, 1.1, 42, true);
 
   // lounge: a big wall screen with live graphics, a grey sofa, an armchair, a round table, plants and a glass divider

@@ -292,7 +292,7 @@ def test_chief_reports_late_posts_and_a_long_wait_and_scores_every_agent(client,
     assert f"#{waiting}" in texts and "waited for you" in texts
     assert report["verdict"].endswith("need a look.")
     keys = [s["key"] for s in report["scorecard"]]
-    assert keys == ["reel", "splice", "montage", "toon", "echo", "proof", "frame", "quill", "scout", "judge", "clock", "postie", "chief"]
+    assert keys == ["reel", "splice", "montage", "toon", "echo", "proof", "frame", "quill", "scout", "judge", "clock", "postie", "chief", "lookout"]
     splice = next(s for s in report["scorecard"] if s["key"] == "splice")
     assert splice["last"] and splice["done_24h"] == 0          # 3 days later: nothing in the last 24 hours
     assert state(client)["chief"]["checked_at"] == iso(clock.now)
