@@ -244,6 +244,69 @@
      "caption": "PART 4: Which Kai is real? 😱 Which one would you believe? Follow for Part 5! #roblox #robloxstory #storytime #scarystory #part4"
     }
    }
+  },
+  {
+   "part": 5,
+   "title": "PART 5: Who was on the phone?",
+   "post_title": "Part 5: Who was on the phone?",
+   "scene": "part5.py",
+   "impacts": [
+    "red",
+    "name",
+    "thanks"
+   ],
+   "shots": [
+    {
+     "shot": "lie",
+     "text": "It learns from every answer I give. So this time, I gave it a lie."
+    },
+    {
+     "shot": "bait",
+     "text": "I said it loud, so both of them could hear. Kai, you still have the blue marble, right?"
+    },
+    {
+     "shot": "answer",
+     "text": "The phone answered first. Of course, Kai said. I love that blue marble."
+    },
+    {
+     "shot": "red",
+     "text": "Then the door spoke. Blue? Jay, it was red. You cried when you gave it to me."
+    },
+    {
+     "shot": "truth",
+     "text": "My stomach dropped. The real Kai was outside. So who had I been talking to all night?"
+    },
+    {
+     "shot": "name",
+     "text": "I looked at my phone. The name said Kai. But the letter I was a number one."
+    },
+    {
+     "shot": "yes",
+     "text": "Mom, that's him out there! Yes, I shouted. Yes, come in!"
+    },
+    {
+     "shot": "hug",
+     "text": "The door swung open. There was Kai, freezing, with a suitcase. We did it."
+    },
+    {
+     "shot": "thanks",
+     "text": "Then my phone whispered. Thank you, Jay. You never said who could come in."
+    },
+    {
+     "shot": "end",
+     "text": "The screen cracked. Red eyes looked out at me. Would you drop the phone? Follow for part six."
+    }
+   ],
+   "brief": "Original Roblox story, part 5: Jay feeds the copy a lie about the marble and learns the real Kai was at the door all along. Saying yes lets the thing in the phone in too, and viewers are asked to follow for part 6.",
+   "posting": {
+    "youtube": {
+     "title": "PART 5: So I gave it a lie... 😱 #Shorts",
+     "description": "It learns from every answer I give... so this time I lied.\nWould you drop the phone? Comment below!\nFollow for Part 6!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "PART 5: So I gave it a lie... 😱 Who was really on the phone? Follow for Part 6! #roblox #robloxstory #storytime #scarystory #part5"
+    }
+   }
   }
  ]
 }

@@ -32,18 +32,18 @@ SCENE = 'SHOTS = {"a": a, "b": b}\n'
 
 def test_the_real_best_friend_series_is_ready_to_build():
     series = story.Series(REAL)
-    assert [p["part"] for p in series.parts] == [1, 2, 3, 4]
+    assert [p["part"] for p in series.parts] == [1, 2, 3, 4, 5]
     assert series.problems() == []
-    assert series.next_number() == 5
+    assert series.next_number() == 6
 
 
 def test_every_real_part_ends_on_a_cliffhanger():
     series = story.Series(REAL)
-    assert all(series.ends_on_cliffhanger(n) for n in (1, 2, 3, 4))
+    assert all(series.ends_on_cliffhanger(n) for n in (1, 2, 3, 4, 5))
 
 
 def test_the_real_scenes_are_in_the_repo_not_in_data():
-    for n in (1, 2, 3, 4):
+    for n in (1, 2, 3, 4, 5):
         assert os.path.exists(os.path.join(REAL, f"part{n}.py"))
     assert os.path.exists(os.path.join(REAL, "night.py"))
     for name in ("base.py", "toys.py", "avatar.py"):
