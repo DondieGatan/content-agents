@@ -14,11 +14,11 @@ from tests.test_platforms_chief import FakeHTTP, Resp, youtube_routes
 @pytest.fixture
 def yt(make_app, clock):
     def build(privacy="public"):
-        video = {"status": {"privacyStatus": "private"}, "unbook": 200}     # what YouTube says about VID123
+        video = {"status": {"privacyStatus": "private"}, "unbook": 200}     # what YouTube says about VID123 (unbook: the answer to any change)
 
         def videos(method, url, kw):
             if method == "PUT":
-                return Resp(video["unbook"], {} if video["unbook"] == 200 else {"error": {"code": 403, "message": "forbidden"}})
+                return Resp(video["unbook"], json.loads(kw["data"]) if video["unbook"] == 200 else {"error": {"code": 403, "message": "forbidden"}})
             return Resp(200, {"items": [] if video["status"] is None else [{"status": video["status"]}]})
 
         routes = youtube_routes()
@@ -91,8 +91,10 @@ def test_a_video_youtube_did_not_publish_is_not_called_posted_and_is_not_uploade
     asked = len([1 for m, u, k in http.calls if m == "GET" and u.endswith("/youtube/v3/videos")])
     pipeline.tick()                                                         # not asked again every 30 seconds
     assert len([1 for m, u, k in http.calls if m == "GET" and u.endswith("/youtube/v3/videos")]) == asked
+    video["unbook"] = 403                                                   # and when YouTube will not publish it either, it stays booked
     r = pipeline.upload_now(pid)
-    assert r["sending"] == [] and "already uploaded" in r["notes"][0] and len(uploads(http)) == 1
+    assert r["sending"] == [] and r["published"] == [] and "already uploaded" in r["notes"][0] and len(uploads(http)) == 1
+    assert one(store, pid)["status"] == "inbox"
 
 
 def test_a_time_changed_in_youtube_studio_is_followed(yt, clock):
@@ -159,3 +161,40 @@ def test_a_private_setting_is_never_turned_public_by_a_booking(yt, clock):
     clock.now += timedelta(hours=4)
     pipeline.tick()
     assert uploads(http)[0]["status"] == {"privacyStatus": "private", "selfDeclaredMadeForKids": False}
+
+
+def test_saying_upload_to_youtube_makes_the_booked_copy_public_and_leaves_tiktok_waiting(yt, clock):
+    pipeline, store, client, http, video, told = yt()
+    pid, at = queued(pipeline, store, clock, platforms=("youtube", "tiktok"))
+    pipeline.tick()
+    r = pipeline.upload_now(pid, ["youtube"])
+    assert r == {"sending": [], "published": ["YouTube Shorts"], "notes": []}
+    assert unbooks(http)[-1] == {"id": "VID123", "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}}
+    d = one(store, pid)
+    assert d["status"] == "posted" and d["ref"] == "youtube:VID123 public" and d["posted_at"] == iso(clock.now)
+    assert len(uploads(http)) == 1 and told[-1] == ("youtube", "posted", "youtube:VID123 public")
+    tiktok = one(store, pid, "tiktok")
+    assert tiktok["status"] == "scheduled" and tiktok["scheduled_at"] == at and store.get_post(pid)["status"] == "scheduled"
+
+
+def test_approving_with_youtube_first_uploads_it_at_once_and_keeps_the_time_for_tiktok(yt, clock):
+    pipeline, store, client, http, video, told = yt()
+    pid, _ = queued(pipeline, store, clock, platforms=("youtube", "tiktok"))
+    for d in store.deliveries_for(pid):
+        store.update_delivery(d["id"], status="cancelled")
+    store.update_post(pid, status="ready_for_approval", approved_at=None)
+    store.save_connection("tiktok", {"refresh_token": "RT"}, "x")
+    when = clock.now + timedelta(hours=5)
+    pipeline.set_publish_at(pid, when, now_first=("youtube",))
+    assert store.get_post(pid)["edit"]["now_first"] == ["youtube"]
+    pipeline.set_publish_at(pid, when)                                       # a plain time again forgets it
+    assert "now_first" not in store.get_post(pid)["edit"]
+
+
+def test_a_waiting_tiktok_upload_can_be_moved_but_a_sent_one_cannot(yt, clock):
+    pipeline, store, client, http, video, told = yt()
+    pid, _ = queued(pipeline, store, clock, platforms=("tiktok",))
+    later = clock.now + timedelta(hours=7)
+    assert pipeline.move_delivery(pid, "tiktok", later) and one(store, pid, "tiktok")["scheduled_at"] == iso(later)
+    store.update_delivery(one(store, pid, "tiktok")["id"], status="posted")
+    assert pipeline.move_delivery(pid, "tiktok", later + timedelta(hours=1)) is False

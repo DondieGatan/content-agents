@@ -81,7 +81,20 @@ class Delivery:
     def upload_now(self, post_id, platforms=None) -> dict:
         """The owner said "upload it": send this video right now to the platforms they named (all of its own when they named none).
         Saying so also approves a video that was waiting. A platform they did not name is never sent by this: on a video approved
-        here it is held until they say so. Returns {"sending": [names], "notes": [why a platform was not sent]}."""
+        here it is held until they say so. A video YouTube already holds for later is made public instead.
+        Returns {"sending": [names], "published": [names made public at once], "notes": [why a platform was not sent]}."""
+        if not self._tick_lock.acquire(timeout=30):     # an upload in flight could book it on YouTube behind our back
+            raise WorkflowError("An upload is running right now. Try again in a minute.")
+        try:
+            result, run = self._upload_now(post_id, platforms)
+        finally:
+            self._tick_lock.release()
+        if run:
+            self._run(lambda _pid: self.tick(), post_id)
+        return result
+
+    def _upload_now(self, post_id, platforms):
+        """upload_now while holding the posting lock: returns (what to tell the owner, whether the posting timer has work)."""
         post = self._need(post_id, "ready_for_approval", "scheduled", "failed")
         if post["kind"] != "video":
             raise WorkflowError("Only videos can be uploaded this way.")
@@ -92,14 +105,13 @@ class Delivery:
         if fresh:
             self._check_video(post)
         have = {d["platform"]: d for d in self.store.deliveries_for(post_id)}
-        send, notes = [], []
+        send, release, notes = [], [], []
         for p in wanted:
             d, name = have.get(p), PLATFORMS[p]
             if d and d["status"] == "posted":
                 notes.append(f"{name}: already posted")
             elif d and self.booked(d):
-                at = parse_iso(d["scheduled_at"]).astimezone(self.tz()).strftime("%a %b %d, %I:%M %p")
-                notes.append(f"{name}: already uploaded, it publishes by itself on {at}. To publish sooner, use YouTube Studio")
+                release.append(d)
             elif d and d["status"] == "inbox" and INBOX_REF in (d["ref"] or ""):
                 notes.append(f"{name}: already in your TikTok inbox. Open the TikTok app, tap the notification and press Post")
             elif d and self.with_buffer(d):
@@ -112,8 +124,11 @@ class Delivery:
                 notes.append(f"{name}: you set it to post from TikTok Studio. Switch that off under Schedule to upload from here")
             else:
                 send.append(p)
+        released = [name for d in release if (name := self._release_booked(post, d, notes))]
         if not send:
-            return {"sending": [], "notes": notes}
+            if released:
+                self._settle(post_id)
+            return {"sending": [], "published": released, "notes": notes}, False
         now = iso(self.clock())
         for p in (post["platforms"] if fresh else send):
             if p not in have:
@@ -126,8 +141,22 @@ class Delivery:
                 self.store.update_delivery(d["id"], status="inbox", ref=HELD_REF, error="")
         self.store.update_post(post_id, status="scheduled", scheduled_at=now, approved_at=post["approved_at"] or now, error="")
         self.store.log("postie", post_id, "You said upload: sending now to " + ", ".join(PLATFORMS[p] for p in send))
-        self._run(lambda _pid: self.tick(), post_id)
-        return {"sending": [PLATFORMS[p] for p in send], "notes": notes}
+        return {"sending": [PLATFORMS[p] for p in send], "published": released, "notes": notes}, True
+
+    def _release_booked(self, post, d, notes):
+        """Makes the copy YouTube holds for later public now. Returns the platform's name, or None with the reason in notes."""
+        name, video_id = PLATFORMS[d["platform"]], self._video_id(d)
+        try:
+            self.video_posters["youtube"].publish_now(video_id)
+        except (PostError, OSError, ValueError, KeyError, requests.RequestException) as exc:
+            at = parse_iso(d["scheduled_at"]).astimezone(self.tz()).strftime("%a %b %d, %I:%M %p")
+            notes.append(f"{name}: already uploaded, but I could not publish it now ({str(exc)[:150]}). Its time on YouTube is still {at}")
+            return None
+        now, ref = iso(self.clock()), f"youtube:{video_id} public"
+        self.store.update_delivery(d["id"], status="posted", scheduled_at=now, posted_at=now, ref=ref, error="")
+        self.store.log("postie", post["id"], f"You said upload: made it public on {name} now ({ref.split(' ')[0]})")
+        self._told(post, d["platform"], "posted", ref)
+        return name
 
     def _told(self, post, platform, outcome, detail=""):
         for hook in self.delivery_hooks:
@@ -136,9 +165,9 @@ class Delivery:
             except Exception:      # telling someone must never stop the posting
                 trace.note("delivery hook")
 
-    def set_publish_at(self, post_id, when):
+    def set_publish_at(self, post_id, when, now_first=()):
         """A time the owner asked for ("6 am"): approving then books the video for that moment instead of sending it at once.
-        None takes the time off again."""
+        None takes the time off again. Platforms named in now_first do not wait for that time: they go up on approval."""
         post = self._need(post_id, "ready_for_approval", "blocked")
         if post["kind"] != "video":
             raise WorkflowError("Only videos can be given a publish time this way.")
@@ -146,8 +175,11 @@ class Delivery:
             raise WorkflowError("That time has already passed.")
         edit = dict(post["edit"] or {})
         edit.pop("publish_at", None)
+        edit.pop("now_first", None)
         if when:
             edit["publish_at"] = iso(when)
+            if now_first:
+                edit["now_first"] = list(now_first)
         self.store.update_post(post_id, edit=edit)
 
     def publish_at_local(self, post_id, text):
@@ -175,6 +207,7 @@ class Delivery:
         self._check_video(post)
         now, slots = self.clock(), []
         post_now, asked = self.post_on_approve(), self.asked_time(post)
+        first_now = (post.get("edit") or {}).get("now_first") or [] if asked else []
         left_out = [p for p in post["platforms"] if not self.can_post(p)]
         if len(left_out) == len(post["platforms"]):
             raise WorkflowError("None of this post's platforms is connected yet. Connect one under Platforms, or post it by hand and "
@@ -184,7 +217,7 @@ class Delivery:
                 if p in left_out:
                     continue
                 cfg = self.brand.get("platforms", {}).get(p, {})
-                slot = asked or (self.spaced(p, now) if post_now else next_slot(
+                slot = now if p in first_now else asked or (self.spaced(p, now) if post_now else next_slot(
                     now, self.store.platform_times(p), cfg.get("slots", self.brand["slots"]), cfg.get("daily_cap", self.brand["daily_cap"]),
                     tz=self.tz()))
                 self.store.add_delivery(post_id, p, iso(slot))
@@ -193,8 +226,10 @@ class Delivery:
         self.store.update_post(post_id, status="scheduled", approved_at=iso(now), scheduled_at=iso(first), error="")
         tz = self.tz()
         if asked:
-            self.store.log("clock", post_id, f"Scheduled for {asked.astimezone(tz).strftime('%a %b %d, %I:%M %p')} "
-                                             f"({timezones.short_label(self.zone_name())} time), the time you asked for")
+            right_away = [PLATFORMS[p] for p, s in slots if s <= now]
+            self.store.log("clock", post_id, (f"Uploading now to {', '.join(right_away)}; the rest is s" if right_away else "S")
+                           + f"cheduled for {asked.astimezone(tz).strftime('%a %b %d, %I:%M %p')} "
+                           + f"({timezones.short_label(self.zone_name())} time), the time you asked for")
         elif post_now:
             right_away = [PLATFORMS[p] for p, s in slots if s <= now]
             later = [f"{PLATFORMS[p]} at {s.astimezone(tz).strftime('%a %I:%M %p')}" for p, s in slots if s > now]
@@ -207,7 +242,7 @@ class Delivery:
         for p in left_out:
             self.store.log("clock", post_id, f"{PLATFORMS[p]} is not connected yet, so it was left out: post it there by hand", level="warn")
         self._hand_off(post_id)
-        if post_now:
+        if post_now or first_now:
             self._run(lambda _pid: self.tick(), post_id)     # Postie sends it now (the tick lock keeps it from going out twice)
 
     def post_on_approve(self) -> bool:
@@ -370,6 +405,16 @@ class Delivery:
             return True
         if poster is not None and hasattr(poster, "auth_url"):
             return self.store.get_connection(platform) is not None
+        return True
+
+    def move_delivery(self, post_id, platform, when) -> bool:
+        """A new time for a platform that has not been sent yet. False when it is already out or already handed on."""
+        d = next((d for d in self.store.deliveries_for(post_id) if d["platform"] == platform), None)
+        if d is None or d["status"] != "scheduled" or when <= self.clock():
+            return False
+        if parse_iso(d["scheduled_at"]) != when:
+            self.store.update_delivery(d["id"], scheduled_at=iso(when))
+            self.store.log("clock", post_id, f"{PLATFORMS[platform]} moved to {when.astimezone(self.tz()).strftime('%a %b %d, %I:%M %p')}")
         return True
 
     def _retry_video(self, post):

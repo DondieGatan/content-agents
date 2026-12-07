@@ -172,6 +172,10 @@ before. On WhatsApp write `approve 14 at 6am`, `approve it tomorrow at 7:30pm` o
 time and sends you the video to approve). YouTube is given the video early and publishes it itself; TikTok is sent from this
 computer at that time, so it must be on. If you approve after the time has passed, the video goes out the usual way.
 
+**YouTube now, TikTok later.** On WhatsApp write `14 youtube now, tiktok at 10pm`: a waiting video is approved, YouTube goes
+up at once and TikTok waits for its time. After approving with one time you also get a **YouTube now** button. For a video
+YouTube already holds for later, `upload 14 to youtube` makes that same copy public at once (nothing is uploaded twice).
+
 ## Uploading, spacing and clean-up
 
 - **Upload as soon as I approve** sends a video right away to each connected platform; **Space uploads at least N hours apart**
@@ -179,7 +183,7 @@ computer at that time, so it must be on. If you approve after the time has passe
 - **Let YouTube publish later videos itself** (on by default, needs `VIDEO_POSTING=live` and `YOUTUBE_PRIVACY=public`): a video
   due in 15 minutes or more is uploaded right away as private with its publish time, and YouTube makes it public then, so the
   computer may be off. Agent HQ checks afterwards before it marks it posted. Rejecting it takes the publish time off (the video
-  stays on the channel as private). To move or publish a booked video, use YouTube Studio. Pausing YouTube or turning the switch
+  stays on the channel as private). To publish a booked video early write `upload 14 to youtube`; to move it, use YouTube Studio. Pausing YouTube or turning the switch
   off does not touch videos already booked. TikTok has no such booking: it still goes to the TikTok inbox when the computer is on.
 - Until TikTok reviews the app it only lets it post straight to private accounts, so for a public account Agent HQ sends the video
   to the owner's **TikTok inbox** instead ("Upload to TikTok"): open TikTok, tap the notification, paste the caption, Post.
@@ -314,6 +318,8 @@ the rest; every message gets an answer):
 | `what's waiting` / `hi` | sends every video that needs your OK |
 | `approve 14`, `approve it`, `reject` | decides (a vague "ok" or anything the AI guessed is confirmed with buttons first) |
 | `approve 14 at 6am`, `schedule 14 at 18:00` | books it for that time (see *Publish at a time you choose*) |
+| `14 youtube now, tiktok at 10pm` | YouTube at once, TikTok at that time |
+| `upload 14`, `upload 14 to youtube` | sends it now; a video YouTube holds for later is made public |
 | `change the title to …` | sends the note to the team, like the Change button |
 | `make a video about …` | Montage writes it, Echo voices it, the editors cut it; it arrives here when ready (requests wait in line) |
 | `ideas`, `make idea 2`, `hold a meeting about …` | lists ideas, makes one, or runs a team meeting and sends you the ideas |

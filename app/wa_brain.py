@@ -18,6 +18,7 @@ HELP = (
     "• *approve* / *reject* (the last video, or a number like *approve 14*)\n"
     "• *upload*, *upload 14*, *upload it to tiktok* / *youtube*: send it now\n"
     "• *approve 14 at 6am* (or *tomorrow at 7:30pm*): it goes up then, not before\n"
+    "• *14 youtube now, tiktok at 10pm*: YouTube goes up at once, TikTok waits for its time\n"
     "• *change ...*: e.g. *change the title to Rainy day hacks*\n"
     "• *make a video about ...*: Toon invents the characters and animates it, Echo voices it, then it comes here\n"
     "• *ideas* / *make idea 2* / *hold a meeting about ...*\n"
@@ -45,12 +46,13 @@ _PUBLISH_AT = re.compile(r"^(?:please\s+|pls\s+|can you\s+)?(?P<verb>approve|sch
                          r"(?:\s+(?P<day2>today|tomorrow))?(?:\s+(?:uae|my|our|local)\s*time)?(?:\s+please)?$")
 
 
-def _publish_at(m, t):
+def _publish_at(m, t, verb=None):
     """"approve 14 at 6am". A bare number such as "at 6" does not say morning or evening, so the hour is left out and asked."""
     if not (m.group("half") or m.group("minute")) and not re.search(r"\b(at|today|tomorrow)\b", t):
         return None      # "schedule 14": not a time at all
-    verb = "approve" if m.group("verb") == "approve" else "schedule"
-    act = {"do": "publish_at", "verb": verb, "post": int(m.group("post")) if m.group("post") else None, "hour": None, "minute": 0,
+    if verb is None:
+        verb = "approve" if m.group("verb") == "approve" else "schedule"
+    act = {"do": "split" if verb == "split" else "publish_at", "verb": verb, "post": int(m.group("post")) if m.group("post") else None, "hour": None, "minute": 0,
            "day": m.group("day") or m.group("day2")}
     hour, minute, half = int(m.group("hour")), int(m.group("minute") or 0), (m.group("half") or "")[:1]
     if minute > 59 or hour > 23 or (half and not 1 <= hour <= 12):
@@ -60,6 +62,13 @@ def _publish_at(m, t):
     elif m.group("minute") and (hour == 0 or hour > 12):       # 18:30 needs no am or pm
         act.update(hour=hour, minute=minute)
     return act
+
+
+# "youtube now, tiktok at 10pm": one video, two times
+_SPLIT = re.compile(r"^(?:please\s+|pls\s+|can you\s+)?(?:(?:approve|post|publish|upload|send)\s+)?(?:(?:post\s+|video\s+|number\s+)?#?(?P<post>\d{1,6})\s+)?"
+                    r"(?:(?:it|this|that|the video)\s+)?(?:(?:on|to|in)\s+)?(?:you\s?tube|yt)(?:\s+shorts)?\s+(?:right\s+)?now\s*[,;]?\s*(?:(?:and|then|but)\s+)?"
+                    r"(?:(?:post|upload|send)\s+)?(?:it\s+)?(?:(?:on|to|in)\s+)?tik\s?tok(?:\s+later)?(?:\s+(?:at|for))?(?:\s+(?P<day>today|tomorrow))?(?:\s+at)?"
+                    r"\s+(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<half>[ap]\.?m\.?)?(?:\s+(?P<day2>today|tomorrow))?(?:\s+please)?$")
 
 
 _APPROVE = re.compile(r"^(approve|approved|publish|post it|schedule it|ship it)" + _NUM + _TARGET + r"$")
@@ -138,6 +147,10 @@ def rule_intent(text, workspaces=()):
         return {"do": "help"}
     if _WAITING.match(t):
         return {"do": "waiting"}
+    m = _SPLIT.match(t)
+    if m:
+        act = _publish_at(m, "at " + t, verb="split")
+        return act
     m = _PUBLISH_AT.match(t)
     if m:
         act = _publish_at(m, t)

@@ -570,11 +570,17 @@ class WhatsAppBot:
         goes = ("It is uploading now, and I'll tell you here where it ends up." if action == "approve" and post["kind"] == "video"
                 and pipeline.post_on_approve() else "It goes out on schedule (write *schedule* to see when).")
         asked = pipeline.asked_time(post) if action == "approve" and post["kind"] == "video" else None
+        first_now = (post.get("edit") or {}).get("now_first") if asked else None
         if asked:
             goes = f"It is scheduled for {self._local(pipeline, asked)}. Keep the computer on until then."
+        if first_now:
+            goes = f"YouTube is uploading now. TikTok goes up on {self._local(pipeline, asked)}: keep the computer on until then."
         self.text(wa_id, {"approve": f"✅ Approved: {post['title']}. {goes}",
                           "reject": f"❌ Rejected: {post['title']}.",
                           "revise": f"✏️ Sent to the team: \"{note[:120]}\". You'll get the new version here."}[action])
+        if asked and not first_now and {"youtube", "tiktok"} <= set(post["platforms"] or []):
+            self.buttons(wa_id, f"Want YouTube right away? TikTok would still go up at {self._local(pipeline, asked)}.",
+                         [(f"up|{slug}|{pid}|youtube", "YouTube now"), (f"cx|{slug}|{pid}", "Keep both")])
 
     # ---- understanding what people write ----
     def _ctx(self, wa_id):
@@ -700,6 +706,47 @@ class WhatsAppBot:
                      [(f"{'ok' if action == 'approve' else 'no'}|{ws['slug']}|{post['id']}{seen}", f"Yes, {verb.lower()}"),
                       (f"cx|{ws['slug']}|{post['id']}", "No, leave it")])
 
+    @staticmethod
+    def _wall_time(pipeline, act):
+        """The moment meant by "10pm" / "tomorrow at 6am" in the owner's time zone, or None when it is already past today."""
+        now = pipeline.clock().astimezone(pipeline.tz())
+        when = now.replace(hour=act["hour"], minute=act["minute"], second=0, microsecond=0)
+        if act.get("day") == "tomorrow":
+            when += timedelta(days=1)
+        elif when <= now:
+            if act.get("day") == "today":
+                return None
+            when += timedelta(days=1)
+        return when.astimezone(timezone.utc)
+
+    def _do_split(self, wa_id, user_id, ws, act):
+        """"41 youtube now, tiktok at 10pm": for a waiting video this approves it; for a booked one it publishes YouTube early."""
+        if not self._need(wa_id, user_id, ws, "approver"):
+            return
+        if act.get("hour") is None:
+            return self.text(wa_id, "Which time for TikTok? Write it with am or pm, like *youtube now, tiktok at 10pm*.")
+        hq = self.apps[ws["slug"]].extensions["hq"]
+        pipeline, store = hq["pipeline"], hq["store"]
+        post = self._target(wa_id, ws, act, ("ready_for_approval", "scheduled"))
+        if post is None or post["kind"] != "video" or post["status"] not in ("ready_for_approval", "scheduled"):
+            return self.text(wa_id, "Which video? Write its number too, like *41 youtube now, tiktok at 10pm*.")
+        if not {"youtube", "tiktok"} <= set(post["platforms"] or []):
+            return self.text(wa_id, f"#{post['id']} is not set to go to both YouTube and TikTok, so nothing was changed.")
+        when = self._wall_time(pipeline, act)
+        if when is None:
+            return self.text(wa_id, "That time has already passed today. Nothing was changed.")
+        if post["status"] == "ready_for_approval":
+            try:
+                pipeline.set_publish_at(post["id"], when, now_first=("youtube",))
+            except Exception as exc:
+                return self.text(wa_id, f"Could not do that: {str(exc)[:200]}")
+            return self._act(wa_id, user_id, "approve", ws["slug"], post["id"])
+        self._upload_post(wa_id, user_id, ws["slug"], post["id"], "youtube")
+        if pipeline.move_delivery(post["id"], "tiktok", when):
+            self.text(wa_id, f"⏰ TikTok: {self._local(pipeline, when)}. Keep the computer on until then.")
+        else:
+            self.text(wa_id, "TikTok is already out or already handed on, so its time was not changed.")
+
     def _do_publish_at(self, wa_id, user_id, ws, act):
         """"approve 41 at 6am" books it for that moment; "schedule 41 at 6pm" sets the time and sends the card to approve."""
         if not self._need(wa_id, user_id, ws, "approver"):
@@ -717,16 +764,11 @@ class WhatsAppBot:
                 return self.text(wa_id, "No video is waiting for your OK right now.")
             listed = "\n".join(f"#{p['id']} {p['title'][:60]}" for p in waiting[:8])
             return self.text(wa_id, f"Which one? Write e.g. *approve {waiting[0]['id']} at 6am*:\n{listed}")
-        now = pipeline.clock().astimezone(pipeline.tz())
-        when = now.replace(hour=act["hour"], minute=act["minute"], second=0, microsecond=0)
-        if act.get("day") == "tomorrow":
-            when += timedelta(days=1)
-        elif when <= now:
-            if act.get("day") == "today":
-                return self.text(wa_id, "That time has already passed today. Nothing was changed.")
-            when += timedelta(days=1)
+        when = self._wall_time(pipeline, act)
+        if when is None:
+            return self.text(wa_id, "That time has already passed today. Nothing was changed.")
         try:
-            pipeline.set_publish_at(post["id"], when.astimezone(timezone.utc))
+            pipeline.set_publish_at(post["id"], when)
         except Exception as exc:
             return self.text(wa_id, f"Could not do that: {str(exc)[:200]}")
         if act.get("verb") == "approve":
@@ -771,10 +813,14 @@ class WhatsAppBot:
         except Exception as exc:
             return self.text(wa_id, f"Could not upload #{pid}: {str(exc)[:200]}")
         post = store.get_post(pid)
+        published = result.get("published") or []
         if before and before["status"] == "ready_for_approval" and result["sending"]:
             learner.record("approved", post=post)
         self._remember(wa_id, slug=slug, last_post=pid)
         lines = []
+        if published:
+            store.log("judge", pid, "Publish now asked on WhatsApp")
+            lines.append(f"▶️ #{pid} \"{post['title'][:60]}\" is public on {', '.join(published)} now.")
         if result["sending"]:
             store.log("judge", pid, "Upload asked on WhatsApp")
             lines.append(f"⬆️ Uploading #{pid} \"{post['title'][:60]}\" to {', '.join(result['sending'])}. I'll tell you here where it ends up.")

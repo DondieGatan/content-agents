@@ -213,6 +213,17 @@ class YouTube:
         status = items[0].get("status") or {}
         return {"privacy": status.get("privacyStatus", ""), "publish_at": status.get("publishAt", "")}
 
+    def publish_now(self, video_id):
+        """Makes a booked video public at once instead of at its time. It is the same video: nothing is uploaded again."""
+        r = self.http.put(YT_VIDEOS, params={"part": "status"},
+                          data=json.dumps({"id": video_id, "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}}),
+                          headers={"Authorization": f"Bearer {self._token()}", "Content-Type": "application/json; charset=UTF-8"},
+                          timeout=30)
+        if r.status_code != 200:
+            raise PostError("YouTube would not publish it now: " + _safe(r))
+        if (r.json().get("status") or {}).get("privacyStatus") != "public":
+            raise PostError("YouTube answered but the video is not public: look at it in YouTube Studio")
+
     def unbook(self, video_id):
         """Takes the publish time off a booked video: it stays on the channel as private. Leaving publishAt out removes it."""
         r = self.http.put(YT_VIDEOS, params={"part": "status"},
