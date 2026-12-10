@@ -50,7 +50,13 @@ if __name__ == "__main__":
 
 if __name__ == "__main__" and "--background" in sys.argv:
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
-    log = open(os.path.join("data", "agent_hq.log"), "a", encoding="utf-8", buffering=1)
+    path = os.path.join("data", "agent_hq.log")
+    try:
+        if os.path.getsize(path) > 5 * 1024 * 1024:     # every dashboard refresh adds a line: keep the log from growing for ever
+            os.replace(path, path + ".1")               # (the last one is kept, so a recent error is still there to read)
+    except OSError:
+        pass
+    log = open(path, "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = log   # pythonw has no console: without this the server's output has nowhere to go
 
 from app.envfile import load_env  # noqa: E402

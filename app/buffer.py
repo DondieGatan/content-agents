@@ -10,7 +10,7 @@ import time
 
 import requests
 
-from .poster import PostError
+from .poster import AuthExpired, PostError
 from .store import iso, parse_iso, utcnow
 
 API = "https://api.buffer.com"
@@ -51,7 +51,15 @@ class Buffer:
         return bool(s.get("key") and s.get("channel") and s.get("organization"))
 
     def status(self) -> dict:
-        return {"connected": self.connected(), "account": self.saved().get("account", "")}
+        return {"connected": self.connected(), "account": self.saved().get("account", ""),
+                "problem": self.store.connection_problem("buffer") if self.connected() else ""}
+
+    def _refused(self, key):
+        """Buffer will not take this key. If it is the saved one, the card must stop saying Connected (a new key being tried is not)."""
+        why = "Buffer refused the API key: make a new one in Buffer under Settings, API."
+        if key and key == self.saved().get("key"):
+            self.store.set_connection_problem("buffer", why)
+        return AuthExpired(why)
 
     def _gql(self, key, query, variables=None) -> dict:
         try:
@@ -60,7 +68,7 @@ class Buffer:
         except requests.RequestException:
             raise BufferUnsure("Buffer could not be reached. Check the internet connection.") from None
         if r.status_code == 401:
-            raise PostError("Buffer refused the API key: make a new one in Buffer under Settings, API.")
+            raise self._refused(key)
         try:
             body = r.json()
         except ValueError:
@@ -69,7 +77,7 @@ class Buffer:
             err = body["errors"][0] or {}
             code = str((err.get("extensions") or {}).get("code", ""))
             if code == "UNAUTHORIZED":
-                raise PostError("Buffer refused the API key: make a new one in Buffer under Settings, API.")
+                raise self._refused(key)
             raise PostError(f"Buffer refused: {code} {str(err.get('message', ''))[:160]}".strip())
         if r.status_code != 200 or not isinstance(body.get("data"), dict):
             raise BufferUnsure(f"Buffer did not answer properly (HTTP {r.status_code}).")
@@ -89,6 +97,7 @@ class Buffer:
                 if c.get("service") == "tiktok" and not c.get("isDisconnected") and not c.get("isLocked"):
                     name = str(c.get("displayName") or c.get("name") or "TikTok account")[:80]
                     self.store.set_setting(SETTING, {"key": key, "organization": org["id"], "channel": c["id"], "account": name, "saved_at": iso(self.clock())})
+                    self.store.set_connection_problem("buffer", "")
                     return name
         raise ValueError("The key works, but there is no TikTok channel in that Buffer account. Connect your TikTok in Buffer "
                          "first (Channels, Connect), then save the key again.")
@@ -105,6 +114,7 @@ class Buffer:
 
     def forget(self):
         self.store.set_setting(SETTING, {})
+        self.store.set_connection_problem("buffer", "")
 
     # ---- posting ----------------------------------------------------------------------------------------------------
     def _upload(self, key, organization, path) -> str:

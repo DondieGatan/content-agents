@@ -19,7 +19,7 @@ from urllib.parse import urlencode
 
 import requests
 
-from .poster import PostError, WebhookPoster
+from .poster import AuthExpired, PostError, WebhookPoster
 
 PLATFORMS = {"tiktok": "TikTok", "youtube": "YouTube Shorts"}
 
@@ -157,7 +157,11 @@ class YouTube:
         r = self.http.post(GOOGLE_TOKEN, data={"client_id": self.client_id, "client_secret": self.client_secret,
                                                "refresh_token": data["refresh_token"], "grant_type": "refresh_token"}, timeout=15)
         if r.status_code != 200:
-            raise PostError("YouTube permission has expired or was removed: connect again (" + _safe(r) + ").")
+            why = "YouTube permission has expired or was removed: connect again (" + _safe(r) + ")."
+            if r.status_code in (400, 401):      # Google says this sign-in is over; a busy server (5xx) or no internet is not
+                self.store.set_connection_problem("youtube", why)
+                raise AuthExpired(why)
+            raise PostError(why)
         tok = r.json()
         data.update(access_token=tok["access_token"], expires_at=self.clock() + int(tok.get("expires_in", 3600)) - 60)
         self.store.save_connection("youtube", data, conn["account"])
@@ -330,6 +334,10 @@ class TikTok:
         except ValueError:
             body = {}
         if r.status_code != 200 or not body.get("access_token"):
+            if form.get("grant_type") == "refresh_token" and r.status_code in (400, 401):
+                why = "TikTok sign-in has expired or was removed: connect again (" + _safe(r) + ")."
+                self.store.set_connection_problem("tiktok", why)
+                raise AuthExpired(why)
             raise PostError("TikTok refused: " + _safe(r))
         return {"access_token": body["access_token"], "refresh_token": body.get("refresh_token", ""),
                 "expires_at": self.clock() + int(body.get("expires_in", 86400)) - 60, "open_id": body.get("open_id", "")}

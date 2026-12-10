@@ -353,6 +353,23 @@ Sign in once, in PowerShell:
 
 (If you installed Claude Code yourself, `claude auth login --claudeai` does the same.)
 
+## Stories from WhatsApp
+
+Write `make the next part of the story` (or `story: Jay finds a second phone`, or `new story: a haunted school`; the admin's linked number
+only) and Claude Code on your computer does the work of a story part, so you do not have to sit at the computer:
+
+1. **Claude writes it.** It reads the story so far and writes the next part's words and its scene file. It may only edit files inside
+   `stories/` (earlier parts and `world.py` are locked), and it cannot run commands.
+2. **Agent HQ checks it** with the same steps you would run by hand (`python -m app.story ...`). If the check lists problems, Claude gets
+   two tries to fix them; if it is still not ready, every file in `stories/` is put back and you are told why.
+3. **Claude looks at a preview** of every shot and fixes what overlaps or is cut off.
+4. **Agent HQ draws the video and submits it** (about 25 minutes of Blender). It then reaches you on WhatsApp like any video, with
+   Approve / Reject / Change. Nothing is approved, scheduled or posted by this.
+
+`story` shows where it is, `story retry` draws it again if the drawing failed (the script is kept), `story cancel` drops a request that has not
+started. The new files are left uncommitted. It needs your computer on and Claude Code signed in with your Claude subscription (the same
+one-time sign-in as *Suggestions on WhatsApp*, above). `STORY_MODEL` in `.env` picks the model (default: the same as `DEV_MODEL`, `sonnet`).
+
 ## Security
 
 What Agent HQ does by itself:

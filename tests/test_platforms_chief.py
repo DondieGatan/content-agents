@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from app.platforms import MB, TikTok, YouTube
-from app.poster import PostError
+from app.poster import AuthExpired, PostError
 from app.store import Store, iso
 from tests.conftest import HDR
 from tests.test_video import make_clip, post_of, send, state
@@ -350,3 +350,45 @@ def test_tiktok_sends_a_draft_to_the_inbox_when_the_app_may_not_post_to_a_public
                 ("video/init", lambda m, u, k: refused), *tiktok_routes()]
     with pytest.raises(PostError, match="Connect TikTok again"):
         TikTok(store, "k", "s", "https://x/cb", http=FakeHTTP(no_scope), sleep=lambda s: None).post(a_post(), "tiktok", {}, video_file)
+
+
+# ---- a sign-in that the platform no longer accepts must not be shown as "Connected" ------------------------------------------
+def test_a_revoked_youtube_sign_in_is_marked_expired_and_reconnecting_clears_it(live, clock):
+    revoked = [("oauth2.googleapis.com/token", lambda m, u, k: Resp(400, {"error": "invalid_grant", "error_description": "Token has been expired or revoked."})
+                if k["data"]["grant_type"] == "refresh_token" else None)] + youtube_routes()
+    app, client, http = live(revoked)
+    store = app.extensions["hq"]["store"]
+    connect(client, "youtube")
+    assert state(client)["platforms"]["youtube"]["problem"] == ""
+    youtube = app.extensions["hq"]["clients"]["youtube"]
+    data = store.get_connection("youtube")["data"]
+    store.save_connection("youtube", {**data, "expires_at": 0}, "Sample Cafe")           # the hour-long key has run out
+    with pytest.raises(AuthExpired):
+        youtube._token()
+    shown = state(client)["platforms"]["youtube"]
+    assert shown["connected"] and "invalid_grant" in shown["problem"]                    # the card can now say so
+    assert "sign-in has expired" in " ".join(f["text"] for f in app.extensions["hq"]["lookout"].inspect()["findings"])
+    connect(client, "youtube")                                                           # signing in again makes it work again
+    assert state(client)["platforms"]["youtube"]["problem"] == ""
+
+
+def test_a_busy_google_is_not_a_lost_sign_in(live):
+    busy = [("oauth2.googleapis.com/token", lambda m, u, k: Resp(503, {"error": {"code": 503, "message": "try later"}})
+             if k["data"]["grant_type"] == "refresh_token" else None)] + youtube_routes()
+    app, client, http = live(busy)
+    store = app.extensions["hq"]["store"]
+    connect(client, "youtube")
+    store.save_connection("youtube", {**store.get_connection("youtube")["data"], "expires_at": 0}, "Sample Cafe")
+    with pytest.raises(PostError) as err:
+        app.extensions["hq"]["clients"]["youtube"]._token()
+    assert not isinstance(err.value, AuthExpired)
+    assert state(client)["platforms"]["youtube"]["problem"] == ""
+
+
+def test_disconnecting_forgets_the_problem(live):
+    app, client, http = live(youtube_routes())
+    store = app.extensions["hq"]["store"]
+    connect(client, "youtube")
+    store.set_connection_problem("youtube", "gone")
+    assert client.post("/api/connections/youtube/disconnect", headers=HDR).get_json() == {"ok": True}
+    assert store.connection_problem("youtube") == ""

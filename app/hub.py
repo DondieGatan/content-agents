@@ -23,6 +23,7 @@ from . import ROOT, create_app, start_ticker
 from .accounts import ROLES, AccountError, Accounts
 from .whatsapp import WhatsAppBot
 from .dev_desk import DevDesk
+from .story_desk import StoryDesk
 from . import backup, pictures, security
 from .store import WORKING
 from .web import hub_admin, hub_auth, hub_common
@@ -63,11 +64,14 @@ class Hub:
                                      tester=self.config.get("DEV_TESTER"), root=self.config.get("DEV_ROOT") or ROOT, idle=self._idle,
                                      restart=self.config.get("DEV_RESTART") or (self._restart if self.config.get("WATCH_TUNNEL") else None),
                                      synchronous=bool(self.config.get("SYNC")))
+        self.whatsapp.story_desk = StoryDesk(self.accounts, self.whatsapp, data_dir=self.data_dir, runner=self.config.get("STORY_RUNNER"),
+                                             steps=self.config.get("STORY_STEPS"), root=self.config.get("STORY_ROOT") or ROOT, idle=self._idle,
+                                             synchronous=bool(self.config.get("SYNC")))
         self.web = self._hub_app()
 
     # ---- workspaces ----
     def _mount(self, ws):
-        cfg = {k: v for k, v in self.config.items() if k not in ("ACCOUNTS_OBJ", "WHATSAPP_HTTP") and not k.startswith("DEV_")}
+        cfg = {k: v for k, v in self.config.items() if k not in ("ACCOUNTS_OBJ", "WHATSAPP_HTTP") and not k.startswith(("DEV_", "STORY_"))}
         cfg.update(DATA_DIR=ws["data_dir"], BRAND_FILE=ws["brand_file"], ACCOUNTS=self.accounts, WORKSPACE=ws["slug"], SECRET_KEY=self.secret,
                    OAUTH_ROUTES=self.routes, URL_PREFIX="" if ws["slug"] == "main" else f"/w/{ws['slug']}")
         self.apps[ws["slug"]] = create_app(cfg)
@@ -118,7 +122,8 @@ class Hub:
             hq = app.extensions["hq"]
             if hq["store"].posts_in((*WORKING, "posting")) or hq["autopilot"].status()["busy"] or hq["pipeline"]._tick_lock.locked():
                 return False
-        return not self.accounts.get("wa_meetings", [])
+        story = self.whatsapp.story_desk
+        return not self.accounts.get("wa_meetings", []) and not (story and story.busy())
 
     def _restart(self):
         """Stop; the keep-running task (autostart.py install) starts Agent HQ again within a minute, with the new code."""

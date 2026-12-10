@@ -274,6 +274,7 @@ class Store:
 
     # ---- connected accounts (tokens stay here: never in responses or logs) ------------------------------------------------
     def save_connection(self, platform: str, data: dict, account: str):
+        self.set_connection_problem(platform, "")      # a sign-in that was just saved works until a platform says otherwise
         with self._conn() as c:
             c.execute("INSERT INTO connections (platform, data, account, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (platform) "
                       "DO UPDATE SET data = excluded.data, account = excluded.account, updated_at = excluded.updated_at",
@@ -285,8 +286,22 @@ class Store:
         return {"data": json.loads(row["data"]), "account": row["account"], "updated_at": row["updated_at"]} if row else None
 
     def delete_connection(self, platform: str):
+        self.set_connection_problem(platform, "")
         with self._conn() as c:
             c.execute("DELETE FROM connections WHERE platform = ?", (platform,))
+
+    def connection_problem(self, platform: str) -> str:
+        """Why the saved sign-in no longer works ("" while nothing is known to be wrong). The card must not say Connected then."""
+        return str((self.get_setting("connection_problems", {}) or {}).get(platform, ""))
+
+    def set_connection_problem(self, platform: str, why: str):
+        found = dict(self.get_setting("connection_problems", {}) or {})
+        if bool(found.get(platform)) == bool(why) and found.get(platform, "") == why:
+            return
+        found.pop(platform, None)
+        if why:
+            found[platform] = why[:200]
+        self.set_setting("connection_problems", found)
 
     # ---- small settings (for example the platforms the manager paused) -----------------------------------------------------
     def get_setting(self, key: str, default=None):

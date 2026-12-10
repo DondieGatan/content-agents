@@ -6,6 +6,7 @@ import pytest
 
 from app.buffer import BUFFER_REF
 from app.pipeline import WorkflowError
+from app.poster import AuthExpired
 from app.store import iso
 from tests.conftest import HDR
 from tests.test_platforms_chief import FakeHTTP, Resp
@@ -75,10 +76,10 @@ def due(pipeline, store, clock):
 def test_connecting_finds_the_tiktok_channel_and_never_sends_the_key_back(buf):
     pipeline, store, client, fake, told = buf()
     state = client.get("/api/state")
-    assert state.get_json()["platforms"]["tiktok"]["buffer"] == {"connected": True, "account": "Pixel"}
+    assert state.get_json()["platforms"]["tiktok"]["buffer"] == {"connected": True, "account": "Pixel", "problem": ""}
     assert KEY not in state.get_data(as_text=True)
     assert pipeline.can_post("tiktok")                      # no TikTok app connection is needed
-    assert client.post("/api/platforms/tiktok/buffer/remove", headers=HDR).get_json() == {"connected": False, "account": ""}
+    assert client.post("/api/platforms/tiktok/buffer/remove", headers=HDR).get_json() == {"connected": False, "account": "", "problem": ""}
     assert not pipeline.can_post("tiktok")
 
 
@@ -183,3 +184,18 @@ def test_a_key_saved_before_its_date_was_recorded_is_counted_from_the_first_look
     store.set_setting("buffer", saved)
     assert pipeline.buffer.key_age_days(clock.now) == 0
     assert store.get_setting("buffer")["saved_at"]
+
+
+def test_a_key_that_buffer_refuses_is_marked_and_a_wrong_key_typed_in_is_not(buf):
+    pipeline, store, client, fake, told = buf()
+    client.post("/api/platforms/tiktok/buffer", json={"key": "x" * 30}, headers=HDR)          # a wrong key being tried
+    assert client.get("/api/state").get_json()["platforms"]["tiktok"]["buffer"]["problem"] == ""
+    saved = pipeline.buffer.saved()
+    store.set_setting("buffer", dict(saved, key="y" * 30))                                     # Buffer later stops accepting the saved key
+    with pytest.raises(AuthExpired):
+        pipeline.buffer._gql("y" * 30, "query { account { organizations { id } } }")
+    shown = client.get("/api/state").get_json()["platforms"]["tiktok"]["buffer"]
+    assert shown["connected"] and "refused the API key" in shown["problem"]
+    store.set_setting("buffer", dict(saved))
+    assert client.post("/api/platforms/tiktok/buffer", json={"key": KEY}, headers=HDR).status_code == 200      # a fresh key clears it
+    assert client.get("/api/state").get_json()["platforms"]["tiktok"]["buffer"]["problem"] == ""

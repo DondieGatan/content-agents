@@ -72,6 +72,7 @@ def register(app, c):
         for key, label in PLATFORMS.items():
             conn = store.get_connection(key)
             platforms[key] = {"label": label, "connected": bool(conn), "account": conn["account"] if conn else "",
+                              "problem": store.connection_problem(key) if conn else "",
                               "configured": clients[key].configured, "paused": paused.get(key, ""),
                               "mode": mode, "redirect_uri": clients[key].redirect_uri, "privacy": clients[key].privacy}
         platforms["tiktok"]["buffer"] = buffer.status()

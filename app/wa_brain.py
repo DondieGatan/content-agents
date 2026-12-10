@@ -10,7 +10,7 @@ import json
 import re
 
 ACTIONS = ("help", "waiting", "upload", "approve", "reject", "change", "make_video", "ideas", "make_idea", "meeting", "schedule", "results",
-           "autopilot", "retry", "health", "workspace", "system", "chat", "unknown")
+           "autopilot", "retry", "health", "workspace", "system", "story", "chat", "unknown")
 
 HELP = (
     "Here is what I can do. Just write it in your own words:\n"
@@ -27,6 +27,8 @@ HELP = (
     "• *autopilot on/off*, *autopilot 2 a day*, *autopilot at 9am*, *autopilot cards* / *autopilot animated*\n"
     "• *retry 14*: try a failed video again\n"
     "• *health*: is everything running\n"
+    "• *make the next part of the story* (or *story: ...* with what should happen, *new story: ...*): Claude writes it, Agent HQ draws it, and it "
+    "comes back here for your OK. *story* shows where it is, *story retry* draws it again\n"
     "• *claude ...* or *fix: ...*: suggest a change to Agent HQ itself. Claude reads the code and asks before changing anything"
 )
 
@@ -97,6 +99,17 @@ _SWITCH = re.compile(r"^(?:switch|change|go)\s+(?:to\s+)?(?:the\s+)?(?:workspace
 _SYSTEM = re.compile(r"(?is)^\s*(?:claude\b[\s,:\-]*|(?:fix|suggestion|suggest|improve|system|bug|feature)\s*:\s*)(.*)$")
 
 
+# a story part written by Claude and drawn by Agent HQ: "make the next part", "continue the story", "story: ...", "new story: ..."
+_STORY = re.compile(r"(?is)^\s*(?:please\s+)?(?:"
+                    r"(?P<new>new\s+(?:roblox\s+)?(?:story|series))\s*:?\s*(?P<new_text>.*)"
+                    r"|(?:story|series)\s*:\s*(?P<text>.*)"
+                    r"|(?:(?:make|write|create|do|build|start|give me)(?:\s+me)?\s+)?(?:the\s+)?(?:next|new)\s+part\b(?P<next_text>.*)"
+                    r"|(?:make|write|create|do|build)(?:\s+me)?\s+(?:the\s+)?(?:continuation|sequel)\b(?P<cont_text>.*)"
+                    r"|(?:make|write|create|do|build)(?:\s+me)?\s+part\s*\d+\b(?P<num_text>.*)"
+                    r"|continue\s+(?:the\s+)?(?:roblox\s+)?(?:story|series)\b(?P<more_text>.*)"
+                    r"|(?P<status>story(?:\s+(?:status|retry|again|cancel))?))\s*$")
+
+
 def _clean(text, limit=300):
     return " ".join(str(text or "").split())[:limit]
 
@@ -143,6 +156,12 @@ def rule_intent(text, workspaces=()):
     if m:
         request = m.group(1).strip()
         return {"do": "system", "request": "" if request.lower() in ("status", "?") else request[:1500]}
+    m = _STORY.match(str(text))
+    if m:
+        if m.group("status"):
+            word = m.group("status").lower().replace("story", "").strip()
+            return {"do": "story", "request": "retry" if word == "again" else word, "new": False}
+        return {"do": "story", "request": _clean(text, 1500), "new": bool(m.group("new"))}
     if _HELP.match(t):
         return {"do": "help"}
     if _WAITING.match(t):
@@ -215,7 +234,7 @@ def rule_intent(text, workspaces=()):
 SYSTEM = (
     "You are the WhatsApp assistant of Agent HQ, a small AI team that makes short videos for a channel. The owner writes to you "
     "on WhatsApp. Work out what they want and answer with JSON only, one object:\n"
-    '{"do": one of ' + json.dumps([a for a in ACTIONS if a != "unknown"]) + ",\n"
+    '{"do": one of ' + json.dumps([a for a in ACTIONS if a not in ("unknown", "story")]) + ",\n"
     ' "post": a post number from the list below or null, "idea": an idea number from the list below or null,\n'
     ' "topic": what a new video or meeting should be about (short) or "", "note": the change to make (for "change") or "",\n'
     ' "on": true/false/null (autopilot), "per_day": 1-20 or null, "hour": 0-23 or null,\n'
@@ -262,8 +281,8 @@ def _int(v, lo, hi):
 
 
 def check_ai(data, context):
-    if not isinstance(data, dict) or data.get("do") not in ACTIONS:
-        return None
+    if not isinstance(data, dict) or data.get("do") not in ACTIONS or data.get("do") == "story":
+        return None            # a story takes half an hour of Claude's time: only a plain command may start one, never a guess
     act = {"do": data["do"]}
     post_ids = {p["id"] for p in context.get("posts", [])}
     if act["do"] in ("approve", "reject", "change", "retry", "upload"):

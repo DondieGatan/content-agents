@@ -375,6 +375,8 @@ const SETUP = {
 
 function platformState(p) {
   if (p.paused) return ["Paused", "warn"];
+  if (p.buffer && p.buffer.connected && p.buffer.problem) return ["Buffer key refused", "warn"];
+  if (p.connected && p.problem && !(p.buffer && p.buffer.connected)) return ["Sign-in expired", "warn"];
   if (p.buffer && p.buffer.connected) return p.mode === "live" ? ["Through Buffer", "on"] : ["Buffer, test run", "warn"];
   if (p.connected) return p.mode === "live" ? ["Connected", "on"] : ["Connected, test run", "warn"];
   if (p.configured) return ["Ready to connect", "warn"];
@@ -383,9 +385,11 @@ function platformState(p) {
 
 function platformNote(key, p) {
   const name = PLAT[key];
+  if (p.buffer && p.buffer.connected && p.buffer.problem) return "Buffer no longer accepts the saved API key, so nothing can reach TikTok. Make a new key in Buffer (Settings, API) and save it below.";
   if (p.buffer && p.buffer.connected) return p.mode === "live"
     ? `Approved videos are published by Buffer as ${p.buffer.account}, public, with the caption and hashtags.`
     : `Buffer is connected, but VIDEO_POSTING is "${p.mode}", so nothing is sent. Set VIDEO_POSTING=live in .env.`;
+  if (p.connected && p.problem) return `The saved sign-in for ${p.account} no longer works, so nothing can be sent to ${name}. Press Reconnect and allow access again.`;
   if (p.connected && p.mode === "live") return `Posting as ${p.account}.`;
   if (p.connected) return `Connected as ${p.account}, but VIDEO_POSTING is "${p.mode}", so nothing is sent to ${name}. Set VIDEO_POSTING=live in .env.`;
   if (p.configured) return `The app keys are set. Press Connect to sign in to ${name}.`;
@@ -489,8 +493,9 @@ function renderPlatforms(m) {
     if (p.connected) {
       const b = el("button", { type: "button", textContent: "Disconnect", className: "small" });
       b.onclick = () => act(b, `/api/connections/${key}/disconnect`, null, msg); buttons.append(b);
-    } else if (p.configured) {
-      const b = el("button", { type: "button", textContent: `Connect ${PLAT[key]}`, className: "small" });
+    }
+    if ((!p.connected || p.problem) && p.configured) {
+      const b = el("button", { type: "button", textContent: p.connected ? `Reconnect ${PLAT[key]}` : `Connect ${PLAT[key]}`, className: "small" });
       b.onclick = async () => {
         b.disabled = true;
         try { const r = await api(`/api/connect/${key}`, "POST"); window.location.assign(r.url); }

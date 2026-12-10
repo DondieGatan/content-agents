@@ -120,6 +120,19 @@ class Lookout:
                         accounts[platform] = self._account(platform)
                     if accounts[platform]:
                         find(key + ":account", f"#{pid} is due {self._when(at)}. {accounts[platform]}", pid)
+            buffer_now = getattr(self.pipeline, "buffer", None)
+            if buffer_now is not None and buffer_now.connected() and self.store.connection_problem("buffer"):
+                find(f"signin:buffer:{buffer_now.saved().get('saved_at', '')}",
+                     "The Buffer API key was refused. Make a new key in Buffer (Settings, API) and save it under Platforms.")
+            for platform in PLATFORMS:      # a saved sign-in that the platform no longer accepts: warn even when nothing is due yet
+                conn = self.store.get_connection(platform)
+                if conn is None:
+                    continue
+                if platform not in accounts and platform == "youtube":
+                    accounts[platform] = self._account(platform)      # asks Google only when the hour-long pass has run out
+                if self.store.connection_problem(platform):
+                    find(f"signin:{platform}:{conn['updated_at']}",
+                         f"The {PLATFORMS[platform]} sign-in has expired. Press Disconnect, then Connect it again under Platforms.")
             if due and self.battery():
                 find(f"battery:{iso(min(due))}", f"The computer is on battery and has an upload at {self._when(min(due))}: plug it in.")
             for post in self.store.posts_in(("ready_for_approval",)):

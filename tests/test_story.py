@@ -32,19 +32,20 @@ SCENE = 'SHOTS = {"a": a, "b": b}\n'
 
 def test_the_real_best_friend_series_is_ready_to_build():
     series = story.Series(REAL)
-    assert [p["part"] for p in series.parts] == [1, 2, 3, 4, 5]
+    numbers = [p["part"] for p in series.parts]
+    assert len(numbers) >= 6 and numbers == list(range(1, len(numbers) + 1))      # new parts may be added (also from WhatsApp)
     assert series.problems() == []
-    assert series.next_number() == 6
+    assert series.next_number() == len(numbers) + 1
 
 
 def test_every_real_part_ends_on_a_cliffhanger():
     series = story.Series(REAL)
-    assert all(series.ends_on_cliffhanger(n) for n in (1, 2, 3, 4, 5))
+    assert all(series.ends_on_cliffhanger(p["part"]) for p in series.parts)
 
 
 def test_the_real_scenes_are_in_the_repo_not_in_data():
-    for n in (1, 2, 3, 4, 5):
-        assert os.path.exists(os.path.join(REAL, f"part{n}.py"))
+    for p in story.Series(REAL).parts:
+        assert os.path.exists(os.path.join(REAL, f"part{p['part']}.py"))
     assert os.path.exists(os.path.join(REAL, "night.py"))
     for name in ("base.py", "toys.py", "avatar.py"):
         assert os.path.exists(os.path.join(story.ROOT, "app", "blender", "story", name))

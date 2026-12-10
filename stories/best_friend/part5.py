@@ -11,40 +11,6 @@ CAST.update({"MOM": dict(MOM_LOOK)})
 NIGHT_FILE = os.path.join(HERE, "night.py")
 exec(compile(open(NIGHT_FILE, encoding="utf-8").read(), NIGHT_FILE, "exec"))   # the hall and the tools the later parts share
 
-BLUE = (90, 180, 255)
-JAY_AT = (0.55, -0.4)
-
-
-def jay_holds(jay, f, t, x=JAY_AT[0], y=JAY_AT[1], face=-1.1, **extra):
-    """Jay in the hall with the phone in his hand."""
-    stand(jay, f, x, y, face=face, t=t, arms=HOLD, **extra)
-
-
-def jay_with_phone():
-    jay = toy("JAY")
-    phone_in_hand(jay)
-    return jay
-
-
-def phone_colour(f, evil):
-    """The phone screen: its own blue light, or red once the copy is looking out of it."""
-    p = bpy.data.materials["glow"].node_tree.nodes.get("Principled BSDF")
-    colour = mix((150, 205, 255), (255, 20, 20), evil)
-    p.inputs["Emission Color"].default_value = (*lin(tuple(int(v) for v in colour)), 1.0)
-    p.inputs["Emission Color"].keyframe_insert("default_value", frame=f)
-
-
-def camera_move(cam, f, t, frames, start, stop, look_from, look_to):
-    u = ramp(t, 0.0, frames / FPS)
-    aim(cam, f, mix(start, stop, u), mix(look_from, look_to, u))
-
-
-def view(focal=38):
-    cam = lens(3.8)
-    cam.data.lens = focal
-    return cam
-
-
 # ---- 1: the lie ------------------------------------------------------------------------------------------------------------------
 def lie(frames, env, cues):
     hall(warm=0.5, opened=0.0)
@@ -262,20 +228,6 @@ def thanks(frames, env, cues):
 
 
 # ---- 10: eyes in the screen -------------------------------------------------------------------------------------------------------
-def big_phone():
-    """The phone seen close: a cracked dark screen with two red eyes looking out of it."""
-    g = empty((-0.5, -0.7, 2.75))
-    box((0, 0.02, 0), (1.04, 0.08, 1.56), mat("bigrim", (60, 66, 88), rough=0.3), 0.07, g)
-    box((0, -0.01, 0), (0.92, 0.08, 1.42), mat("bigscreen", (22, 4, 8), rough=0.25), 0.04, g)
-    crack = mat("crack", (230, 235, 255), emit=1.4)
-    for x, z, length, turn in ((0.12, 0.3, 0.75, 0.7), (-0.1, 0.12, 0.6, -0.9), (0.2, -0.2, 0.7, -0.35), (-0.18, -0.35, 0.55, 0.5),
-                               (0.02, 0.5, 0.4, -0.2)):
-        box((x, -0.058, z), (0.014, 0.01, length), crack, 0, g).rotation_euler = (0, turn, 0)
-    ember = mat("bigeye", (235, 0, 0), emit=0.9)
-    eyes = [sphere((x, -0.07, 0.08), (0.16, 0.03, 0.1), ember, g) for x in (-0.22, 0.22)]
-    return g, eyes
-
-
 def end(frames, env, cues):
     hall(warm=0.28, opened=-1.9)
     jay = jay_with_phone()

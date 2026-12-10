@@ -16,6 +16,10 @@ class PostError(RuntimeError):
     pass
 
 
+class AuthExpired(PostError):
+    """The platform no longer accepts the saved sign-in: only signing in again helps (a busy server or a lost connection is not this)."""
+
+
 def payload_for(post: dict, brand: dict) -> dict:
     return {
         "brand": brand["name"],

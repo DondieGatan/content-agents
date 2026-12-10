@@ -50,6 +50,7 @@ class WhatsAppBot:
         self.watch_tunnel = watch_tunnel   # restart ngrok when it stops (only for the real app, never in tests)
         self.waiting_note = {}               # wa_id -> (workspace, post id) after "Change"
         self.desk = None                     # suggestions about Agent HQ itself go to Claude (app/dev_desk.py)
+        self.story_desk = None               # "make the next part of the story": Claude writes it, Agent HQ draws it (app/story_desk.py)
         self._lock = threading.Lock()
         self._work_lock = threading.Lock()
         self._stop = threading.Event()
@@ -96,11 +97,15 @@ class WhatsAppBot:
         threading.Thread(target=self._worker, daemon=True, name="whatsapp-worker").start()
         if self.desk:
             self.desk.start()
+        if self.story_desk:
+            self.story_desk.start()
 
     def stop(self):
         self._stop.set()
         if self.desk:
             self.desk.stop()
+        if self.story_desk:
+            self.story_desk.stop()
 
     def _worker(self):
         rounds = 0
@@ -494,6 +499,8 @@ class WhatsAppBot:
         self.mark_read(msg.get("id"))
         if self.desk and self._is_admin(user_id):
             self.desk.flush(wa_id)
+        if self.story_desk and self._is_admin(user_id):
+            self.story_desk.flush(wa_id)
         kind = msg.get("type")
         if kind == "interactive":
             reply = (msg.get("interactive") or {}).get("button_reply") or {}
@@ -664,6 +671,11 @@ class WhatsAppBot:
             return self.text(wa_id, "Only the admin can ask for changes to Agent HQ.")
         request = act["request"] if "request" in act else act.get("full", "")
         return self.desk.ask(wa_id, request) if request else self.desk.status(wa_id)
+
+    def _do_story(self, wa_id, user_id, ws, act):
+        if not (self.story_desk and self._is_admin(user_id)):
+            return self.text(wa_id, "Only the admin can ask for a story to be made.")
+        return self.story_desk.ask(wa_id, act.get("request", ""), new=bool(act.get("new")))
 
     def _do_unknown(self, wa_id, user_id, ws, act):
         words = "I'm not sure what you mean. " + wa_brain.HELP
