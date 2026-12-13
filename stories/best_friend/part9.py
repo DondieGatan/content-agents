@@ -297,8 +297,8 @@ def voice_shot(frames, env, cues):
     whisper_, like, its_me, locked, letgo = (cu(cues, i) for i in range(5))
     jx, jy = -2.5, -0.5
     marble, glow = red_marble(marble_pos(jx, jy), 0.11, 40.0)
-    a = card([("IT SOUNDS", 0.13, WHITE), ("LIKE KAI", 0.2, PURPLE)], (-2.1, -2.0, 1.9), 1.1)
-    b = card([("DO NOT", 0.13, WHITE), ("LET GO", 0.22, RED)], (-2.1, -2.0, 1.9), 1.1)
+    a = card([("IT SOUNDS", 0.13, WHITE), ("LIKE KAI", 0.2, PURPLE)], (-2.1, -1.3, 2.0), 1.1)
+    b = card([("DO NOT", 0.13, WHITE), ("LET GO", 0.22, RED)], (-2.1, -1.3, 2.0), 1.1)
     cam = view(42)
     for f in range(1, frames + 1):
         t = f / FPS
@@ -310,7 +310,7 @@ def voice_shot(frames, env, cues):
         face_anim(jay, f, t, 0.0, wide=0.5, scared=0.9)
         pop(a, f, t, like, stop=letgo - 0.05)
         pop(b, f, t, letgo)
-        camera_move(cam, f, t, frames, (-2.1, -3.5, 1.4), (-2.1, -2.6, 1.3), (-2.0, -1.0, 1.15), (-2.0, -1.0, 1.1))
+        camera_move(cam, f, t, frames, (-2.1, -4.3, 1.4), (-2.1, -3.6, 1.3), (-2.0, -1.0, 1.3), (-2.0, -1.0, 1.25))
 
 
 # ---- 8: two voices -----------------------------------------------------------------------------------------------------------------------------
@@ -354,8 +354,8 @@ def end_shot(frames, env, cues):
     tg = kai_tag()
     a = card([("WHICH ONE", 0.18, WHITE), ("IS GONE?", 0.24, RED)], (-0.7, -0.6, 3.0), 1.6)
     b = card([("GIVE IT TO KAI?", 0.15, WHITE), ("OR LET IT FALL?", 0.15, YELLOW)], (-0.7, -0.6, 3.0), 1.7)
-    for body, z, size, colour, wait in (("FOLLOW", 2.9, 0.34, YELLOW, 0.0), ("FOR PART 10", 2.45, 0.25, WHITE, 0.2)):
-        word(body, (-0.7, -0.5, z), follow_ + wait, frames, size, colour, drift=0.012, tilt=0.04)
+    for body, z, size, colour, wait in (("FOLLOW", 3.25, 0.32, YELLOW, 0.0), ("FOR PART 10", 2.8, 0.24, WHITE, 0.2)):
+        word(body, (-0.6, -0.5, z), follow_ + wait, frames, size, colour, drift=0.012, tilt=0.04)
     cam = view(36)
     for f in range(1, frames + 1):
         t = f / FPS
@@ -375,7 +375,7 @@ def end_shot(frames, env, cues):
         pop(a, f, t, who, stop=would - 0.05)
         pop(b, f, t, would, stop=follow_ - 0.05)
         u = ramp(t, 0.0, frames / FPS)
-        aim(cam, f, mix((-0.7, -5.8, 1.9), (-0.8, -5.0, 1.8), u), mix((-0.7, 0.0, 1.5), (-0.7, -0.6, 1.4), u))
+        aim(cam, f, mix((-0.6, -7.0, 2.1), (-0.6, -6.4, 2.0), u), mix((-0.6, 0.0, 1.7), (-0.6, -0.6, 1.6), u))
         screen_dark(cam, f, t >= frames / FPS - 0.12)
 
 

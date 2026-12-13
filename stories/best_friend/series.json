@@ -555,6 +555,124 @@
      "caption": "PART 9: The number one 🔴😱 Two voices, both say trust me. Would you give Kai the marble? Follow for Part 10! #roblox #robloxstory #storytime #scarystory #part9"
     }
    }
+  },
+  {
+   "part": 10,
+   "title": "PART 10: The spelling test",
+   "post_title": "Part 10: The spelling test",
+   "scene": "part10.py",
+   "impacts": [
+    "slip",
+    "rage",
+    "end"
+   ],
+   "shots": [
+    {
+     "shot": "test",
+     "text": "I did not choose a side. I chose a test. Spell your name out loud, I told them both. The Kai in front went first."
+    },
+    {
+     "shot": "slip",
+     "text": "K, A, one, it said. The smile twitched on its face. It could write the number, but it could not say the letter. So I turned to the marble."
+    },
+    {
+     "shot": "pass",
+     "text": "The marble glowed purple. K, A, I, it whispered. Perfect. I knew it, I whispered. You are the real one."
+    },
+    {
+     "shot": "rage",
+     "text": "The fake Kai screamed. Give it to me! He ran straight at me, and the whole tree house shook. I held the marble to my chest."
+    },
+    {
+     "shot": "no",
+     "text": "He cannot touch it, I remembered. He only takes what somebody gives him. So I looked him in the face. No, I said. You are not welcome here."
+    },
+    {
+     "shot": "gone",
+     "text": "The red lights burst, one by one. Cold wind blew through the tree house. The fake Kai cracked into red smoke, and the wind carried it away. Then the ladder dropped back down."
+    },
+    {
+     "shot": "quiet",
+     "text": "Silence. The Christmas lights glowed green again. I breathed out for the first time in ages. Kai, are you okay, I asked the marble."
+    },
+    {
+     "shot": "crack",
+     "text": "A tiny crack split the marble. Thank you, Jay, it whispered. I was so scared in here. Now I can finally say it."
+    },
+    {
+     "shot": "end",
+     "text": "Say what, I asked. The letter, it said. I learned it from you. The marble grew hot in my hand. Would you throw it in the lake? Follow for part eleven."
+    }
+   ],
+   "brief": "Original Roblox story, part 10: Jay does not pick a side but asks both voices to spell Kai out loud. The Kai in front says K, A, one; the marble says K, A, I. The fake Kai charges, Jay says no, you are not welcome here, and the fake is blown away as red smoke. The marble then thanks Jay and says it can finally say the letter, because it learned it from Jay. Ends asking viewers if they would throw it in the lake and to follow for part 11.",
+   "posting": {
+    "youtube": {
+     "title": "PART 10: The spelling test 🔴😱 #Shorts",
+     "description": "One letter gave the fake Kai away... but the marble just learned it from me.\nWould you throw the marble in the lake? Comment below!\nFollow for Part 11!\n\n#roblox #robloxstory #storytime #scarystory #christmas #shorts"
+    },
+    "tiktok": {
+     "caption": "PART 10: The spelling test 🔴😱 It learned the letter from me. Would you throw it in the lake? Follow for Part 11! #roblox #robloxstory #storytime #scarystory #part10"
+    }
+   }
+  },
+  {
+   "part": 11,
+   "title": "PART 11: The missing letter",
+   "post_title": "Part 11: The missing letter",
+   "scene": "part11.py",
+   "impacts": [
+    "swap",
+    "ladder",
+    "end"
+   ],
+   "shots": [
+    {
+     "shot": "hot",
+     "text": "The marble burned hotter. I ran to the edge of the tree house. The lake lay black below. I raised my arm to throw it."
+    },
+    {
+     "shot": "beg",
+     "text": "Wait, Jay, it cried. You cannot throw me. I am Kai. I am the one you cried over. Please, do not drop me."
+    },
+    {
+     "shot": "throat",
+     "text": "I tried to say, I am throwing you. But my voice cracked. The word I would not come out. Only a number one did."
+    },
+    {
+     "shot": "swap",
+     "text": "The marble giggled in my hand. A fair trade, Jay, it said. You taught me the letter. So I took yours."
+    },
+    {
+     "shot": "name",
+     "text": "Over my head floated my name. J, A, Y, and a flickering number one. Down in the lake, my reflection smiled. I was not smiling."
+    },
+    {
+     "shot": "ladder",
+     "text": "Then the ladder creaked. Someone was climbing up. A purple hoodie. Headphones. Kai."
+    },
+    {
+     "shot": "real",
+     "text": "Jay, do not listen to it, Kai panted. I took the first flight the moment you texted. Drop the marble. Now."
+    },
+    {
+     "shot": "test",
+     "text": "Say your name, Kai said. Slowly. My name is Jay, I tried. It came out, my name is Ja one. Kai went pale."
+    },
+    {
+     "shot": "end",
+     "text": "Then my mouth smiled on its own. Thank you for the seat, Kai, it said. In my voice. Which Jay is talking now? Follow for part 12."
+    }
+   ],
+   "brief": "Original Roblox story, part 11: Jay is about to throw the marble into the lake when it begs him not to. Jay finds he can no longer say the letter I, because the marble swapped it for his own, and his name tag flickers. The real Kai climbs up the ladder and tells him to drop it, but when Jay tries to say his name it comes out Ja1. Ends with Jay's mouth smiling on its own and asks viewers to follow for part 12.",
+   "posting": {
+    "youtube": {
+     "title": "PART 11: The missing letter 🔴😱 #Shorts",
+     "description": "The marble learned the letter... and took mine.\nNow I can't say my own name. Which Jay is talking?\nWould you drop the marble? Comment below!\nFollow for Part 12!\n\n#roblox #robloxstory #storytime #scarystory #christmas #shorts"
+    },
+    "tiktok": {
+     "caption": "PART 11: The missing letter 🔴😱 It took my letter. Would you drop the marble? Follow for Part 12! #roblox #robloxstory #storytime #scarystory #part11"
+    }
+   }
   }
  ]
 }
