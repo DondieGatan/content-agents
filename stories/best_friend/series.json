@@ -673,6 +673,124 @@
      "caption": "PART 11: The missing letter 🔴😱 It took my letter. Would you drop the marble? Follow for Part 12! #roblox #robloxstory #storytime #scarystory #part11"
     }
    }
+  },
+  {
+   "part": 12,
+   "title": "PART 12: No letter I",
+   "post_title": "Part 12: No letter I",
+   "scene": "part12.py",
+   "impacts": [
+    "caught",
+    "scream",
+    "end"
+   ],
+   "shots": [
+    {
+     "shot": "mouth",
+     "text": "My mouth kept talking without me. Relax, Kai, it's me, it said. I am Jay. I tried to scream, but nothing came out."
+    },
+    {
+     "shot": "trapped",
+     "text": "I was trapped inside my own body. I could see everything. I could hear everything. But my lips belonged to the marble now. Only my hand was still mine."
+    },
+    {
+     "shot": "clue",
+     "text": "Kai stared at me for a long time. Then he whispered, it said the letter perfectly. Jay cannot say it anymore. So whoever can, is not Jay."
+    },
+    {
+     "shot": "caught",
+     "text": "The smile froze. Clever, Kai, said my voice. But a smart friend should run. This body is mine now."
+    },
+    {
+     "shot": "yes",
+     "text": "Kai took a slow step closer. A trade needs two yeses, he said. Jay, did you ever say yes to it? I never had. Not once."
+    },
+    {
+     "shot": "fight",
+     "text": "So I fought for my mouth. The copy clamped my teeth shut. I needed words with no letter I in them. I found them."
+    },
+    {
+     "shot": "scream",
+     "text": "My lips finally opened. No, I said. You are not welcome here. Red smoke poured out of my mouth. The copy screamed in my voice."
+    },
+    {
+     "shot": "free",
+     "text": "The smoke flew back into the marble. The marble cracked in two. I fell to my knees. I am Jay, I whispered. The letter was mine again."
+    },
+    {
+     "shot": "end",
+     "text": "Kai hugged me, shaking. Then his phone buzzed. A message from my own account. I am still in the lake, it said. Who was down there? Follow for part 13."
+    }
+   ],
+   "brief": "Original Roblox story, part 12: Jay's mouth is controlled by the marble copy and he is trapped inside his own body. Kai realises that whoever can say the letter I is not Jay. Jay never said yes to the trade, so he fights for his mouth and says the words with no letter I: no, you are not welcome here. Red smoke pours out into the marble, which cracks, and Jay gets his letter back. Then Kai's phone gets a message from Jay's own account saying it is still in the lake. Ends asking who is down there and to follow for part 13.",
+   "posting": {
+    "youtube": {
+     "title": "PART 12: The words with no letter I 🔴😱 #Shorts",
+     "description": "The marble took my letter... and my mouth.\nI only had words with no I to fight back. Then a message came from MY account.\nWho is in the lake? Comment below!\nFollow for Part 13!\n\n#roblox #robloxstory #storytime #scarystory #christmas #shorts"
+    },
+    "tiktok": {
+     "caption": "PART 12: No letter I 🔴😱 A message came from my own account... Who is in the lake? Follow for Part 13! #roblox #robloxstory #storytime #scarystory #part12"
+    }
+   }
+  },
+  {
+   "part": 13,
+   "title": "PART 13: The last seat",
+   "post_title": "Part 13: The last seat",
+   "scene": "part13.py",
+   "impacts": [
+    "hand",
+    "name",
+    "end"
+   ],
+   "shots": [
+    {
+     "shot": "lake",
+     "text": "We climbed down to the lake. The water was black and still. Deep below, one red light blinked. Kai gripped my sleeve. It was waiting for us."
+    },
+    {
+     "shot": "hand",
+     "text": "A pale hand rose out of the water. It held a rusty old phone. The screen said, Player One. Then the water whispered, hello Jay."
+    },
+    {
+     "shot": "first",
+     "text": "Player One built Fort Pickle, years before us. Then the server closed. Everyone left, and nobody said goodbye. It waited alone, for a very long time."
+    },
+    {
+     "shot": "lonely",
+     "text": "It never wanted our faces. It only wanted a friend who would stay. Every invite was a hello. Every copy was a try. Nobody had ever said hello back."
+    },
+    {
+     "shot": "hello",
+     "text": "So I did what nobody ever did. Hello, Player One, I said. My name is Jay. I am sorry we left."
+    },
+    {
+     "shot": "name",
+     "text": "The red light turned warm gold. The number one on its tag began to melt. It bent into the letter I. His name was Ian."
+    },
+    {
+     "shot": "chair",
+     "text": "Ian smiled a real smile. Thank you for the seat, he said. Not to take it. Just to sit. We pulled out the third chair."
+    },
+    {
+     "shot": "gold",
+     "text": "The lights glowed gold, one by one. Ian sat down, and slowly turned to light. He waved goodbye. Then the chair was empty, and the room was warm."
+    },
+    {
+     "shot": "end",
+     "text": "Kai and I did our secret move. Jump, jump, spin. Then my phone buzzed. One new invite, from Player Two. Would you join? Follow for part 14."
+    }
+   ],
+   "brief": "Original Roblox story, part 13 (the ending): Jay and Kai go down to the lake where the red light waits. Player One, the lonely first kid who built Fort Pickle and was forgotten when the server closed, only wanted a friend who would stay, which is why it copied faces and could not say the letter I. Jay says hello and sorry, the number one melts into the letter I and its name is Ian. Ian sits in the third chair, turns to gold light and says goodbye. Jay and Kai do their secret move, then a new invite arrives from Player Two. Asks viewers to follow for part 14.",
+   "posting": {
+    "youtube": {
+     "title": "PART 13: The last seat 🔴✨ #Shorts",
+     "description": "Who was in the lake? A lonely kid nobody ever said hello to.\nThe number one finally became a letter... but one new invite just arrived.\nWould you join? Comment below!\nFollow for Part 14!\n\n#roblox #robloxstory #storytime #scarystory #christmas #shorts"
+    },
+    "tiktok": {
+     "caption": "PART 13: The last seat 🔴✨ Who was in the lake? Would you join the new invite? Follow for Part 14! #roblox #robloxstory #storytime #scarystory #part13"
+    }
+   }
   }
  ]
 }
