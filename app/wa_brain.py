@@ -105,7 +105,8 @@ _STORY = re.compile(r"(?is)^\s*(?:please\s+)?(?:"
                     r"|(?:story|series)\s*:\s*(?P<text>.*)"
                     r"|(?:(?:make|write|create|do|build|start|give me)(?:\s+me)?\s+)?(?:the\s+)?(?:next|new)\s+part\b(?P<next_text>.*)"
                     r"|(?:make|write|create|do|build)(?:\s+me)?\s+(?:the\s+)?(?:continuation|sequel)\b(?P<cont_text>.*)"
-                    r"|(?:make|write|create|do|build)(?:\s+me)?\s+part\s*\d+\b(?P<num_text>.*)"
+                    r"|(?:make|write|create|do|build)(?:\s+me)?\s+(?:the\s+)?(?:(?:roblox|in\s+this\s+town|story|series)\s*,?\s*)*part\s*\d+\b(?P<num_text>.*)"
+                    r"|(?:the\s+)?(?:(?:roblox|in\s+this\s+town|story|series)\s*,?\s*)+part\s*\d+\b(?P<series_part_text>.*)"
                     r"|continue\s+(?:the\s+)?(?:roblox\s+)?(?:story|series)\b(?P<more_text>.*)"
                     r"|(?P<status>story(?:\s+(?:status|retry|again|cancel))?))\s*$")
 
