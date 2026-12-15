@@ -23,6 +23,7 @@ from .story import ROOT as STORY_ROOT, Series, StoryError
 
 KEEP_JOBS = 20
 FIX_ROUNDS = 2
+DRAW_FIXES = 1                              # when drawing the video hits a bug in the script, Claude gets this many tries to fix it
 WRITE_LIMIT = 25 * 60                       # Claude Code's own limit for one answer (dev_desk.APPLY_LIMIT)
 LIMITS = {"check": 5 * 60, "voice": 30 * 60, "stills": 30 * 60, "video": 120 * 60, "submit": 15 * 60}
 REVIEW = "_review"                          # inside stories/, where Claude may read the preview sheet (data/ is closed to it)
@@ -60,6 +61,9 @@ NEW_ASK = (
     "nobody overlapping. Finish with the line SERIES: <name>, then the title and one sentence on what happens.")
 FIX_ASK = ("Agent HQ checked what you wrote and it is not ready:\n{problems}\nFix it in the files (stories/{series}/series.json and part{number}.py) "
            "and answer in one line.")
+DRAW_FIX_ASK = ("Agent HQ was drawing the video of part {number} of `{series}` and Blender stopped with this error:\n{problem}\n"
+                "Find the cause in stories/{series}/part{number}.py (for example a number given where a position (x, y, z) is expected, or the other way round) "
+                "and fix it there. Do not touch the other parts or world.py. Answer in one line.")
 REVIEW_ASK = (
     "Agent HQ drew a preview picture of every shot of part {number} of `{series}`. Read the picture stories/{review}. Each row is "
     "two shots; each shot is four pictures from left to right, in the order {shots}. Look at them as a viewer would: nobody should "
@@ -83,6 +87,15 @@ class StoryClaude(ClaudeCode):
                "--permission-mode", "dontAsk", "--permission-prompts", "none",
                "--settings", json.dumps({"permissions": {"deny": deny}}), "--append-system-prompt", RULES]
         return cmd + (["--resume", session] if session else [])
+
+
+def plain_error(text, limit=220):
+    """The part of a Blender/Python failure a person can use: the last line that names the error, not the whole traceback."""
+    lines = [ln.strip() for ln in str(text or "").replace("\r", "\n").split("\n") if ln.strip()]
+    found = next((ln for ln in reversed(lines) if re.match(r"^[A-Za-z_.]*(Error|Exception)\b", ln)), "")
+    where = next((ln for ln in reversed(lines) if ln.startswith("File ") and "story" in ln), "")
+    where = re.sub(r'^File "[^"]*[\\/]([^\\/"]+)", line (\d+).*$', r"\1 line \2", where)
+    return (f"{found} ({where})" if found and where else found or (lines[-1] if lines else "no details"))[:limit]
 
 
 def run_story(args, limit, root=STORY_ROOT):
@@ -279,7 +292,7 @@ class StoryDesk:
         else:
             tail = "The script is saved: write *story retry* to draw it again."
         job.update(state="failed", error=why[:300])
-        self._say(job, f"⚠️ Story request {job['id']} did not work: {why[:300]}\n{tail}")
+        self._say(job, f"⚠️ Story request {job['id']} did not work: {plain_error(why, 300)}\n{tail}")
 
     # ---- step 1: Claude writes the part ----
     def _write(self, job):
@@ -346,9 +359,14 @@ class StoryDesk:
             raise StoryError("the voice failed: " + out[-250:])
         seconds = sum(float(s) for s in re.findall(r"(\d+(?:\.\d+)?)s\b", out))
         self._review(job)
-        code, out = self.steps([series, number, "video"], LIMITS["video"])
-        if code != 0:
-            raise StoryError("drawing the video failed: " + out[-250:])
+        for attempt in range(DRAW_FIXES + 1):
+            code, out = self.steps([series, number, "video"], LIMITS["video"])
+            if code == 0:
+                break
+            if attempt == DRAW_FIXES:
+                raise StoryError("drawing the video failed: " + plain_error(out))
+            self._say(job, f"🔧 Drawing hit a bug ({plain_error(out, 160)}). I am fixing the script and drawing it again.")
+            self._repair(job, out)
         code, out = self.steps([series, number, "submit"], LIMITS["submit"])
         found = re.search(r"post (\d+)", out)
         if code != 0 or not found:
@@ -357,6 +375,15 @@ class StoryDesk:
         job["post"] = int(found.group(1))
         self._say(job, f"✅ Part {number} of {series} is made: post #{job['post']}" + (f", about {seconds:.0f} seconds" if seconds else "")
                   + ". It waits for your OK and arrives here to approve in a moment. The new files are not committed.")
+
+    def _repair(self, job, out):
+        """Claude fixes the bug that stopped the drawing, then the usual `check` must pass again before it is drawn once more."""
+        series, number = job["series"], job["number"]
+        now = Series.named(series, str(self.stories))
+        self.runner.locked = tuple(f"{series}/part{p['part']}.py" for p in now.parts if p["part"] != number) + (f"{series}/world.py",)
+        _, session = self.runner(DRAW_FIX_ASK.format(problem=plain_error(out, 600), series=series, number=number), True, job.get("session") or "")
+        job["session"] = session
+        self._get_ready(job, session)
 
     def _review(self, job):
         """Previews of every shot; Claude looks at them once and fixes what overlaps or is cut off. A broken review never stops the video."""

@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 from app import wa_brain
-from app.story_desk import REVIEW, StoryDesk, keep_stories, restore_stories
+from app.story_desk import REVIEW, StoryDesk, keep_stories, plain_error, restore_stories
 from tests.test_whatsapp_brain import body, linked, replies, say
 
 
@@ -184,6 +184,35 @@ def test_a_failed_drawing_keeps_the_script_and_retry_draws_again(tmp_path, clock
     say(bot, "story retry")
     desk.work()
     assert desk.jobs()[0]["state"] == "done"
+
+
+class FlakyVideo(Steps):
+    """The video step crashes once (a bug in the part's script), then works."""
+
+    def __call__(self, args, limit):
+        if args[2] == "video" and "video" not in self.fail and not getattr(self, "crashed", False):
+            self.crashed = True
+            self.calls.append("video")
+            return 1, 'File "x/story/toys.py", line 498, in mix\r\nTypeError: \'float\' object is not iterable'
+        return super().__call__(args, limit)
+
+
+def test_a_bug_in_the_script_is_fixed_by_claude_and_the_drawing_goes_on(tmp_path, clock, project):
+    steps = FlakyVideo(project)
+    desk, bot, http = setup(tmp_path, clock, project, steps=steps)
+    say(bot, "next part")
+    desk.work()
+    desk.work()
+    job = desk.jobs()[0]
+    assert job["state"] == "done" and steps.calls.count("video") == 2
+    assert any(c.startswith("Agent HQ was drawing the video") and "TypeError" in c for c in desk.runner.calls)
+    assert any("Drawing hit a bug" in body(m) for m in replies(http))
+
+
+def test_a_blender_failure_is_told_in_one_plain_line():
+    raw = 'File "D:\\a\\app\\blender\\story\\toys.py", line 498, in mix\r\r\n    return tuple(...)\r\r\nTypeError: \'float\' object is not iterable'
+    assert plain_error(raw) == "TypeError: 'float' object is not iterable (toys.py line 498)"
+    assert plain_error("") == "no details"
 
 
 def test_claude_that_is_not_signed_in_is_explained_and_nothing_starts(tmp_path, clock, project):

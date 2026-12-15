@@ -495,6 +495,9 @@ def stand(c, f, x, y, face=0.0, t=0.0, hop=0.0, lean=0.0, look=0.0, nod=0.0, arm
 
 
 def mix(a, b, u):
+    """Blend two points (or two plain numbers) by u: 0 is a, 1 is b."""
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a + (b - a) * u
     return tuple(x + (y - x) * u for x, y in zip(a, b))
 
 
