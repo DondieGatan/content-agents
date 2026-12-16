@@ -89,6 +89,23 @@ def test_a_missing_scene_empty_words_and_missing_posting_text_are_caught(tmp_pat
     assert "no YouTube and TikTok text" in text
 
 
+def test_arabic_lines_must_match_the_sentences_and_pair_up_with_them(tmp_path):
+    ok = part(shots=("a",))
+    ok["shots"][0].update(text="One. Two!", text_ar=["واحد.", "اثنان!"])
+    series = make_series(tmp_path, [ok], {"part1.py": 'SHOTS = {"a": a}\n'})
+    assert series.problems() == []
+    assert story.arabic_lines(series.part(1)) == {"One.": "واحد.", "Two!": "اثنان!"}
+    ok["shots"][0]["text_ar"] = ["واحد."]
+    (tmp_path / "tale" / "series.json").write_text(json.dumps({"series": "tale", "voice": "am_adam", "parts": [ok]}, ensure_ascii=False), encoding="utf-8")
+    assert any("text_ar" in x for x in story.Series(str(tmp_path / "tale")).problems())
+
+
+def test_without_the_arabic_packages_captions_are_still_made():
+    assert story.arabic_shaper() is None or callable(story.arabic_shaper()[0])
+    with story.story_look({"One.": "واحد."}):
+        pass
+
+
 def test_part_lookup_and_numbering(tmp_path):
     s = make_series(tmp_path, [part(1), part(2)], {})
     assert s.part(2)["title"] == "Part 2"

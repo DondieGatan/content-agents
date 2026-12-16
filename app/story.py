@@ -88,6 +88,12 @@ class Series:
             found += [f"{tag}: impact '{n}' is not one of its shots" for n in p.get("impacts", []) if n not in names]
             if any(not (s.get("text") or "").strip() for s in p.get("shots", [])):
                 found.append(f"{tag} has a shot with no words")
+            for s in p.get("shots", []):
+                if s.get("text_ar") is not None:
+                    from .voiceover import sentences
+                    ar = s["text_ar"] if isinstance(s["text_ar"], list) else [s["text_ar"]]
+                    if len(ar) != len(sentences(s.get("text"))) or not all(isinstance(x, str) and x.strip() for x in ar):
+                        found.append(f"{tag}: shot '{s.get('shot')}' needs text_ar with one Arabic sentence for each sentence of its text")
             post = p.get("posting") or {}
             if not (post.get("youtube", {}).get("title") and post.get("tiktok", {}).get("caption")):
                 found.append(f"{tag} has no YouTube and TikTok text")
@@ -119,11 +125,43 @@ def still_frames(frames: int, at=STILLS_AT) -> list:
     return [max(1, min(frames, int(s * frames))) for s in at]
 
 
+ARABIC_FONTS = ("C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/tahomabd.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+
+
+def arabic_lines(part: dict) -> dict:
+    """{English sentence: Arabic sentence} for a part whose shots carry text_ar, so the video can show both."""
+    from .voiceover import sentences
+    out = {}
+    for s in part.get("shots", []):
+        ar = s.get("text_ar")
+        ar = [ar] if isinstance(ar, str) else (ar or [])
+        for en, a in zip(sentences(s.get("text")), ar):
+            out[" ".join(en.split())] = a.strip()
+    return out
+
+
+def arabic_shaper():
+    """A function that makes Arabic text drawable by Pillow (joined letters, right to left), or None when the two helper packages
+    (arabic-reshaper, python-bidi) or an Arabic font are missing: the video is then made with English captions only."""
+    try:
+        import arabic_reshaper
+        from bidi.algorithm import get_display
+        from PIL import ImageFont
+    except ImportError:
+        return None
+    path = next((f for f in ARABIC_FONTS if os.path.exists(f)), "")
+    if not path:
+        return None
+    return (lambda text: get_display(arabic_reshaper.reshape(text)), lambda size: ImageFont.truetype(path, size))
+
+
 @contextmanager
-def story_look():
+def story_look(arabic=None):
     """Captions low over the ground and the title under the channel name, for the length of one build; Montage's own look comes back after."""
     from PIL import Image, ImageDraw
     from . import montage
+    shaper = arabic_shaper() if arabic else None
 
     def low_captions(text, limit=160, top_at=None, below=0):
         img = Image.new("RGBA", (montage.W, montage.H), (0, 0, 0, 0))
@@ -143,6 +181,17 @@ def story_look():
         for i, line in enumerate(lines):
             draw.text(((montage.W - draw.textlength(line, font=font)) / 2, top + i * line_h), line, font=font, fill=(255, 255, 255, 255),
                       stroke_width=8, stroke_fill=(10, 10, 10, 255))
+        ar = shaper and (arabic or {}).get(" ".join(str(text).split()))
+        if ar:                                     # the same sentence in Arabic, in gold, just above the English
+            shape, ar_font = shaper
+            afont = ar_font(54)
+            alines = montage._wrap(draw, ar, afont, montage.W - 150)[:2]
+            a_h = int(54 * 1.3)
+            a_top = top - 14 - a_h * len(alines)
+            for i, line in enumerate(alines):
+                shown = shape(line)
+                draw.text(((montage.W - draw.textlength(shown, font=afont)) / 2, a_top + i * a_h), shown, font=afont, fill=(255, 214, 64, 255),
+                          stroke_width=7, stroke_fill=(10, 10, 10, 255))
         return img
 
     def title_under_handle(text, small=False):
@@ -242,7 +291,7 @@ class Storyteller:
                     raise StoryError("Could not make the clip of " + shot + ": " + enc.stderr.decode("utf-8", "replace")[-500:])
                 shutil.rmtree(folder, ignore_errors=True)
             clips.append(clip)
-        with story_look():
+        with story_look(arabic_lines(self.part)):
             report = montage.build([], [], self.video_path, os.path.join(self.work, "slides"), sound="cinematic",
                                    impacts=tuple(self.shots.index(n) for n in self.part.get("impacts", [])), voice=self.voice, captions="lines",
                                    clips=clips, title=self.part["title"])

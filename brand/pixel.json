@@ -18,7 +18,7 @@
     "guaranteed", "100% real", "not clickbait", "click the link"
   ],
   "time_zone": "Asia/Dubai",
-  "slots": ["12:00", "18:30", "20:00"],
+  "slots": ["19:30", "23:30"],
   "daily_cap": 3,
   "video": {
     "max_seconds": 60,
@@ -34,7 +34,7 @@
     "topics": ["roblox"]
   },
   "platforms": {
-    "tiktok": {"slots": ["12:30", "19:00"], "daily_cap": 2, "max_hashtags": 5},
-    "youtube": {"slots": ["17:00"], "daily_cap": 1, "category_id": "20"}
+    "tiktok": {"slots": ["19:30", "23:30"], "daily_cap": 2, "max_hashtags": 5},
+    "youtube": {"slots": ["21:00"], "daily_cap": 1, "category_id": "20"}
   }
 }

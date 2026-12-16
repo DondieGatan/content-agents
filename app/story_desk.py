@@ -50,6 +50,7 @@ CONTINUE_ASK = (
     "inside a wall; put the first shot's title cards at z about 2.6; keep emission strength at 0.9 or lower. Do not change earlier parts "
     "or world.py; if you need a new helper, add it at the end of night.py. If the owner's request says what should happen, follow it; "
     "otherwise decide yourself.\n"
+    "Growth rules (the channel has few followers, so every part must work for someone who has not seen the earlier ones):\n- Shot 1 starts with a hook in its first sentence, then ONE short sentence that tells a newcomer what has happened so far (\"Last time: ...\"), so nobody is lost. For part 1 just hook them.\n- The last shot ends with a question with exactly two answers the viewer can type in the comments (\"Would you open it, A or B?\"), and the very last sentence echoes the first sentence of the part, so the video loops when it replays.\n- In series.json, for every shot add \"text_ar\": the same sentences in natural Gulf-friendly Modern Standard Arabic, one Arabic sentence for each sentence of \"text\", same order, same count.\n- Posting text: the youtube description starts with a line that says new viewers should start with Part 1 (no link, no URL), then an Arabic line summarising the part, then the question. The tiktok caption holds the hook, the question, one Arabic line and at most 5 hashtags in all, one of them Arabic (for example #\u0642\u0635\u0635_\u0631\u0639\u0628). Never write a link.\n"
     "Finish with a short answer: the part's title and one sentence on what happens.")
 NEW_ASK = (
     "The owner wrote on WhatsApp:\n<<<{request}>>>\n\n"
@@ -58,7 +59,9 @@ NEW_ASK = (
     "(series, voice \"am_adam\", parts) holding part 1, a world.py and night.py copied from best_friend and changed for your own original "
     "characters and place, and part1.py. Same rules as the best_friend parts: 8 to 10 shots; 3 to 6 short sentences each; 60 to 80 seconds; "
     "one cue per sentence; end on a cliffhanger saying \"Follow for part 2\"; the first shot's cards at z about 2.6; emission 0.9 or lower; "
-    "nobody overlapping. Finish with the line SERIES: <name>, then the title and one sentence on what happens.")
+    "nobody overlapping. "
+    "Growth rules (the channel has few followers, so every part must work for someone who has not seen the earlier ones):\n- Shot 1 starts with a hook in its first sentence, then ONE short sentence that tells a newcomer what has happened so far (\"Last time: ...\"), so nobody is lost. For part 1 just hook them.\n- The last shot ends with a question with exactly two answers the viewer can type in the comments (\"Would you open it, A or B?\"), and the very last sentence echoes the first sentence of the part, so the video loops when it replays.\n- In series.json, for every shot add \"text_ar\": the same sentences in natural Gulf-friendly Modern Standard Arabic, one Arabic sentence for each sentence of \"text\", same order, same count.\n- Posting text: the youtube description starts with a line that says new viewers should start with Part 1 (no link, no URL), then an Arabic line summarising the part, then the question. The tiktok caption holds the hook, the question, one Arabic line and at most 5 hashtags in all, one of them Arabic (for example #\u0642\u0635\u0635_\u0631\u0639\u0628). Never write a link.\n"
+    "Finish with the line SERIES: <name>, then the title and one sentence on what happens.")
 FIX_ASK = ("Agent HQ checked what you wrote and it is not ready:\n{problems}\nFix it in the files (stories/{series}/series.json and part{number}.py) "
            "and answer in one line.")
 DRAW_FIX_ASK = ("Agent HQ was drawing the video of part {number} of `{series}` and Blender stopped with this error:\n{problem}\n"
