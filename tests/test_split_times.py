@@ -52,11 +52,10 @@ def test_youtube_now_and_tiktok_later_by_message_and_by_button(tmp_path, clock):
     assert where(first)["tiktok"]["scheduled_at"] > where(first)["youtube"]["scheduled_at"]
     assert any("YouTube is uploading now" in json.dumps(s) for s in http.sent)
 
-    # approving with one time offers YouTube now as a button, which leaves TikTok waiting
+    # approving with one time asks nothing more: both platforms are set, and no second button looks like another OK
     second = video()
+    sent = len(http.sent)
     say(f"approve {second} at {at.strftime('%I%p').lstrip('0').lower()}")
-    offer = http.sent[-1]["interactive"]["action"]["buttons"]
-    assert [x["reply"]["title"] for x in offer] == ["YouTube now", "Keep both"]
-    bot.handle(msg(type="interactive", interactive={"button_reply": {"id": offer[0]["reply"]["id"]}}))
-    pipeline.tick()
-    assert where(second)["youtube"]["status"] == "posted" and where(second)["tiktok"]["status"] == "scheduled"
+    replies = json.dumps(http.sent[sent:])
+    assert "nothing else to tap" in replies and "YouTube now" not in replies
+    assert {d["status"] for d in where(second).values()} == {"scheduled"}

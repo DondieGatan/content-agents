@@ -168,12 +168,13 @@ python -m app.backup restore agent-hq-backup.hqbackup --to restored
 ## Publish at a time you choose
 
 On a video that waits for your OK, set **Publish at** (a time in your zone) and then approve: it goes out at that moment, not
-before. On WhatsApp write `approve 14 at 6am`, `approve it tomorrow at 7:30pm` or `schedule 14 at 18:00` (the last sets the
-time and sends you the video to approve). YouTube is given the video early and publishes it itself; TikTok is sent from this
-computer at that time, so it must be on. If you approve after the time has passed, the video goes out the usual way.
+before. On WhatsApp write `approve 14 at 6am`, `approve it tomorrow at 7:30pm` or `schedule 14 at 18:00`. All of them approve
+the video and book it: naming a time is your OK, and nothing else is asked. YouTube is given the video early and publishes it
+itself; TikTok is sent from this computer at that time, so it must be on. If you approve after the time has passed, the video
+goes out the usual way.
 
 **YouTube now, TikTok later.** On WhatsApp write `14 youtube now, tiktok at 10pm`: a waiting video is approved, YouTube goes
-up at once and TikTok waits for its time. After approving with one time you also get a **YouTube now** button. For a video
+up at once and TikTok waits for its time. For a video
 YouTube already holds for later, `upload 14 to youtube` makes that same copy public at once (nothing is uploaded twice).
 
 ## Uploading, spacing and clean-up

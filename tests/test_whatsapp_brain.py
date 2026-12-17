@@ -353,13 +353,10 @@ def test_approve_at_a_time_from_whatsapp_and_lookouts_warnings(tmp_path, clock):
     hq["notifier"].check()
     say(bot, f"approve {pid} at 6")
     assert "am or pm" in body(http.sent[-1]) and store.get_post(pid)["status"] == "ready_for_approval"
-    # "schedule" sets the time and sends the card to approve, once
-    say(bot, f"schedule {pid} at 6am")
-    card = http.sent[-1]
-    assert card["type"] == "interactive" and "Approve and it goes up on" in body(card)
-    assert hq["notifier"].check() == 0 and store.get_post(pid)["status"] == "ready_for_approval"
-    say(bot, f"approve {pid} at 7:30pm")
+    # "schedule" with a time is the OK too: it is approved and booked, with no card or button left to tap
+    say(bot, f"schedule {pid} at 7:30pm")
     assert store.get_post(pid)["status"] == "scheduled" and "07:30 PM" in body(http.sent[-1])
+    assert http.sent[-1]["type"] == "text" and hq["notifier"].check() == 0
     at = {d["scheduled_at"] for d in store.deliveries_for(pid)}
     assert len(at) == 1
     from app.store import parse_iso

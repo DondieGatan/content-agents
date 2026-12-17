@@ -575,19 +575,16 @@ class WhatsAppBot:
         store.log("judge", pid, f"{'Approved' if action == 'approve' else 'Rejected' if action == 'reject' else 'Changes asked'} on WhatsApp")
         self._remember(wa_id, slug=slug, last_post=pid)
         goes = ("It is uploading now, and I'll tell you here where it ends up." if action == "approve" and post["kind"] == "video"
-                and pipeline.post_on_approve() else "It goes out on schedule (write *schedule* to see when).")
+                and pipeline.post_on_approve() else "It goes out by itself on schedule: nothing else to tap (write *schedule* to see when).")
         asked = pipeline.asked_time(post) if action == "approve" and post["kind"] == "video" else None
         first_now = (post.get("edit") or {}).get("now_first") if asked else None
         if asked:
-            goes = f"It is scheduled for {self._local(pipeline, asked)}. Keep the computer on until then."
+            goes = f"It is scheduled for {self._local(pipeline, asked)} and goes out by itself: nothing else to tap. Keep the computer on until then."
         if first_now:
             goes = f"YouTube is uploading now. TikTok goes up on {self._local(pipeline, asked)}: keep the computer on until then."
         self.text(wa_id, {"approve": f"✅ Approved: {post['title']}. {goes}",
                           "reject": f"❌ Rejected: {post['title']}.",
                           "revise": f"✏️ Sent to the team: \"{note[:120]}\". You'll get the new version here."}[action])
-        if asked and not first_now and {"youtube", "tiktok"} <= set(post["platforms"] or []):
-            self.buttons(wa_id, f"Want YouTube right away? TikTok would still go up at {self._local(pipeline, asked)}.",
-                         [(f"up|{slug}|{pid}|youtube", "YouTube now"), (f"cx|{slug}|{pid}", "Keep both")])
 
     # ---- understanding what people write ----
     def _ctx(self, wa_id):
@@ -760,7 +757,7 @@ class WhatsAppBot:
             self.text(wa_id, "TikTok is already out or already handed on, so its time was not changed.")
 
     def _do_publish_at(self, wa_id, user_id, ws, act):
-        """"approve 41 at 6am" books it for that moment; "schedule 41 at 6pm" sets the time and sends the card to approve."""
+        """"approve 41 at 6am" and "schedule 41 at 6pm" both approve the video and book it for that moment."""
         if not self._need(wa_id, user_id, ws, "approver"):
             return
         if act.get("hour") is None:
@@ -783,11 +780,7 @@ class WhatsAppBot:
             pipeline.set_publish_at(post["id"], when)
         except Exception as exc:
             return self.text(wa_id, f"Could not do that: {str(exc)[:200]}")
-        if act.get("verb") == "approve":
-            return self._act(wa_id, user_id, "approve", ws["slug"], post["id"])
-        post = store.get_post(post["id"])
-        if self.send_post(wa_id, ws["slug"], post):
-            hq["notifier"].mark(post)
+        return self._act(wa_id, user_id, "approve", ws["slug"], post["id"])      # naming a time is the OK: nothing left to tap
 
     def _do_approve(self, wa_id, user_id, ws, act):
         self._decide(wa_id, user_id, ws, act, "approve")

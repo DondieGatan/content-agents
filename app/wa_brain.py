@@ -17,7 +17,7 @@ HELP = (
     "• *what's waiting*: every video that needs your OK\n"
     "• *approve* / *reject* (the last video, or a number like *approve 14*)\n"
     "• *upload*, *upload 14*, *upload it to tiktok* / *youtube*: send it now\n"
-    "• *approve 14 at 6am* (or *tomorrow at 7:30pm*): it goes up then, not before\n"
+    "• *approve 14 at 6am* or *schedule 14 at 7:30pm*: approved now, it goes up by itself at that time\n"
     "• *14 youtube now, tiktok at 10pm*: YouTube goes up at once, TikTok waits for its time\n"
     "• *change ...*: e.g. *change the title to Rainy day hacks*\n"
     "• *make a video about ...*: Toon invents the characters and animates it, Echo voices it, then it comes here\n"
