@@ -372,6 +372,39 @@ def test_a_revoked_youtube_sign_in_is_marked_expired_and_reconnecting_clears_it(
     assert state(client)["platforms"]["youtube"]["problem"] == ""
 
 
+def _aged_youtube(app, days):
+    store, look = app.extensions["hq"]["store"], app.extensions["hq"]["lookout"]
+    data = store.get_connection("youtube")["data"]
+    store.save_connection("youtube", {**data, "connected_at": look.clock().timestamp() - days * 86400}, "Sample Cafe")
+    return store, look
+
+
+def test_youtube_remembers_when_it_was_connected_and_warns_before_googles_testing_limit(live):
+    app, client, http = live(youtube_routes())
+    connect(client, "youtube")
+    assert isinstance(app.extensions["hq"]["store"].get_connection("youtube")["data"]["connected_at"], float)
+    warn = lambda look: [f["text"] for f in look.inspect()["findings"] if "days old" in f["text"]]
+    store, look = _aged_youtube(app, 2)
+    assert warn(look) == []                                         # fresh: nothing to say
+    store, look = _aged_youtube(app, 5.5)
+    said = warn(look)
+    assert said and "Testing mode" in said[0] and "Publish app" in said[0]
+    store, look = _aged_youtube(app, 8)                             # it outlived the limit: the app is published, so stay quiet
+    assert warn(look) == []
+
+
+def test_an_expiry_at_the_seven_day_mark_names_the_testing_limit(live):
+    app, client, http = live(youtube_routes())
+    connect(client, "youtube")
+    store, look = _aged_youtube(app, 7.1)
+    store.set_connection_problem("youtube", "invalid_grant")
+    text = " ".join(f["text"] for f in look.inspect()["findings"])
+    assert "sign-in has expired" in text and "Publish app" in text
+    store, look = _aged_youtube(app, 2)                              # an early loss has another cause: no wrong advice
+    store.set_connection_problem("youtube", "invalid_grant")
+    assert "Publish app" not in " ".join(f["text"] for f in look.inspect()["findings"])
+
+
 def test_a_busy_google_is_not_a_lost_sign_in(live):
     busy = [("oauth2.googleapis.com/token", lambda m, u, k: Resp(503, {"error": {"code": 503, "message": "try later"}})
              if k["data"]["grant_type"] == "refresh_token" else None)] + youtube_routes()

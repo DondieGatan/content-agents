@@ -27,6 +27,9 @@ EVERY = timedelta(minutes=10)       # the platforms are not asked more often tha
 LOW_DISK = 3 * 1024 ** 3
 STALE_BACKUP = timedelta(hours=36)
 TOLD_LIMIT = 200
+TESTING_DAYS = 7                    # Google ends the sign-in of an app still in "Testing" after this many days
+TESTING_HINT = ("Fix for good: in Google Cloud open Google Auth Platform, Audience, press Publish app, then Disconnect and Connect YouTube "
+                "again. Until then, reconnecting under Platforms restarts the 7 days.")
 
 
 def on_battery() -> bool:
@@ -76,6 +79,13 @@ class Lookout:
         except (PostError, KeyError, ValueError) as exc:
             return f"{PLATFORMS[platform]} would refuse it: {str(exc)[:160]}"
         return ""
+
+    @staticmethod
+    def _signin_days(platform, conn, now):
+        """How many days ago YouTube was connected (None when unknown or not YouTube). A sign-in that outlives the limit shows the
+        Google app is published, and the warning then never appears again."""
+        stamp = conn["data"].get("connected_at") if platform == "youtube" else None
+        return (now.timestamp() - float(stamp)) / 86400 if isinstance(stamp, (int, float)) else None
 
     def _free(self):
         """Free space where the videos are kept, or None when it cannot be read. Before the first upload the folder is not there yet."""
@@ -130,9 +140,15 @@ class Lookout:
                     continue
                 if platform not in accounts and platform == "youtube":
                     accounts[platform] = self._account(platform)      # asks Google only when the hour-long pass has run out
+                age = self._signin_days(platform, conn, now)
                 if self.store.connection_problem(platform):
+                    hint = " " + TESTING_HINT if age is not None and TESTING_DAYS - 1 <= age <= TESTING_DAYS + 1 else ""
                     find(f"signin:{platform}:{conn['updated_at']}",
-                         f"The {PLATFORMS[platform]} sign-in has expired. Press Disconnect, then Connect it again under Platforms.")
+                         f"The {PLATFORMS[platform]} sign-in has expired. Press Disconnect, then Connect it again under Platforms." + hint)
+                elif age is not None and TESTING_DAYS - 2 <= age < TESTING_DAYS:
+                    find(f"signin_age:{platform}:{conn['data'].get('connected_at')}",
+                         f"The YouTube sign-in is {age:.0f} days old. While the Google app is in Testing mode Google ends it after {TESTING_DAYS} days "
+                         "and uploads stop. " + TESTING_HINT)
             if due and self.battery():
                 find(f"battery:{iso(min(due))}", f"The computer is on battery and has an upload at {self._when(min(due))}: plug it in.")
             for post in self.store.posts_in(("ready_for_approval",)):

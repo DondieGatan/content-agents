@@ -138,7 +138,8 @@ class YouTube:
         if not tok.get("refresh_token"):
             raise PostError("Google did not give a long-lived permission. Remove the app's access in your Google account and connect again.")
         data = {"refresh_token": tok["refresh_token"], "access_token": tok.get("access_token", ""),
-                "expires_at": self.clock() + int(tok.get("expires_in", 3600)) - 60}
+                "expires_at": self.clock() + int(tok.get("expires_in", 3600)) - 60,
+                "connected_at": self.clock()}      # kept across token renewals: Lookout warns before Google's 7-day Testing limit
         name = ""
         ch = self.http.get(YT_CHANNELS, params={"part": "snippet", "mine": "true"},
                            headers={"Authorization": f"Bearer {data['access_token']}"}, timeout=15)
