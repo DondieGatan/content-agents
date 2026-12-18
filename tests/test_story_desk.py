@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 from app import wa_brain
-from app.story_desk import REVIEW, StoryDesk, keep_stories, plain_error, restore_stories
+from app.story_desk import REVIEW, StoryDesk, effort_flag, keep_stories, plain_error, restore_stories, story_so_far
 from tests.test_whatsapp_brain import body, linked, replies, say
 
 
@@ -29,8 +29,8 @@ def project(tmp_path):
 class FakeClaude:
     """Writes part 3 the way Claude would: an entry in series.json and a scene file."""
 
-    def __init__(self, root, mess=None):
-        self.root, self.calls, self.problem, self.locked, self.mess = root, [], "", (), mess
+    def __init__(self, root, mess=None, new_file=False):
+        self.root, self.calls, self.problem, self.locked, self.mess, self.new_file = root, [], "", (), mess, new_file
         self.review_answer = "OK, nothing overlaps."
 
     def ready(self):
@@ -39,6 +39,10 @@ class FakeClaude:
     def __call__(self, prompt, apply, session=""):
         self.calls.append(prompt)
         folder = self.root / "stories" / "best_friend"
+        if prompt.startswith("The owner wrote") and self.new_file:       # the way the short prompt asks: series.json is never opened
+            (folder / "new_part.json").write_text(json.dumps(part_entry(3)), encoding="utf-8")
+            (folder / "part3.py").write_text("SHOTS = {'a': a}\n", encoding="utf-8")
+            return "PART 3: x. Jay wins.", "session-1"
         if prompt.startswith("The owner wrote"):
             data = json.loads((folder / "series.json").read_text(encoding="utf-8"))
             data["parts"].append(part_entry(3))
@@ -286,3 +290,56 @@ def test_the_story_runner_can_only_write_inside_stories():
     deny = json.loads(cmd[cmd.index("--settings") + 1])["permissions"]["deny"]
     assert "Edit(./stories/best_friend/part1.py)" in deny and "Read(./.env)" in deny and "Read(./data/**)" in deny
     assert cmd[cmd.index("--permission-mode") + 1] == "dontAsk"
+
+
+# ---- fewer tokens: a thinking-effort setting and a short story-so-far instead of the whole series.json -------------------------------
+def test_story_effort_defaults_to_medium_and_can_be_changed_or_switched_off(monkeypatch):
+    monkeypatch.delenv("STORY_EFFORT", raising=False)
+    assert effort_flag() == ["--effort", "medium"]
+    monkeypatch.setenv("STORY_EFFORT", "LOW")
+    assert effort_flag() == ["--effort", "low"]
+    for off in ("off", "", "fast", "none"):
+        monkeypatch.setenv("STORY_EFFORT", off)
+        assert effort_flag() == []                                       # Claude Code's own default is left alone
+
+
+def test_the_story_so_far_is_short_and_keeps_the_last_part_whole(tmp_path):
+    folder = tmp_path / "s"
+    folder.mkdir()
+    parts = [{**part_entry(n), "brief": f"what happened in part {n} " + "x" * 900} for n in range(1, 9)]
+    (folder / "series.json").write_text(json.dumps({"series": "s", "voice": "v", "parts": parts}), encoding="utf-8")
+    story_so_far(folder)
+    text = (folder / "story_so_far.md").read_text(encoding="utf-8")
+    assert "Part 1 (PART 1: x): what happened in part 1" in text and "Part 7 (" in text
+    assert text.count("x" * 900) == 1 and text.count("x" * 401) == 2     # earlier parts are cut short: only the last one is whole
+    assert "## Part 8, the last one, in full" in text and '"post_title": "Part 8: x"' in text
+    assert len(text) < len((folder / "series.json").read_text(encoding="utf-8")) * 0.6
+
+
+def test_claude_writes_the_entry_to_its_own_file_and_never_has_to_open_series_json(tmp_path, clock, project):
+    desk, bot, http = setup(tmp_path, clock, project, claude=FakeClaude(project, new_file=True))
+    say(bot, "make the next part of the story")
+    desk.work()
+    folder = project / "stories" / "best_friend"
+    prompt = desk.runner.calls[0]
+    assert "story_so_far.md" in prompt and "Do NOT open series.json" in prompt and "new_part.json" in prompt
+    assert (folder / "story_so_far.md").is_file()
+    assert series_parts(project) == [1, 2, 3] and desk.jobs()[0]["state"] == "written"
+    assert not (folder / "new_part.json").exists()                       # merged, then removed
+    desk.work()
+    assert desk.jobs()[0]["state"] == "done"
+
+
+def test_a_broken_new_part_file_fails_the_job_and_puts_everything_back(tmp_path, clock, project):
+    class Broken(FakeClaude):
+        def __call__(self, prompt, apply, session=""):
+            out = super().__call__(prompt, apply, session)
+            if prompt.startswith("The owner wrote"):
+                (self.root / "stories" / "best_friend" / "new_part.json").write_text("{not json", encoding="utf-8")
+            return out
+
+    desk, bot, http = setup(tmp_path, clock, project, claude=Broken(project, new_file=True))
+    say(bot, "make the next part of the story")
+    desk.work()
+    assert desk.jobs()[0]["state"] == "failed" and "not valid JSON" in desk.jobs()[0]["error"]
+    assert series_parts(project) == [1, 2] and not (project / "stories" / "best_friend" / "part3.py").exists()

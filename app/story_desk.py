@@ -22,6 +22,8 @@ from .dev_desk import DENY, EVERY, NO_WINDOW, ClaudeCode, DeskError, find_claude
 from .story import ROOT as STORY_ROOT, Series, StoryError
 
 KEEP_JOBS = 20
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+BRIEF_CHARS = 400                           # how much of each earlier part's summary the short story-so-far keeps
 FIX_ROUNDS = 2
 DRAW_FIXES = 1                              # when drawing the video hits a bug in the script, Claude gets this many tries to fix it
 WRITE_LIMIT = 25 * 60                       # Claude Code's own limit for one answer (dev_desk.APPLY_LIMIT)
@@ -38,10 +40,12 @@ RULES = (
 )
 CONTINUE_ASK = (
     "The owner wrote on WhatsApp:\n<<<{request}>>>\n\n"
-    "Write part {number} of the series `{series}`. Read .claude/agents/storyteller.md, then stories/{series}/series.json (the story so far, "
-    "and how part {previous} ended), stories/{series}/part{previous}.py and night.py as your model, and app/blender/story/ for the helpers.\n"
+    "Write part {number} of the series `{series}`. Read .claude/agents/storyteller.md, then stories/{series}/story_so_far.md (the story so far, "
+    "how part {previous} ended, and one whole entry to copy the shape from), stories/{series}/part{previous}.py and night.py as your model, "
+    "and app/blender/story/ for the helpers. Do NOT open series.json: it is long and Agent HQ keeps it up to date for you.\n"
     "Do exactly this:\n"
-    "1. Add part {number} to stories/{series}/series.json: part, title (like \"PART {number}: ...\"), post_title, scene \"part{number}.py\", "
+    "1. Write part {number}'s entry as ONE JSON object in a new file stories/{series}/new_part.json (Agent HQ adds it to series.json): "
+    "part, title (like \"PART {number}: ...\"), post_title, scene \"part{number}.py\", "
     "impacts (shots with a bang), brief, shots (each with shot and text) and posting (youtube title and description, tiktok caption).\n"
     "2. Write stories/{series}/part{number}.py. Begin it the way part {previous}.py begins, and end with SHOTS = {{...}} listing every shot.\n"
     "Rules: 8 to 10 shots; each shot's text is 3 to 6 short sentences (about 7 seconds); the whole part runs 60 to 80 seconds. A shot's "
@@ -62,7 +66,7 @@ NEW_ASK = (
     "nobody overlapping. "
     "Growth rules (the channel has few followers, so every part must work for someone who has not seen the earlier ones):\n- Shot 1 starts with a hook in its first sentence, then ONE short sentence that tells a newcomer what has happened so far (\"Last time: ...\"), so nobody is lost. For part 1 just hook them.\n- The last shot ends with a question with exactly two answers the viewer can type in the comments (\"Would you open it, A or B?\"), and the very last sentence echoes the first sentence of the part, so the video loops when it replays.\n- In series.json, for every shot add \"text_ar\": the same sentences in natural Gulf-friendly Modern Standard Arabic, one Arabic sentence for each sentence of \"text\", same order, same count.\n- Posting text: the youtube description starts with a line that says new viewers should start with Part 1 (no link, no URL), then an Arabic line summarising the part, then the question. The tiktok caption holds the hook, the question, one Arabic line and at most 5 hashtags in all, one of them Arabic (for example #\u0642\u0635\u0635_\u0631\u0639\u0628). Never write a link.\n"
     "Finish with the line SERIES: <name>, then the title and one sentence on what happens.")
-FIX_ASK = ("Agent HQ checked what you wrote and it is not ready:\n{problems}\nFix it in the files (stories/{series}/series.json and part{number}.py) "
+FIX_ASK = ("Agent HQ checked what you wrote and it is not ready:\n{problems}\nFix it in the files ({entry} and stories/{series}/part{number}.py) "
            "and answer in one line.")
 DRAW_FIX_ASK = ("Agent HQ was drawing the video of part {number} of `{series}` and Blender stopped with this error:\n{problem}\n"
                 "Find the cause in stories/{series}/part{number}.py (for example a number given where a position (x, y, z) is expected, or the other way round) "
@@ -73,6 +77,30 @@ REVIEW_ASK = (
     "overlap or hide another character, stand inside a wall or float, every title card must be fully inside the frame and readable, "
     "and each shot should show what its words say. If something is wrong, fix it in stories/{series}/part{number}.py (change positions, "
     "sizes, timings; keep the sentence cue counts). If all of it is fine, change nothing. Answer with one line: FIXED or OK, then what you saw.")
+
+
+def effort_flag(value=None):
+    """["--effort", level] from STORY_EFFORT in .env (default medium: a story part does not need the deepest thinking, and thinking is
+    most of what it costs). "off", empty or an unknown word leaves Claude Code's own default."""
+    level = (os.environ.get("STORY_EFFORT", "medium") if value is None else value).strip().lower()
+    return ["--effort", level] if level in EFFORTS else []
+
+
+def story_so_far(series_dir):
+    """A short stand-in for the whole series.json, which grows with every part and was re-read by every Claude call: one line per earlier
+    part, and the last part in full (how it ended, and the shape a new entry must have). Rewritten before each part is written."""
+    series_dir = Path(series_dir)
+    data = json.loads((series_dir / "series.json").read_text(encoding="utf-8"))
+    parts = sorted(data.get("parts", []), key=lambda p: p["part"])
+    lines = [f"# {data.get('series', series_dir.name)}: the story so far", "",
+             "Made by Agent HQ for you to read instead of series.json. Do not edit it.", ""]
+    for p in parts[:-1]:
+        lines.append(f"- Part {p['part']} ({p.get('title', '')}): {str(p.get('brief', ''))[:BRIEF_CHARS]}")
+    if parts:
+        lines += ["", f"## Part {parts[-1]['part']}, the last one, in full", "",
+                  "Its last shots show where the story stands. A new entry has the same fields.", "", "```json",
+                  json.dumps(parts[-1], indent=1, ensure_ascii=False), "```"]
+    (series_dir / "story_so_far.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
 class StoryClaude(ClaudeCode):
@@ -86,7 +114,7 @@ class StoryClaude(ClaudeCode):
         allowed = "Read,Grep,Glob,Edit(./stories/**),Write(./stories/**)"
         deny = list(DENY) + [f"Edit(./stories/{name})" for name in self.locked]
         cmd = [find_claude() or "claude", "-p", "--output-format", "json", "--model", os.environ.get("STORY_MODEL") or os.environ.get("DEV_MODEL", "sonnet"),
-               "--restricted", "--strict-mcp-config", "--tools", "Read,Grep,Glob,Edit,Write", "--allowedTools", allowed,
+               *effort_flag(), "--restricted", "--strict-mcp-config", "--tools", "Read,Grep,Glob,Edit,Write", "--allowedTools", allowed,
                "--permission-mode", "dontAsk", "--permission-prompts", "none",
                "--settings", json.dumps({"permissions": {"deny": deny}}), "--append-system-prompt", RULES]
         return cmd + (["--resume", session] if session else [])
@@ -308,6 +336,7 @@ class StoryDesk:
             now = Series.named(series, str(self.stories))
             number = now.next_number()
             self.runner.locked = tuple(f"{series}/part{p['part']}.py" for p in now.parts) + (f"{series}/world.py",)
+            story_so_far(self.stories / series)
             prompt = CONTINUE_ASK.format(request=job["request"], series=series, number=number, previous=number - 1, next_number=number + 1)
         else:
             number = 1
@@ -323,11 +352,29 @@ class StoryDesk:
                 raise DeskError("Claude did not make a new series folder.")
             job["series"] = series
         job.update(number=number, session=session)
+        self._take_entry(series, number)
         self._keep_old_parts(series, number, before.get(series))
         self._get_ready(job, session)
+        (self.stories / series / "new_part.json").unlink(missing_ok=True)
         title = Series.named(series, str(self.stories)).part(number)["title"]
         job["state"] = "written"
         self._say(job, f"🎬 {title} is written. {re.sub(r'(?im)^.*SERIES:.*$', '', answer).strip()[:300]}\nNow drawing a preview to check it, then the video.")
+
+    def _take_entry(self, series, number):
+        """Claude wrote the new part's entry in its own small file so it never had to read the long series.json: add it there."""
+        new = self.stories / series / "new_part.json"
+        if not new.is_file():
+            return                                  # an older way: Claude edited series.json itself
+        path = self.stories / series / "series.json"
+        try:
+            entry, data = json.loads(new.read_text(encoding="utf-8")), json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise DeskError(f"new_part.json or series.json is not valid JSON ({str(exc)[:80]}).") from None
+        if not isinstance(entry, dict) or entry.get("part", number) != number:
+            raise DeskError(f"new_part.json must be one entry for part {number}.")
+        entry["part"] = number
+        data["parts"] = sorted([p for p in data["parts"] if p["part"] != number] + [entry], key=lambda p: p["part"])
+        path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 
     def _keep_old_parts(self, series, number, old):
         """Earlier parts have been seen by viewers: whatever Claude did to their entries in series.json is undone."""
@@ -349,8 +396,10 @@ class StoryDesk:
                 return
             if attempt == FIX_ROUNDS:
                 raise DeskError("it is not ready after two fixes: " + out.replace("\n", " ")[:250])
-            _, session = self.runner(FIX_ASK.format(problems=out[:1500], series=series, number=number), True, session)
+            entry = f"stories/{series}/" + ("new_part.json" if (self.stories / series / "new_part.json").is_file() else "series.json")
+            _, session = self.runner(FIX_ASK.format(problems=out[:1500], series=series, number=number, entry=entry), True, session)
             job["session"] = session
+            self._take_entry(series, number)
 
     # ---- step 2: Agent HQ draws it ----
     def _draw(self, job):

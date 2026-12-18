@@ -369,7 +369,7 @@ only) and Claude Code on your computer does the work of a story part, so you do 
 
 `story` shows where it is, `story retry` draws it again if the drawing failed (the script is kept), `story cancel` drops a request that has not
 started. The new files are left uncommitted. It needs your computer on and Claude Code signed in with your Claude subscription (the same
-one-time sign-in as *Suggestions on WhatsApp*, above). `STORY_MODEL` in `.env` picks the model (default: the same as `DEV_MODEL`, `sonnet`).
+one-time sign-in as *Suggestions on WhatsApp*, above). `STORY_MODEL` in `.env` picks the model (default: the same as `DEV_MODEL`, `sonnet`). `STORY_EFFORT` sets how hard it thinks (`low`, `medium`, `high`, `xhigh`, `max`; default `medium`; `off` leaves Claude Code's own default). Lower effort and a shorter reading list keep a part cheap on your Claude plan: Claude reads a short `story_so_far.md` that Agent HQ writes (one line per earlier part and the last part in full) instead of the whole `series.json`, and writes the new part's entry to `new_part.json`, which Agent HQ then adds to `series.json` itself.
 
 ## Security
 
