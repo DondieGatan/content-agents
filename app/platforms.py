@@ -21,7 +21,7 @@ import requests
 
 from .poster import AuthExpired, PostError, WebhookPoster
 
-PLATFORMS = {"tiktok": "TikTok", "youtube": "YouTube Shorts"}
+PLATFORMS = {"tiktok": "TikTok", "youtube": "YouTube Shorts", "facebook": "Facebook"}
 
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
@@ -109,6 +109,28 @@ class WebhookVideo:
 
 
 # ---- YouTube -----------------------------------------------------------------------------------------------------------------
+class BufferChannel:
+    """A platform that has no app connection of its own and goes through the owner's Buffer key (Facebook). It is the poster the
+    pipeline asks for that platform: ready once Buffer has a channel for it, and everything else is Buffer's."""
+    name = "buffer"
+    configured = False          # nothing to connect here: the key is pasted under Platforms (Buffer)
+    redirect_uri = privacy = ""
+
+    def __init__(self, buffer, service):
+        self.buffer, self.service = buffer, service
+
+    def ready(self) -> bool:
+        return self.buffer.has(self.service)
+
+    def post(self, post, platform, brand, files, publish_at=None) -> str:
+        return self.buffer.post(post, platform, brand, files)
+
+    def __getattr__(self, item):        # saved(), _gql() and the rest are Buffer's
+        if item.startswith("__"):
+            raise AttributeError(item)
+        return getattr(self.buffer, item)
+
+
 class YouTube:
     key = "youtube"
 

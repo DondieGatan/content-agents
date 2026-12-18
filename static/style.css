@@ -720,3 +720,9 @@ details.prompts[open] summary { margin-bottom: 8px; }
 .trendlist li { display: grid; gap: 2px; justify-items: start; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow-wrap: anywhere; font-size: 0.88rem; }
 .trendlist a { color: inherit; }
 .promptlist pre { white-space: pre-wrap; word-break: break-word; font: 500 0.8rem/1.45 var(--font); color: var(--dim); margin: 6px 0 0; }
+
+/* the Get started checklist on the Platforms panel */
+.setupcheck { margin-bottom: 12px; }
+.setuplist { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.setuplist li { line-height: 1.4; }
+.setuplist li.done span:last-child { opacity: .7; }

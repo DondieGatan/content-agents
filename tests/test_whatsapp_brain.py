@@ -284,7 +284,7 @@ def test_upload_is_its_own_command_and_a_bare_post_it_still_approves():
     assert of("please publish video 7 everywhere") == {"do": "upload", "post": 7, "sure": True, "platform": None}
     assert of("post it")["do"] == "approve" and of("publish")["do"] == "approve"
     assert of("send me the videos")["do"] == "waiting"
-    guessed = wa_brain.check_ai({"do": "upload", "post": 3, "platform": "facebook"}, {"posts": [{"id": 3}]})
+    guessed = wa_brain.check_ai({"do": "upload", "post": 3, "platform": "instagram"}, {"posts": [{"id": 3}]})
     assert guessed == {"do": "upload", "post": 3, "sure": False, "platform": None}
 
 

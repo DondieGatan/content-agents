@@ -35,6 +35,7 @@
   },
   "platforms": {
     "tiktok": {"slots": ["19:30", "23:30"], "daily_cap": 2, "max_hashtags": 5},
-    "youtube": {"slots": ["21:00"], "daily_cap": 1, "category_id": "20"}
+    "youtube": {"slots": ["21:00"], "daily_cap": 1, "category_id": "20"},
+    "facebook": {"slots": ["20:30"], "daily_cap": 1, "max_hashtags": 5}
   }
 }

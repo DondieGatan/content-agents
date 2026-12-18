@@ -406,7 +406,9 @@ What only you can do:
 * Once a day the team reads each YouTube video's views, likes and comments. Two days after a video goes out it is judged against
   your usual views: a **hit** (1.5x or more) or a **flop** (half or less) teaches the Learning screen twice as much as an approval.
 
-## Posting videos to TikTok and YouTube
+## Posting videos to TikTok, YouTube and Facebook
+
+New here? [SETUP.md](SETUP.md) is the short step-by-step guide, and the **Get started** card on the Platforms screen shows what is left to connect.
 
 `VIDEO_POSTING` chooses how: `dry-run` (default), `webhook` (your n8n/Make/Zapier flow, signed with `X-Signature`), or `live` (the official
 APIs). For `live`, each account is connected once with the **Connect** button on the dashboard (OAuth); the tokens stay in the local
@@ -424,7 +426,7 @@ database and never appear in responses or logs.
   account owner), which is the default here (`TIKTOK_PRIVACY`). Public posting needs TikTok's audit, whose rules also cover how the
   posting screen must look.
 
-### TikTok with the caption, through Buffer (free)
+### TikTok and Facebook, through Buffer (free)
 
 TikTok's own connection can only leave a draft without a caption (or post privately) until TikTok reviews the app. Buffer's TikTok
 connection is reviewed, so with `VIDEO_POSTING=live` an approved video can go out public, with its caption and hashtags, by itself:
@@ -432,6 +434,8 @@ connection is reviewed, so with `VIDEO_POSTING=live` an approved video can go ou
 1. Make a free account at buffer.com, verify the email, and connect your TikTok as a channel.
 2. In Buffer open Settings, API (publish.buffer.com/settings/api) and create a key with all its permissions.
 3. In Agent HQ, under Platforms, TikTok, open the Buffer guide and paste the key. It stays in the local database.
+
+**Facebook** goes the same way: connect your Facebook *Page* in Buffer and the same key carries it (Agent HQ has no Facebook app connection of its own, because Meta only lets a reviewed app post to a Page). Press *Check again* on the Facebook card if you connect the Page after saving the key. A video up to 90 seconds is posted as a Reel, a longer one as a normal video post. It uses the TikTok caption (written once, editable on its own) and has its own slots and daily cap (`platforms.facebook` in the brand file). Tick Facebook in *Post it to* when you make a video; it is off by default. On WhatsApp, *upload 14 to facebook* sends it now.
 
 Agent HQ uploads the video file to Buffer and asks it to publish at once (or at the post's own time), then follows it until TikTok has
 it, and says so on WhatsApp. Once Buffer has a video, rejecting it here cannot stop it. Buffer disconnected: TikTok goes back to the

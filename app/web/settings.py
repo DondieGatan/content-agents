@@ -24,6 +24,8 @@ def register(app, c):
     def save_platform_keys(platform):
         if platform not in PLATFORMS:
             abort(404)
+        if platform == "facebook":
+            raise ValueError("Facebook has no app keys: it goes through Buffer. Paste your Buffer API key on its card instead.")
         body = request.get_json(silent=True) or {}
         key_id, secret = check_keys(platform, body.get("id", ""), body.get("secret", ""))
         keys = store.get_setting("platform_keys", {}) or {}
@@ -33,18 +35,28 @@ def register(app, c):
         store.log("postie", None, f"Owner added the {PLATFORMS[platform]} app keys")
         return jsonify(ok=True, configured=clients[platform].configured)
 
+    # one Buffer key carries TikTok and Facebook: /api/buffer is the neutral address, the tiktok ones are kept for the older page
+    @app.post("/api/buffer")
     @app.post("/api/platforms/tiktok/buffer")
     @guarded
     def connect_buffer():
-        name = buffer.connect((request.get_json(silent=True) or {}).get("key", ""))
-        store.log("postie", None, f"TikTok now goes through Buffer ({name}): public, with the caption and hashtags")
+        names = buffer.connect((request.get_json(silent=True) or {}).get("key", ""))
+        store.log("postie", None, f"Buffer connected ({names}): videos go out public, with the caption and hashtags")
         return jsonify(buffer.status())
 
+    @app.post("/api/buffer/refresh")
+    @guarded
+    def refresh_buffer():
+        names = buffer.refresh()
+        store.log("postie", None, f"Buffer checked again: {names}")
+        return jsonify(buffer.status())
+
+    @app.post("/api/buffer/remove")
     @app.post("/api/platforms/tiktok/buffer/remove")
     @guarded
     def remove_buffer():
         buffer.forget()
-        store.log("postie", None, "Buffer disconnected: TikTok goes through the TikTok app connection again")
+        store.log("postie", None, "Buffer disconnected: TikTok goes through the TikTok app connection again, Facebook stops")
         return jsonify(buffer.status())
 
     @app.post("/api/settings/upload_gap")

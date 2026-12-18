@@ -75,7 +75,8 @@ def register(app, c):
                               "problem": store.connection_problem(key) if conn else "",
                               "configured": clients[key].configured, "paused": paused.get(key, ""),
                               "mode": mode, "redirect_uri": clients[key].redirect_uri, "privacy": clients[key].privacy}
-        platforms["tiktok"]["buffer"] = buffer.status()
+        platforms["tiktok"]["buffer"] = buffer.status("tiktok")
+        platforms["facebook"]["buffer"] = buffer.status("facebook")        # Facebook has no sign-in of its own: only Buffer carries it
         return jsonify(
             brand={"name": brand["name"], "handle": brand["handle"], "slots": brand["slots"], "daily_cap": brand["daily_cap"],
                    "max_seconds": brand.get("video", {}).get("max_seconds", 60),

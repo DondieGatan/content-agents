@@ -205,7 +205,19 @@ class Scout:
         self.local = local          # the backup writer on this computer, or None
 
     def write(self, title, brief, platforms, notes=None, issues=None) -> tuple:
-        """({platform: fields}, source): 'ai', 'mixed' or 'template', and 'local' or 'local-mixed' for this computer's model."""
+        """({platform: fields}, source): 'ai', 'mixed' or 'template', and 'local' or 'local-mixed' for this computer's model.
+        A Facebook post uses the same kind of caption as TikTok (a hook, one question, the call to action, a few hashtags): it is
+        written once as the TikTok caption, then kept as the Facebook caption too, which the owner can still edit on its own."""
+        wanted = list(platforms)
+        if "facebook" not in wanted:
+            return self._write(title, brief, wanted, notes, issues)
+        out, source = self._write(title, brief, [p for p in wanted if p != "facebook"] + ([] if "tiktok" in wanted else ["tiktok"]), notes, issues)
+        out["facebook"] = {"caption": out["tiktok"]["caption"]}
+        if "tiktok" not in wanted:
+            out.pop("tiktok")
+        return out, source
+
+    def _write(self, title, brief, platforms, notes=None, issues=None) -> tuple:
         base = template(self.brand, title, brief, platforms)
         words = keywords(self.brand, title, brief)
         system, prompt = build_prompt(self.brand, title, brief, platforms, notes or [], issues or [], words)
@@ -282,4 +294,8 @@ def review_seo(seo: dict, brand: dict) -> list:
     if tt is not None:
         cap = brand.get("platforms", {}).get("tiktok", {}).get("max_hashtags", 5)
         add("tiktok", "caption", review(tt.get("caption", ""), dict(brand, max_chars=TIKTOK_MAX, max_hashtags=cap)))
+    fb = seo.get("facebook")
+    if fb is not None:
+        cap = brand.get("platforms", {}).get("facebook", {}).get("max_hashtags", 5)
+        add("facebook", "caption", review(fb.get("caption", ""), dict(brand, max_chars=TIKTOK_MAX, max_hashtags=cap)))
     return issues

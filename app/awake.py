@@ -30,12 +30,13 @@ class Awake:
         now = self.clock()
         if self.store.posts_in(WORKING):
             return "a video is being made"
-        for platform in ("tiktok", "youtube"):
+        for platform in ("tiktok", "youtube", "facebook"):
             for d in self.store.platform_deliveries(platform):
                 if d["status"] != "scheduled" or not d["scheduled_at"] or self.pipeline.by_hand(platform):
                     continue          # sent already, held by YouTube or Buffer, or the owner posts it by hand
                 if parse_iso(d["scheduled_at"]) - now <= AHEAD:
-                    return f"an upload to {'TikTok' if platform == 'tiktok' else 'YouTube'} is due soon (#{d['post_id']})"
+                    name = {"tiktok": "TikTok", "facebook": "Facebook"}.get(platform, "YouTube")
+                    return f"an upload to {name} is due soon (#{d['post_id']})"
         return ""
 
     def keep(self) -> bool:

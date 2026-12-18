@@ -11,7 +11,8 @@ const LABEL = {
   reviewing: "reviewing", ready_for_approval: "needs your OK", blocked: "needs you", scheduled: "scheduled", posted: "done ✓",
   failed: "failed", rejected: "rejected",
 };
-const PLAT = { tiktok: "TikTok", youtube: "YouTube Shorts" };
+const ORDER = ["tiktok", "youtube", "facebook"];     // the cards in this order (the server sends them sorted by name)
+const PLAT = { tiktok: "TikTok", youtube: "YouTube Shorts", facebook: "Facebook" };
 // dates are shown in the owner's time zone (chosen in "When posts go out"); the browser knows every zone by name
 let zoneName = "Asia/Manila", zoneShort = "Manila";
 const fmt = (zone) => new Intl.DateTimeFormat("en-GB", { timeZone: zone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
@@ -354,7 +355,7 @@ const SETUP = {
     portal: ["Google Cloud console", "https://console.cloud.google.com/apis/library/youtube.googleapis.com"],
     steps: [
       "Create a project (or pick one) and enable YouTube Data API v3.",
-      "OAuth consent screen: choose External and add your own Google account as a test user.",
+      "OAuth consent screen: choose External, fill in the app name, your email, and a home page and privacy page link, then press Publish app (an app left in Testing makes the sign-in expire every 7 days).",
       "Credentials → Create credentials → OAuth client ID → Web application, with this authorised redirect URI:",
     ],
     env: ["YOUTUBE_CLIENT_ID=…", "YOUTUBE_CLIENT_SECRET=…", "VIDEO_POSTING=live"],
@@ -380,15 +381,19 @@ function platformState(p) {
   if (p.buffer && p.buffer.connected) return p.mode === "live" ? ["Through Buffer", "on"] : ["Buffer, test run", "warn"];
   if (p.connected) return p.mode === "live" ? ["Connected", "on"] : ["Connected, test run", "warn"];
   if (p.configured) return ["Ready to connect", "warn"];
+  if (p.buffer && p.buffer.key_saved) return ["No channel in Buffer", "warn"];
   return ["Not connected", ""];
 }
 
 function platformNote(key, p) {
   const name = PLAT[key];
-  if (p.buffer && p.buffer.connected && p.buffer.problem) return "Buffer no longer accepts the saved API key, so nothing can reach TikTok. Make a new key in Buffer (Settings, API) and save it below.";
+  if (p.buffer && p.buffer.connected && p.buffer.problem) return `Buffer no longer accepts the saved API key, so nothing can reach ${name}. Make a new key in Buffer (Settings, API) and save it below.`;
   if (p.buffer && p.buffer.connected) return p.mode === "live"
     ? `Approved videos are published by Buffer as ${p.buffer.account}, public, with the caption and hashtags.`
     : `Buffer is connected, but VIDEO_POSTING is "${p.mode}", so nothing is sent. Set VIDEO_POSTING=live in .env.`;
+  if (key === "facebook" && !(p.buffer && p.buffer.connected)) return p.buffer && p.buffer.key_saved
+    ? "Your Buffer key works, but Buffer has no Facebook Page connected yet. Connect your Page in Buffer (Channels), then press Check again below."
+    : "Facebook goes through Buffer, so there is no separate sign-in: connect your Facebook Page in Buffer, then paste your Buffer key below.";
   if (p.connected && p.problem) return `The saved sign-in for ${p.account} no longer works, so nothing can be sent to ${name}. Press Reconnect and allow access again.`;
   if (p.connected && p.mode === "live") return `Posting as ${p.account}.`;
   if (p.connected) return `Connected as ${p.account}, but VIDEO_POSTING is "${p.mode}", so nothing is sent to ${name}. Set VIDEO_POSTING=live in .env.`;
@@ -441,19 +446,30 @@ function setupGuide(key, p) {
     el("p", { className: "limit", textContent: g.limit }));
 }
 
-// TikTok with its caption: TikTok's own connection can only leave a draft, so a free Buffer account publishes it
-function bufferPanel(p) {
+// TikTok and Facebook through Buffer: TikTok's own connection can only leave a draft and Facebook has no connection a personal tool may use,
+// so a free Buffer account publishes them. One key carries both channels.
+function bufferPanel(key, p) {
+  const name = PLAT[key];
   const msg = el("p", { className: "msg", role: "status" });
   const done = async (text) => { msg.textContent = text; msg.className = "msg ok"; $("platforms").dataset.sig = ""; await refresh(true); };
   const fail = (e) => { msg.textContent = e.message; msg.className = "msg err"; };
-  if (p.buffer.connected) {
-    const off = el("button", { type: "button", className: "small", textContent: "Disconnect Buffer" });
-    off.onclick = async () => {
-      off.disabled = true;
-      try { await api("/api/platforms/tiktok/buffer/remove", "POST"); off.blur(); await done("Buffer disconnected."); }
-      catch (e) { fail(e); off.disabled = false; }
+  const ask = (label, url, after, cls = "small") => {
+    const b = el("button", { type: "button", className: cls, textContent: label });
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await api(url, "POST"); b.blur(); await done(after); }
+      catch (e) { fail(e); b.disabled = false; }
     };
-    return el("div", {}, el("div", { className: "row" }, off), msg);
+    return b;
+  };
+  if (p.buffer.connected) {
+    return el("div", {}, el("div", { className: "row" },
+      key === "facebook" ? ask("Disconnect Facebook", "/api/connections/facebook/disconnect", "Facebook disconnected.") : "",
+      ask("Disconnect Buffer", "/api/buffer/remove", "Buffer disconnected.")), msg);
+  }
+  if (p.buffer.key_saved) {      // the key works, this service has no channel in Buffer yet
+    return el("div", {}, el("div", { className: "row" }, ask(`Check again`, "/api/buffer/refresh", "Checked.", "small primary"),
+      ask("Disconnect Buffer", "/api/buffer/remove", "Buffer disconnected.")), msg);
   }
   // "new-password": a browser ignores "off" on these and would fill a saved password into the box, then send it to Buffer
   const keyBox = el("input", { type: "password", autocomplete: "new-password", spellcheck: false, "aria-label": "Buffer API key", placeholder: "Buffer API key" });
@@ -462,19 +478,49 @@ function bufferPanel(p) {
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     save.disabled = true;
-    try { await api("/api/platforms/tiktok/buffer", "POST", { key: keyBox.value }); keyBox.value = ""; save.blur(); keyBox.blur(); await done("Connected."); }
+    try { await api("/api/buffer", "POST", { key: keyBox.value }); keyBox.value = ""; save.blur(); keyBox.blur(); await done("Connected."); }
     catch (e) { fail(e); }
     finally { save.disabled = false; }
   };
   return el("details", { className: "guide" },
-    el("summary", { textContent: "Publish TikTok with the caption automatically (free, through Buffer)" }),
+    el("summary", { textContent: key === "facebook" ? "Connect your Facebook Page (free, through Buffer)" : "Publish TikTok with the caption automatically (free, through Buffer)" }),
     el("ol", {},
       el("li", {}, "Make a free account at ", el("a", { href: "https://buffer.com", target: "_blank", rel: "noopener", textContent: "buffer.com" }), " and verify your email."),
-      el("li", {}, "In Buffer, connect your TikTok account as a channel."),
+      el("li", {}, `In Buffer, connect your ${name} ${key === "facebook" ? "Page" : "account"} as a channel.`),
       el("li", {}, "Open ", el("a", { href: "https://publish.buffer.com/settings/api", target: "_blank", rel: "noopener", textContent: "Buffer's API settings" }),
         " and create a key with all its permissions switched on."),
-      el("li", {}, "Paste the key here. It stays on this computer and is never shown again:", form)),
-    el("p", { className: "limit", textContent: "Switch “Post TikTok from TikTok Studio” off under Schedule, or it takes priority." }));
+      el("li", {}, "Paste the key here. It stays on this computer and is never shown again. The same key carries TikTok and Facebook:", form)),
+    el("p", { className: "limit", textContent: key === "facebook" ? "Facebook gets the same caption as TikTok unless you edit it on the post. Videos up to 90 seconds go out as Reels, longer ones as a normal video post."
+      : "Switch “Post TikTok from TikTok Studio” off under Schedule, or it takes priority." }));
+}
+
+// the "Get started" checklist above the platform cards: what is done, what is next, and what is optional
+function renderSetup(m) {
+  const box = $("setupcheck");
+  const p = m.platforms || {};
+  const live = m.video_posting === "live";
+  const via = (k) => !!(p[k] && ((p[k].buffer && p[k].buffer.connected) || (p[k].connected && !p[k].problem)));
+  const rows = [
+    [live, "Switch on real posting", live ? "Real posting is on." : "Posting is in test mode: videos are only saved to data/outbox. Set VIDEO_POSTING=live in the .env file and restart.", false],
+    [via("youtube"), "YouTube Shorts", via("youtube") ? `Connected${p.youtube.account ? " as " + p.youtube.account : ""}.` : "Press Connect YouTube Shorts below (one click once the app keys are set).", false],
+    [via("tiktok"), "TikTok", via("tiktok") ? "Connected." : "Easiest: paste a Buffer key on the TikTok card below.", false],
+    [via("facebook"), "Facebook", via("facebook") ? "Connected through Buffer." : "Paste the same Buffer key on the Facebook card below.", false],
+    [!!m.ai, "AI-written captions", m.ai ? "On." : "Without a Gemini key the captions come from simple templates. Add GEMINI_API_KEY to .env for better ones.", true],
+  ];
+  const connected = ["youtube", "tiktok", "facebook"].filter(via).length;
+  const ready = live && connected > 0;
+  const sig = JSON.stringify([rows.map((r) => r[0]), connected]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const list = el("ul", { className: "setuplist" }, ...rows.map(([ok, title, text, optional]) =>
+    el("li", { className: ok ? "done" : "todo" },
+      el("span", { className: `chip ${ok ? "on" : optional ? "" : "warn"}`, textContent: ok ? "Done" : optional ? "Optional" : "To do" }),
+      el("b", { textContent: " " + title + " " }), el("span", { textContent: text }))));
+  const head = el("summary", { textContent: ready ? `Get started: ready (${connected} platform${connected === 1 ? "" : "s"} connected)` : "Get started: what is left to set up" });
+  const wrap = el("details", { className: "guide" }, head, list,
+    el("p", { className: "limit", textContent: "Nothing is ever posted without your OK. WhatsApp approvals and the story desk are optional extras: see SETUP.md." }));
+  wrap.open = !ready;
+  box.replaceChildren(wrap);
 }
 
 function renderPlatforms(m) {
@@ -483,7 +529,7 @@ function renderPlatforms(m) {
   if (box.dataset.sig === sig || box.contains(document.activeElement)) return;
   const open = new Set([...box.querySelectorAll("details[open]")].map((d) => d.dataset.key));
   box.dataset.sig = sig;
-  box.replaceChildren(...Object.entries(m.platforms).map(([key, p]) => {
+  box.replaceChildren(...Object.entries(m.platforms).sort((x, y) => ORDER.indexOf(x[0]) - ORDER.indexOf(y[0])).map(([key, p]) => {
     const msg = el("p", { className: "msg", role: "status" });
     const [label, tone] = platformState(p);
     const row = el("div", { className: "plat" },
@@ -510,12 +556,12 @@ function renderPlatforms(m) {
     }
     if (buttons.childNodes.length) row.append(buttons);
     if (p.buffer) {
-      const panel = bufferPanel(p);
+      const panel = bufferPanel(key, p);
       panel.dataset.key = "buffer";
       if (open.has("buffer")) panel.open = true;
       row.append(panel);
     }
-    if (!p.connected && !(p.buffer && p.buffer.connected)) {
+    if (SETUP[key] && !p.connected && !(p.buffer && p.buffer.connected)) {
       const guide = setupGuide(key, p);
       guide.dataset.key = key;
       if (open.has(key)) guide.open = true;
@@ -839,7 +885,7 @@ async function refresh(force) {
     model = await api("/api/state");
     if (useZone(model.brand.time_zone)) { lastShown = ""; teamSig = ""; }
     if (force) lastShown = "";
-    renderTop(model); renderFeed(model.events); renderPlatforms(model); renderChief(model.chief, model.lookout); renderPosts(model.posts); syncOffice(model); renderTeam(model.team);
+    renderTop(model); renderFeed(model.events); renderSetup(model); renderPlatforms(model); renderChief(model.chief, model.lookout); renderPosts(model.posts); syncOffice(model); renderTeam(model.team);
     renderMusic(model.music); renderPilot(model.autopilot, model.brand); renderHome(model); renderMe(model.me);
     if (document.body.dataset.view === "learning" && model.learning && model.learning.decisions !== learnSeen) loadLearning();
   } catch (e) { /* the next poll will try again; a missing key opens the key box */ }
@@ -1404,7 +1450,7 @@ const SCREENS = {
   account: ["Account", "Your sign-in, two-step codes, WhatsApp approvals, and (for the admin) people and brands."],
   schedule: ["Schedule", "When posts go out, your time zone and upload spacing."],
   music: ["Music", "The tracks the agents choose from, and your own."],
-  platforms: ["Platforms", "Connect TikTok and YouTube."],
+  platforms: ["Platforms", "Connect TikTok, YouTube and Facebook."],
   activity: ["Activity", "The manager's report and everything the team did."],
 };
 function goTo(view, push = true) {

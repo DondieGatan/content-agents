@@ -16,7 +16,7 @@ HELP = (
     "Here is what I can do. Just write it in your own words:\n"
     "• *what's waiting*: every video that needs your OK\n"
     "• *approve* / *reject* (the last video, or a number like *approve 14*)\n"
-    "• *upload*, *upload 14*, *upload it to tiktok* / *youtube*: send it now\n"
+    "• *upload*, *upload 14*, *upload it to tiktok* / *youtube* / *facebook*: send it now\n"
     "• *approve 14 at 6am* or *schedule 14 at 7:30pm*: approved now, it goes up by itself at that time\n"
     "• *14 youtube now, tiktok at 10pm*: YouTube goes up at once, TikTok waits for its time\n"
     "• *change ...*: e.g. *change the title to Rainy day hacks*\n"
@@ -39,7 +39,7 @@ _NUM = r"(?:\s+(?:post\s+|video\s+|number\s+|no\.?\s*)?#?(\d{1,6}))?"
 _TARGET = r"(?:\s+(?:it|this|that|this one|that one|the last one|the last video|the latest|the latest one|the new one|now|please))?"
 _UPLOAD = re.compile(r"^(?:please\s+|pls\s+|can you\s+|could you\s+|now\s+)?(?P<verb>upload|post|publish|send)" + _NUM
                      + r"(?:\s+(?:it|this|that|the video|the last video|the last one|the latest|video))?" + _NUM
-                     + r"(?:\s+(?:now|please))?(?:\s+(?:to|on|in)\s+(?:my\s+)?(?P<platform>tik\s?tok(?: inbox)?|you\s?tube(?: shorts)?|both|all)|\s+(?P<every>everywhere))?"
+                     + r"(?:\s+(?:now|please))?(?:\s+(?:to|on|in)\s+(?:my\s+)?(?P<platform>tik\s?tok(?: inbox)?|you\s?tube(?: shorts)?|face\s?book|both|all)|\s+(?P<every>everywhere))?"
                      + r"(?:\s+(?:now|please|too|as well))?$")
 _PUBLISH_AT = re.compile(r"^(?:please\s+|pls\s+|can you\s+)?(?P<verb>approve|schedule|publish|post|upload)"
                          r"(?:\s+(?:post\s+|video\s+|number\s+|no\.?\s*)?#?(?P<post>\d{1,6}))?(?:\s+(?:it|this|that|the video|this one))?"
@@ -181,7 +181,7 @@ def rule_intent(text, workspaces=()):
         where = (m.group("platform") or "").replace(" ", "")
         number = m.group(2) or m.group(3)
         return {"do": "upload", "post": int(number) if number else None, "sure": True,
-                "platform": "tiktok" if where.startswith("tiktok") else "youtube" if where.startswith("youtube") else None}
+                "platform": "tiktok" if where.startswith("tiktok") else "youtube" if where.startswith("youtube") else "facebook" if where.startswith("facebook") else None}
     m = _APPROVE.match(t)
     if m:
         return {"do": "approve", "post": int(m.group(2)) if m.group(2) else None, "sure": True}
@@ -239,7 +239,7 @@ SYSTEM = (
     ' "post": a post number from the list below or null, "idea": an idea number from the list below or null,\n'
     ' "topic": what a new video or meeting should be about (short) or "", "note": the change to make (for "change") or "",\n'
     ' "on": true/false/null (autopilot), "per_day": 1-20 or null, "hour": 0-23 or null,\n'
-    ' "platform": "tiktok" or "youtube" or null (for "upload"),\n'
+    ' "platform": "tiktok" or "youtube" or "facebook" or null (for "upload"),\n'
     ' "style": "animated" (2D cartoon) or "3d" (Blender 3D characters) or "pictures" (AI-generated pictures, animated) or "meme" (music-only 3D dancing-cats meme) or "cards" or null,\n'
     ' for autopilot or make_video,\n'
     ' "slug": a workspace slug or "",\n'
@@ -291,7 +291,7 @@ def check_ai(data, context):
         act["post"] = pid if pid in post_ids else None
         act["sure"] = False          # the model guessed: confirm before deciding
     if act["do"] == "upload":
-        act["platform"] = data.get("platform") if data.get("platform") in ("tiktok", "youtube") else None
+        act["platform"] = data.get("platform") if data.get("platform") in ("tiktok", "youtube", "facebook") else None
     if act["do"] == "change":
         act["note"] = _clean(data.get("note"), 300)
         if not act["note"]:

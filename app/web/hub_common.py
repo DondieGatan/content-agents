@@ -14,7 +14,8 @@ TEMPLATE_BRAND = {"name": "", "handle": "", "location": "", "voice": "Friendly, 
                   "video": {"max_seconds": 60, "hard_max_seconds": 180, "min_seconds": 3, "jump_cuts": True, "silence_db": -35,
                             "min_silence": 0.6, "loudness": -14},
                   "seo": {"keywords": [], "topics": []},
-                  "platforms": {"tiktok": {"slots": ["12:30", "19:00"], "daily_cap": 2}, "youtube": {"slots": ["17:00"], "daily_cap": 1}}}
+                  "platforms": {"tiktok": {"slots": ["12:30", "19:00"], "daily_cap": 2}, "youtube": {"slots": ["17:00"], "daily_cap": 1},
+                                "facebook": {"slots": ["20:00"], "daily_cap": 1, "max_hashtags": 5}}}
 
 
 def make_helpers(self, hub, acc, admin_key):

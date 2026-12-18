@@ -20,7 +20,7 @@ class VideoFlow:
             raise ValueError("A title is required.")
         platforms = [p for p in PLATFORMS if p in set(platforms or [])]
         if not platforms:
-            raise ValueError("Choose at least one platform: TikTok or YouTube.")
+            raise ValueError("Choose at least one platform: TikTok, YouTube or Facebook.")
         if not data or len(data) > media.MAX_VIDEO_BYTES:
             raise media.BadVideo("The video is empty or larger than 200 MB.")
         ext = media.sniff(data)
@@ -51,7 +51,7 @@ class VideoFlow:
             raise ValueError("A title is required.")
         platforms = [p for p in PLATFORMS if p in set(platforms or [])]
         if not platforms:
-            raise ValueError("Choose at least one platform: TikTok or YouTube.")
+            raise ValueError("Choose at least one platform: TikTok, YouTube or Facebook.")
         decoded = montage.check_photos(images)            # every photo is checked before anything is kept
         texts = [montage.clean_text(t) for t in (texts or [])][: len(decoded)]
         sound = self.pick_music(sound, f"{title} {brief}", default="beat")
@@ -168,7 +168,7 @@ class VideoFlow:
         title, brief = (title or plan["title"]).strip()[:120], (brief or plan["brief"]).strip()[:600]
         platforms = [p for p in PLATFORMS if p in set(platforms or [])]
         if not platforms:
-            raise ValueError("Choose at least one platform: TikTok or YouTube.")
+            raise ValueError("Choose at least one platform: TikTok, YouTube or Facebook.")
         silent = bool(plan.get("silent"))     # a music-only meme: dancing to a beat, with the header and labels on screen
         if not silent and not (self.echo and self.echo.available):
             raise ValueError("An animation is narrated: it needs the free Kokoro voice files (data/models/kokoro) or a Gemini key.")
@@ -424,7 +424,7 @@ class VideoFlow:
             self.store.update_post(post_id, status="drafting")
             with self.board.working("scout", f"SEO for #{post_id}"):
                 seo, source = self.scout.write(post["title"], post["brief"], post["platforms"], post["notes"], issues)
-            summary = (seo.get("tiktok") or {}).get("caption") or (seo.get("youtube") or {}).get("title", "")
+            summary = (seo.get("tiktok") or seo.get("facebook") or {}).get("caption") or (seo.get("youtube") or {}).get("title", "")
             self.store.update_post(post_id, seo=seo, caption=summary)
             self.store.log("scout", post_id, f"Wrote the {' and '.join(PLATFORMS[p] for p in post['platforms'])} text "
                                              f"({WRITTEN_BY.get(source, source)})")
@@ -476,8 +476,10 @@ class VideoFlow:
                 seo["youtube"]["tags"] = [" ".join(str(t).split())[:60] for t in yt["tags"] if str(t).strip()][:20]
         if "tiktok" in seo and isinstance(fields.get("tiktok"), dict) and isinstance(fields["tiktok"].get("caption"), str):
             seo["tiktok"]["caption"] = fields["tiktok"]["caption"].strip()[:2200]
+        if "facebook" in seo and isinstance(fields.get("facebook"), dict) and isinstance(fields["facebook"].get("caption"), str):
+            seo["facebook"]["caption"] = fields["facebook"]["caption"].strip()[:2200]
         issues = review_seo(seo, self.brand)
-        summary = (seo.get("tiktok") or {}).get("caption") or (seo.get("youtube") or {}).get("title", "")
+        summary = (seo.get("tiktok") or seo.get("facebook") or {}).get("caption") or (seo.get("youtube") or {}).get("title", "")
         self.store.update_post(post_id, seo=seo, caption=summary, issues=issues, revisions=post["revisions"] + 1,
                                status="blocked" if issues else "ready_for_approval", error="")
         self.store.log("judge", post_id, "Owner edited the video text. " + ("It still has problems" if issues else "It passes"))

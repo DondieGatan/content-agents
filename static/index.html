@@ -178,7 +178,7 @@
           <fieldset class="segmented">
             <legend>What are you posting?</legend>
             <label><input type="radio" name="kind" value="photo" checked><span><b>Photo</b><small>One image</small></span></label>
-            <label><input type="radio" name="kind" value="video"><span><b>Video</b><small>TikTok, YouTube Shorts</small></span></label>
+            <label><input type="radio" name="kind" value="video"><span><b>Video</b><small>TikTok, YouTube Shorts, Facebook</small></span></label>
             <label><input type="radio" name="kind" value="montage"><span><b>Photos to video</b><small>Slides, voice, beat</small></span></label>
           </fieldset>
           <label id="filelabel" class="dropzone">
@@ -198,6 +198,7 @@
               <legend>Post it to</legend>
               <label class="toggle"><input type="checkbox" name="platforms" value="tiktok" checked><span>TikTok</span></label>
               <label class="toggle"><input type="checkbox" name="platforms" value="youtube" checked><span>YouTube Shorts</span></label>
+              <label class="toggle"><input type="checkbox" name="platforms" value="facebook"><span>Facebook</span></label>
             </fieldset>
             <div id="clipopts">
               <label>Hook line <span class="opt">first 3 seconds, optional</span> <input type="text" id="hook" maxlength="60" placeholder="Wait for the twist…"></label>
@@ -432,6 +433,7 @@
 
       <section class="panel" id="plat-sec" data-views="platforms" aria-labelledby="plat-h">
         <h2 id="plat-h">Platforms</h2>
+        <div id="setupcheck" class="setupcheck"></div>
         <div id="platforms" class="plats"></div>
       </section>
 

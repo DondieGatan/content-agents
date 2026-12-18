@@ -35,6 +35,8 @@ def register(app, c):
         if platform not in PLATFORMS:
             abort(404)
         client = clients[platform]
+        if platform == "facebook":
+            raise WorkflowError("Facebook connects through Buffer: connect your Facebook Page in Buffer, then paste your Buffer key on the Facebook card.")
         if not client.configured:
             raise WorkflowError(f"Add the {PLATFORMS[platform]} app keys to .env first (see the README).")
         now = time.time()
@@ -73,6 +75,9 @@ def register(app, c):
     def disconnect(platform):
         if platform not in PLATFORMS:
             abort(404)
-        store.delete_connection(platform)
+        if platform == "facebook":
+            c.buffer.drop("facebook")
+        else:
+            store.delete_connection(platform)
         store.log("postie", None, f"Disconnected {PLATFORMS[platform]}")
         return jsonify(ok=True)

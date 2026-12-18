@@ -284,7 +284,7 @@ class WhatsAppBot:
         media_dir = hq["media_dir"]
         pid = post["id"]
         seo = post.get("seo") or {}
-        cap = ((seo.get("tiktok") or {}).get("caption") or post.get("caption") or "")[:600]
+        cap = ((seo.get("tiktok") or seo.get("facebook") or {}).get("caption") or post.get("caption") or "")[:600]
         name = self.accounts.workspace(slug)["name"] if self.accounts.workspace(slug) else slug
         header = None
         video, thumb = os.path.join(media_dir, f"{pid}_video.mp4"), os.path.join(media_dir, f"{pid}_thumb.jpg")
@@ -330,7 +330,7 @@ class WhatsAppBot:
         """Say where an upload ended up, to each linked approver whose chat window is open."""
         if not self.status()["ready"]:
             return
-        name = {"tiktok": "TikTok", "youtube": "YouTube Shorts"}.get(platform, platform)
+        name = {"tiktok": "TikTok", "youtube": "YouTube Shorts", "facebook": "Facebook"}.get(platform, platform)
         what = f"#{post['id']} \"{post['title'][:60]}\""
         caption = ""
         if outcome == "inbox":
@@ -527,7 +527,7 @@ class WhatsAppBot:
                 self._remember(wa_id, dev_offer=None)
                 return self.desk.ask(wa_id, offered) if offered else self.text(wa_id, "Write *claude* and then what you want changed.")
             return self.desk.decide(wa_id, int(d.group(2)), d.group(1) == "ok")
-        m = re.match(r"^(ok|no|ch|cx|mk|up)\|([a-z0-9-]{2,31})\|(\d+)(?:\|(tiktok|youtube|all))?(?:\|v([0-9a-f]{8}))?$", data)
+        m = re.match(r"^(ok|no|ch|cx|mk|up)\|([a-z0-9-]{2,31})\|(\d+)(?:\|(tiktok|youtube|facebook|all))?(?:\|v([0-9a-f]{8}))?$", data)
         if not m:
             return
         what, slug, pid = m.group(1), m.group(2), int(m.group(3))
@@ -801,7 +801,7 @@ class WhatsAppBot:
             listed = "\n".join(f"#{p['id']} {p['title'][:60]}" for p in options[:8])
             return self.text(wa_id, f"Which one? Write e.g. *upload {options[0]['id']}*:\n{listed}")
         if not act.get("sure"):      # the model guessed, and an upload cannot be taken back: ask first
-            where = {"tiktok": "TikTok", "youtube": "YouTube Shorts"}.get(platform, "all its platforms")
+            where = {"tiktok": "TikTok", "youtube": "YouTube Shorts", "facebook": "Facebook"}.get(platform, "all its platforms")
             return self.buttons(wa_id, f"Upload #{post['id']} \"{post['title'][:80]}\" to {where} now?",
                                 [(f"up|{ws['slug']}|{post['id']}|{platform}", "Yes, upload"), (f"cx|{ws['slug']}|{post['id']}", "No, leave it")])
         return self._upload_post(wa_id, user_id, ws["slug"], post["id"], platform)

@@ -4,7 +4,7 @@ import requests
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 from .. import timezones, trace
-from ..buffer import BUFFER_REF, BufferGaveUp
+from ..buffer import BUFFER_PREFIX, BufferGaveUp, SERVICES
 from ..platforms import BOOKED_REF, HELD_REF, INBOX_REF, PLATFORMS, STUDIO_REF
 from ..poster import PostError
 from ..scheduler import next_slot
@@ -46,7 +46,7 @@ class Delivery:
         Only a link to the right site is kept; nothing is sent anywhere."""
         post = self._need(post_id, "scheduled", "failed", "ready_for_approval", "blocked")
         links = links if isinstance(links, dict) else {}
-        hosts = {"tiktok": ("tiktok.com",), "youtube": ("youtube.com", "youtu.be")}
+        hosts = {"tiktok": ("tiktok.com",), "youtube": ("youtube.com", "youtu.be"), "facebook": ("facebook.com", "fb.watch", "fb.com")}
         now = iso(self.clock())
 
         def clean(platform):
@@ -354,20 +354,22 @@ class Delivery:
 
     def poster_for(self, platform):
         """TikTok goes through Buffer once the owner has connected it (it publishes with the caption); otherwise the usual desk."""
-        if platform == "tiktok" and self.buffer is not None and self.buffer.connected():
+        if platform == "tiktok" and self.buffer is not None and self.buffer.has("tiktok"):
             return self.buffer
         return self.video_posters.get(platform)
 
     @staticmethod
     def with_buffer(d) -> bool:
-        return d["status"] == "inbox" and BUFFER_REF in (d["ref"] or "")
+        return d["status"] == "inbox" and BUFFER_PREFIX in (d["ref"] or "")
 
     def _check_buffer(self) -> int:
-        """Videos handed to Buffer that TikTok did not have yet: posted once it does, failed if Buffer gives up."""
+        """Videos handed to Buffer that TikTok or Facebook did not have yet: posted once they do, failed if Buffer gives up."""
         sent, now = 0, self.clock()
-        for d in self.store.platform_deliveries("tiktok"):
+        mine = [d for service in SERVICES for d in self.store.platform_deliveries(service)]
+        for d in mine:
             if not self.with_buffer(d) or self.buffer is None or not self.buffer.connected():
                 continue
+            name = PLATFORMS[d["platform"]]
             if d["id"] in self._asked and now - self._asked[d["id"]] < BUFFER_ASK_EVERY:
                 continue
             post = self.store.get_post(d["post_id"])
@@ -380,22 +382,22 @@ class Delivery:
                 self.store.update_delivery(d["id"], status="failed", error=str(exc)[:300])
                 self.store.log("postie", post["id"], str(exc)[:160], level="error")
                 self._settle(post["id"])
-                self._told(post, "tiktok", "failed", str(exc)[:200])
+                self._told(post, d["platform"], "failed", str(exc)[:200])
                 continue
             except (PostError, OSError, ValueError, KeyError, requests.RequestException):
                 continue      # offline or Buffer is busy: ask again on a later run
             if ref:
                 self.store.update_delivery(d["id"], status="posted", posted_at=iso(now), ref=ref[:300], error="")
-                self.store.log("postie", post["id"], "Buffer published it on TikTok")
+                self.store.log("postie", post["id"], f"Buffer published it on {name}")
                 self._settle(post["id"])
-                self._told(post, "tiktok", "posted", ref)
+                self._told(post, d["platform"], "posted", ref)
                 sent += 1
             elif d["scheduled_at"] and now - parse_iso(d["scheduled_at"]) >= BUFFER_GIVE_UP:
                 why = "Buffer has not published it yet: look at it in Buffer"
                 if d["error"] != why:
                     self.store.update_delivery(d["id"], error=why)
                     self.store.log("postie", post["id"], why, level="error")
-                    self._told(post, "tiktok", "stuck", why)
+                    self._told(post, d["platform"], "stuck", why)
         return sent
 
     def can_post(self, platform) -> bool:
@@ -405,6 +407,8 @@ class Delivery:
             return True
         if poster is not None and hasattr(poster, "auth_url"):
             return self.store.get_connection(platform) is not None
+        if poster is not None and hasattr(poster, "ready"):      # a platform that goes through Buffer (Facebook)
+            return bool(poster.ready())
         return True
 
     def move_delivery(self, post_id, platform, when) -> bool:
@@ -475,9 +479,9 @@ class Delivery:
                 self._told(post, d["platform"], "booked", at)
                 sent += 1
                 continue
-            if BUFFER_REF in ref:  # Buffer has it; _check_buffer marks it posted once TikTok does
+            if BUFFER_PREFIX in ref:  # Buffer has it; _check_buffer marks it posted once the platform does
                 self.store.update_delivery(d["id"], status="inbox", ref=ref[:300], error="")
-                self.store.log("postie", post["id"], "Handed to Buffer, which is publishing it on TikTok")
+                self.store.log("postie", post["id"], f"Handed to Buffer, which is publishing it on {PLATFORMS[d['platform']]}")
                 self._settle(post["id"])
                 continue
             if INBOX_REF in ref:   # a TikTok draft: it is not on the profile until the owner posts it in the app

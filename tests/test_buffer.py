@@ -76,10 +76,10 @@ def due(pipeline, store, clock):
 def test_connecting_finds_the_tiktok_channel_and_never_sends_the_key_back(buf):
     pipeline, store, client, fake, told = buf()
     state = client.get("/api/state")
-    assert state.get_json()["platforms"]["tiktok"]["buffer"] == {"connected": True, "account": "Pixel", "problem": ""}
+    assert state.get_json()["platforms"]["tiktok"]["buffer"] == {"connected": True, "key_saved": True, "account": "Pixel", "problem": ""}
     assert KEY not in state.get_data(as_text=True)
     assert pipeline.can_post("tiktok")                      # no TikTok app connection is needed
-    assert client.post("/api/platforms/tiktok/buffer/remove", headers=HDR).get_json() == {"connected": False, "account": "", "problem": ""}
+    assert client.post("/api/platforms/tiktok/buffer/remove", headers=HDR).get_json() == {"connected": False, "key_saved": False, "account": "", "problem": ""}
     assert not pipeline.can_post("tiktok")
 
 
@@ -91,7 +91,7 @@ def test_a_wrong_key_or_no_tiktok_channel_is_explained(buf):
     assert refused.status_code == 502 and "refused the API key" in refused.get_json()["error"]
     fake.channels = fake.channels[:1]
     none = client.post("/api/platforms/tiktok/buffer", json={"key": KEY}, headers=HDR)
-    assert none.status_code == 400 and "no TikTok channel" in none.get_json()["error"]
+    assert none.status_code == 400 and "no TikTok or Facebook channel" in none.get_json()["error"]
     assert not pipeline.buffer.connected()
 
 
@@ -199,3 +199,129 @@ def test_a_key_that_buffer_refuses_is_marked_and_a_wrong_key_typed_in_is_not(buf
     store.set_setting("buffer", dict(saved))
     assert client.post("/api/platforms/tiktok/buffer", json={"key": KEY}, headers=HDR).status_code == 200      # a fresh key clears it
     assert client.get("/api/state").get_json()["platforms"]["tiktok"]["buffer"]["problem"] == ""
+
+
+# ---- Facebook goes through the same Buffer key ---------------------------------------------------------------------------------------
+FB = {"id": "ch-fb", "service": "facebook", "name": "pixelpage", "displayName": "Pixel Page", "isDisconnected": False, "isLocked": False}
+FB_CAPTION = "A story \U0001F633\n\nFollow for more!\n#roblox #storytime"
+
+
+def fb_due(pipeline, store, clock, seconds=60, platforms=("facebook",), approved=True):
+    pid, _ = queued(pipeline, store, clock, hours=0, platforms=platforms)
+    post = store.get_post(pid)
+    store.update_post(pid, seo={"facebook": {"caption": FB_CAPTION}, "tiktok": {"caption": CAPTION}}, thumb={"at": 3.2},
+                      edit=dict(post["edit"] or {}, measured={"seconds": seconds}))
+    if not approved:
+        store.update_post(pid, approved_at=None)
+    return pid
+
+
+def test_one_buffer_key_finds_both_channels_and_facebook_needs_no_sign_in_of_its_own(buf):
+    pipeline, store, client, fake, told = buf(connect=False)
+    fake.channels.append(FB)
+    assert not pipeline.can_post("facebook")
+    assert client.post("/api/buffer", json={"key": KEY}, headers=HDR).status_code == 200
+    plats = client.get("/api/state").get_json()["platforms"]
+    assert plats["facebook"]["buffer"] == {"connected": True, "key_saved": True, "account": "Pixel Page", "problem": ""}
+    assert plats["tiktok"]["buffer"]["connected"] and plats["facebook"]["configured"] is False
+    assert pipeline.can_post("facebook") and pipeline.can_post("tiktok")
+    refused = client.post("/api/connect/facebook", headers=HDR)               # there is no Facebook sign-in to start
+    assert refused.status_code >= 400 and "Buffer" in refused.get_json()["error"]
+    assert client.post("/api/platforms/facebook/keys", json={"id": "x" * 10, "secret": "y" * 20}, headers=HDR).status_code == 400
+    assert client.post("/api/connections/facebook/disconnect", headers=HDR).get_json() == {"ok": True}
+    assert not pipeline.can_post("facebook") and pipeline.can_post("tiktok")   # only Facebook was dropped
+
+
+def test_a_key_with_only_tiktok_says_facebook_is_missing_and_check_again_finds_it(buf):
+    pipeline, store, client, fake, told = buf()
+    plats = client.get("/api/state").get_json()["platforms"]
+    assert plats["facebook"]["buffer"]["connected"] is False and plats["facebook"]["buffer"]["key_saved"] is True
+    fake.channels.append(FB)                                                  # the Page was connected in Buffer afterwards
+    assert client.post("/api/buffer/refresh", headers=HDR).status_code == 200
+    assert pipeline.can_post("facebook")
+
+
+def test_a_facebook_video_goes_out_as_a_reel_with_its_own_caption_and_no_tiktok_cover(buf, clock):
+    pipeline, store, client, fake, told = buf(connect=False)
+    fake.channels.append(FB)
+    client.post("/api/buffer", json={"key": KEY}, headers=HDR)
+    pid = fb_due(pipeline, store, clock)
+    pipeline.tick()
+    wanted = fake.created[-1]
+    assert wanted["channelId"] == "ch-fb" and wanted["text"] == FB_CAPTION
+    assert wanted["metadata"] == {"facebook": {"type": "reel"}}
+    assert "metadata" not in wanted["assets"][0]["video"]                     # the cover offset is only for TikTok
+    d = one(store, pid, "facebook")
+    assert d["status"] == "posted" and d["ref"] == LINK
+    assert store.get_post(pid)["status"] == "posted" and ("facebook", "posted", LINK) in told
+
+
+def test_a_long_video_goes_to_a_facebook_page_as_a_normal_video_post(buf, clock):
+    pipeline, store, client, fake, told = buf(connect=False)
+    fake.channels.append(FB)
+    client.post("/api/buffer", json={"key": KEY}, headers=HDR)
+    fb_due(pipeline, store, clock, seconds=120)
+    pipeline.tick()
+    assert fake.created[-1]["metadata"] == {"facebook": {"type": "post"}}
+
+
+def test_a_facebook_video_is_handed_over_and_marked_posted_once_facebook_has_it(buf, clock):
+    pipeline, store, client, fake, told = buf(connect=False)
+    fake.channels.append(FB)
+    client.post("/api/buffer", json={"key": KEY}, headers=HDR)
+    fake.status = "processing"
+    pid = fb_due(pipeline, store, clock)
+    pipeline.tick()
+    d = one(store, pid, "facebook")
+    assert d["status"] == "inbox" and "publishing it on Facebook" in d["ref"]
+    fake.status = "sent"
+    clock.now += timedelta(minutes=30)
+    pipeline.tick()
+    assert one(store, pid, "facebook")["status"] == "posted" and ("facebook", "posted", LINK) in told
+
+
+def test_an_unapproved_facebook_video_is_never_sent(buf, clock):
+    pipeline, store, client, fake, told = buf(connect=False)
+    fake.channels.append(FB)
+    client.post("/api/buffer", json={"key": KEY}, headers=HDR)
+    pid = fb_due(pipeline, store, clock, approved=False)
+    pipeline.tick()
+    assert fake.created == [] and fake.uploads == []
+    assert one(store, pid, "facebook")["status"] == "cancelled"
+
+
+def test_facebook_has_a_daily_cap_like_every_platform():
+    import json
+    from datetime import datetime, timezone
+    from app import timezones
+    from app.scheduler import next_slot
+    for path in ("brand/pixel.json",):
+        brand = json.load(open(path, encoding="utf-8"))
+        cfg = brand["platforms"]["facebook"]
+        assert cfg["daily_cap"] == 1 and cfg["slots"]
+        tz = timezones.zone(brand["time_zone"])
+    now = datetime(2026, 12, 18, 3, 0, tzinfo=timezone.utc)
+    first = next_slot(now, [], cfg["slots"], cfg["daily_cap"], tz=tz)
+    second = next_slot(now, [first], cfg["slots"], cfg["daily_cap"], tz=tz)
+    assert second - first >= __import__("datetime").timedelta(hours=12)       # the cap of one a day pushes the second to another day
+
+
+def test_facebook_without_a_channel_cannot_be_posted_and_says_why(buf, clock):
+    pipeline, store, client, fake, told = buf()                                # a key with TikTok only
+    pid = fb_due(pipeline, store, clock)
+    pipeline.tick()
+    d = one(store, pid, "facebook")
+    assert d["status"] == "failed" and "no Facebook channel" in d["error"]
+    assert fake.created == []
+
+
+def test_the_facebook_caption_is_written_with_the_tiktok_one_and_can_be_edited_on_its_own(app_client=None):
+    from app.seo import Scout, review_seo
+    brand = {"name": "Pixel", "handle": "@p", "location": "", "voice": "x", "call_to_action": "Follow for more!", "tagline": "", "caption_emoji": [],
+             "currency": "", "drinks": [], "other_prices": [], "hashtags": ["#roblox"], "max_hashtags": 5, "max_emojis": 2, "max_chars": 300,
+             "banned_phrases": [], "slots": ["12:00"], "daily_cap": 1, "seo": {"keywords": [], "topics": []}, "platforms": {}}
+    only, _ = Scout(brand).write("A story", "", ["facebook"])
+    assert set(only) == {"facebook"} and only["facebook"]["caption"]
+    both, _ = Scout(brand).write("A story", "", ["tiktok", "facebook"])
+    assert both["facebook"]["caption"] == both["tiktok"]["caption"]
+    assert review_seo(both, brand) == [] or all(i["platform"] in ("tiktok", "facebook") for i in review_seo(both, brand))

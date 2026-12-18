@@ -22,7 +22,7 @@ from .lookout import Lookout
 from .notify import Notifier
 from .pictures import Pictures, cloudflare_keys
 from .pipeline import Pipeline
-from .platforms import DryRunVideo, PLATFORMS, TikTok, WebhookVideo, YouTube, set_keys
+from .platforms import BufferChannel, DryRunVideo, PLATFORMS, TikTok, WebhookVideo, YouTube, set_keys
 from .poster import DryRunPoster, WebhookPoster
 from .seo import Scout
 from .store import Store
@@ -58,7 +58,8 @@ def build(cfg):
     tiktok = TikTok(store, cfg["TIKTOK_CLIENT_KEY"], cfg["TIKTOK_CLIENT_SECRET"],
                     cfg["TIKTOK_REDIRECT_URI"] or cfg["APP_URL"] + "/connect/tiktok/callback", privacy=cfg["TIKTOK_PRIVACY"], http=http,
                     sleep=(lambda s: None) if cfg["SYNC"] else __import__("time").sleep)
-    clients = {"youtube": youtube, "tiktok": tiktok}
+    buffer = Buffer(store, http=http, sleep=(lambda s: None) if cfg["SYNC"] else time.sleep, clock=cfg["CLOCK"])
+    clients = {"youtube": youtube, "tiktok": tiktok, "facebook": BufferChannel(buffer, "facebook")}
     # app keys the owner pasted in the dashboard (kept in the local database, never sent to the page); .env wins when it has them
     for name, saved in (store.get_setting("platform_keys", {}) or {}).items():
         set_keys(clients.get(name), saved.get("id", ""), saved.get("secret", ""), only_if_empty=True)
@@ -80,7 +81,6 @@ def build(cfg):
                         echo=echo)
     library = music.Library(store, os.path.join(cfg["DATA_DIR"], "music"))
     pipeline.music = library
-    buffer = Buffer(store, http=http, sleep=(lambda s: None) if cfg["SYNC"] else time.sleep, clock=cfg["CLOCK"])
     if mode == "live":
         pipeline.buffer = buffer
     if not cfg["SYNC"]:   # make the built-in tracks' previews ahead, so the first ▶ plays at once
