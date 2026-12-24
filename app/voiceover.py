@@ -3,6 +3,8 @@ timing come from the real audio. Two engines:
 
   * kokoro (default when its model files are present): the open Kokoro voice model running on this computer. Free, no daily limit,
     nothing sent anywhere, Apache-2.0 licensed (fine for monetised videos). Files: data/models/kokoro/kokoro-v1.0.onnx + voices-v1.0.bin;
+  * cloud: Deepgram Aura 2 voices through Cloudflare Workers AI (the Cloudflare keys already saved for pictures; a few thousand
+    characters a day are free). Far more natural than Kokoro for stories, and not limited to ten requests a day like Gemini;
   * gemini: Google's Gemini voices through GEMINI_API_KEY (the free tier allows about 10 requests a day per model).
 
   * one request per scene (a paragraph), so a long story is never one fragile request, and a busy moment (HTTP 429) is waited out;
@@ -22,6 +24,9 @@ import requests
 
 MODELS = ("gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts")
 RATE = 24000
+CLOUD_MODEL = "@cf/deepgram/aura-2-en"
+CLOUD_VOICES = ("cordelia", "amalthea", "thalia", "delia", "aurora", "luna", "phoebe", "callista", "andromeda", "harmonia", "helena", "iris",
+                "apollo", "arcas", "atlas", "draco", "hermes", "orion", "orpheus", "pluto")
 VOICES = ("Puck", "Fenrir", "Kore", "Charon", "Aoede", "Leda", "Orus", "Zephyr")
 MAX_SCENE_CHARS = 700
 SENTENCE = re.compile(r"[^.!?…]+[.!?…]+[\"')\]»”]*|[^.!?…]+$")
@@ -149,8 +154,9 @@ def kokoro_ready(folder: str) -> bool:
 
 class Echo:
     def __init__(self, api_key: str = "", voice: str = "Puck", style: str = "Read this like an excited storyteller talking to friends",
-                 generate=None, sleep=time.sleep, http=requests, engine: str = "gemini", kokoro_dir: str = "", speed: float = 1.0):
-        self.engine = engine if engine in ("gemini", "kokoro") else "gemini"
+                 generate=None, sleep=time.sleep, http=requests, engine: str = "gemini", kokoro_dir: str = "", speed: float = 1.0, cloud=None):
+        self.engine = engine if engine in ("gemini", "kokoro", "cloud") else "gemini"
+        self._cloud_keys = cloud          # () -> (Cloudflare account ID, token), asked at every use
         self.kokoro_dir, self.speed = kokoro_dir, min(max(float(speed), 0.7), 1.4)
         if self.engine == "gemini":
             voice = voice if voice in VOICES else "Puck"
@@ -162,12 +168,15 @@ class Echo:
     def available(self):
         if self._generate:
             return True
+        if self.engine == "cloud":
+            keys = self._cloud_keys() if self._cloud_keys else None
+            return bool(keys and keys[0] and keys[1])
         return kokoro_ready(self.kokoro_dir) if self.engine == "kokoro" else bool(self.api_key)
 
     def check_voice(self, voice: str) -> str:
         """The voice id if this engine has it, else a ValueError the owner can read."""
         voice = str(voice or "").strip()
-        known = VOICES if self.engine == "gemini" else [v for vs in KOKORO_VOICES.values() for v in vs]
+        known = CLOUD_VOICES if self.engine == "cloud" else VOICES if self.engine == "gemini" else [v for vs in KOKORO_VOICES.values() for v in vs]
         if voice not in known:
             raise ValueError("Pick one of the listed voices.")
         return voice
@@ -187,6 +196,43 @@ class Echo:
         if rate != RATE:
             raise VoiceError("Unexpected sample rate from the voice model.")
         return (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
+
+    def _cloud(self, text: str, voice: str = "") -> bytes:
+        """One scene read by an Aura 2 voice on Cloudflare: MP3 -> 24 kHz 16-bit mono PCM."""
+        from . import media
+        account, token = self._cloud_keys()
+        voice = voice if voice in CLOUD_VOICES else (self.voice if self.voice in CLOUD_VOICES else CLOUD_VOICES[0])
+        last = "no answer"
+        for attempt in range(3):
+            try:
+                r = self.http.post(f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{CLOUD_MODEL}",
+                                   headers={"Authorization": f"Bearer {token}"}, json={"text": text, "speaker": voice}, timeout=120)
+            except requests.RequestException as exc:
+                last = type(exc).__name__
+                self.sleep(4)
+                continue
+            if r.status_code == 200 and r.content[:1] not in (b"{", b""):
+                path = os.path.join(os.environ.get("TEMP", "."), f"echo_cloud_{os.getpid()}.mp3")
+                with open(path, "wb") as f:
+                    f.write(r.content)
+                try:
+                    pcm = media.run(["-i", path, "-f", "s16le", "-ac", "1", "-ar", str(RATE), "-"], timeout=120).stdout
+                finally:
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+                if pcm:
+                    return pcm
+                last = "unreadable audio"
+                break
+            last = f"HTTP {r.status_code}"
+            if r.status_code in (401, 403):
+                break
+            if r.status_code == 429 or "limit" in r.text[:300].lower():
+                raise VoiceError("The free Cloudflare allowance for today is used up (it resets every day). Scenes already recorded are kept.")
+            self.sleep(5 * (attempt + 1))
+        raise VoiceError(f"The voice could not be made ({last}).")
 
     def _call(self, text: str, voice: str = "") -> bytes:
         body = {"contents": [{"parts": [{"text": f"{self.style}: {text}"}]}],
@@ -223,6 +269,8 @@ class Echo:
     def _make(self, text: str, voice: str = "", speed: float = 0.0) -> bytes:
         if self._generate:
             return self._generate(text)
+        if self.engine == "cloud":
+            return self._cloud(text, voice)
         return self._local(text, voice, speed) if self.engine == "kokoro" else self._call(text, voice)
 
     def sample(self, voice: str, tone: str, cache_dir: str) -> str:
@@ -246,7 +294,7 @@ class Echo:
     def speak(self, scenes: list, out_dir: str, progress=None, voice: str = "", speed: float = 0.0) -> list:
         """One WAV per scene in out_dir. Returns [{"path", "seconds", "subtitles"}]. voice/speed: the owner's pick for this video."""
         if not self.available:
-            raise VoiceError("A voiceover needs the Kokoro voice files in data/models/kokoro, or GEMINI_API_KEY.")
+            raise VoiceError("A voiceover needs the Kokoro voice files in data/models/kokoro, the Cloudflare keys, or GEMINI_API_KEY.")
         os.makedirs(out_dir, exist_ok=True)
         out = []
         for i, text in enumerate(scenes):

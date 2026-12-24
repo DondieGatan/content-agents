@@ -1,0 +1,1296 @@
+{
+ "series": "in_this_town",
+ "voice": "am_adam",
+ "speed": "normal",
+ "parts": [
+  {
+   "part": 1,
+   "title": "In this town, everyone goes to bed at 9 PM...",
+   "post_title": "In this town, everyone goes to bed at 9 PM",
+   "scene": "part1.py",
+   "impacts": [
+    "bell",
+    "window",
+    "end"
+   ],
+   "shots": [
+    {
+     "shot": "bell",
+     "text": "In this town, everyone goes to bed at 9 PM, except me. I am Jay. I just moved here. At eight fifty nine, a bell rang. Every window went dark."
+    },
+    {
+     "shot": "hush",
+     "text": "The street fell silent. Doors clicked shut, one by one. Curtains closed. Even the dogs stopped barking."
+    },
+    {
+     "shot": "rule",
+     "text": "My neighbor Wren grabbed my sleeve. Get inside, she whispered. Bedtime is the only rule here."
+    },
+    {
+     "shot": "missing",
+     "text": "I asked what happens if you stay up. Wren went pale. The last kid who tried was never seen again."
+    },
+    {
+     "shot": "alone",
+     "text": "Wren ran inside and locked her door. Now the whole town was asleep. Everyone, except me. Or so I thought."
+    },
+    {
+     "shot": "ticking",
+     "text": "I walked to the old clock tower. Its hands were stuck at nine. Then something started ticking inside, like a heartbeat."
+    },
+    {
+     "shot": "window",
+     "text": "Behind me, a curtain moved. A pale face pressed against the glass. It smiled. Then it waved at me."
+    },
+    {
+     "shot": "door",
+     "text": "I ran home and locked the door. My parents were already asleep. Then three slow knocks shook it. A voice whispered, it is past nine, Jay."
+    },
+    {
+     "shot": "end",
+     "text": "The knocking stopped. My phone lit up by itself. It said, now we will tuck you in. Would you go to sleep? Follow for part 2."
+    }
+   ],
+   "brief": "Original Roblox story, part 1: Jay moves to Hushvale, a town where everyone goes to bed at 9 PM. He stays awake, hears the clock tower tick, sees a pale face in a window and gets three knocks at his door. It ends with a phone message saying they will tuck him in, and asks viewers to follow for part 2.",
+   "posting": {
+    "youtube": {
+     "title": "In this town, everyone goes to bed at 9 PM... except me 😨 #Shorts",
+     "description": "In this town, everyone goes to bed at 9 PM. I stayed up.\nWould you go to sleep? Comment YES or NO.\nFollow for Part 2!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, everyone goes to bed at 9 PM... except me 😨 Would you go to sleep? Follow for Part 2! #roblox #robloxstory #storytime #scarystory #part1"
+    }
+   }
+  },
+  {
+   "part": 2,
+   "title": "PART 2: In this town, a locked door is only a suggestion...",
+   "post_title": "In this town, a locked door is only a suggestion (Part 2)",
+   "scene": "part2.py",
+   "impacts": [
+    "dark",
+    "crowd",
+    "end"
+   ],
+   "brief": "Original Roblox story, part 2: the lock clicks and sleepwalking Wren walks into Jay's house. Outside, the whole town turns to look at him and the clock tower runs backwards. Jay's parents reach for him, a note from missing Theo says do not sleep, and Theo waves him into the clock tower. The sleepers all walk into its little door, then open their eyes, and Theo says thank you for staying up. Ends asking viewers to follow for part 3.",
+   "shots": [
+    {
+     "shot": "dark",
+     "text": "In this town, a locked door is only a suggestion. I backed away from the front door. The lantern light under it went out. Then the lock clicked, and the door crept open."
+    },
+    {
+     "shot": "visitor",
+     "text": "It was Wren. Her eyes were shut tight. She walked in like a sleepwalker. Come to bed, Jay, she said, in a voice that was not hers."
+    },
+    {
+     "shot": "crowd",
+     "text": "I ran out into the street. Every door stood wide open. My neighbors waited on the road with their backs to me. Then they all turned around at once."
+    },
+    {
+     "shot": "spin",
+     "text": "The clock tower was ticking louder. Its hands began to spin backwards. With every tick, the sleepers took a step closer. I was running out of road."
+    },
+    {
+     "shot": "parents",
+     "text": "I backed into my own hall. My parents stood there with their eyes shut. Sweetheart, they said together, it is time. Their cold hands reached for me."
+    },
+    {
+     "shot": "note",
+     "text": "Then something slid under the door. It was a folded note in shaky letters. Do not sleep, it said. Signed, Theo."
+    },
+    {
+     "shot": "theo",
+     "text": "I ran to the clock tower. A small door stood open at its base. A pale boy waved me in. It was Theo, the missing kid."
+    },
+    {
+     "shot": "calls",
+     "text": "Theo grabbed my sleeve. The bell does not put us to sleep, he whispered. It calls us. Look, everyone is walking into the tower. Nobody ever walks back out."
+    },
+    {
+     "shot": "end",
+     "text": "Theo pulled me toward the little door. Then everything went silent. Behind us, every sleeper opened their eyes. Theo smiled and said, thank you for staying up. Follow for part 3."
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, a locked door is only a suggestion 😨 Part 2 #Shorts",
+     "description": "In this town, everyone sleeps at 9 PM. I stayed up, and now they are coming for me.\nCan you trust Theo? Comment YES or NO.\nFollow for Part 3!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, a locked door is only a suggestion 😨 Can you trust Theo? Follow for Part 3! #roblox #robloxstory #storytime #scarystory #part2"
+    }
+   }
+  },
+  {
+   "part": 3,
+   "title": "PART 3: In this town, eyes open when the clock strikes nine...",
+   "post_title": "In this town, eyes open when the clock strikes nine (Part 3)",
+   "scene": "part3.py",
+   "impacts": [
+    "stare",
+    "shut",
+    "end"
+   ],
+   "brief": "Original Roblox story, part 3: the sleepers stare with open eyes and Theo admits the clock tower needs one awake person every night, and it is now Jay's turn. Wren wakes enough to warn him, the crowd hums and closes in, and Jay is pushed into the tower. Inside he finds shelves of shoes with names, including an orange pair with his own. The door slams, the crank turns, and a voice that sounds like Jay says do not trust Theo. Ends asking viewers to follow for part 4.",
+   "shots": [
+    {
+     "shot": "stare",
+     "text": "In this town, eyes open when the clock strikes nine. Every sleeper stared right at me. Nobody blinked. Nobody breathed."
+    },
+    {
+     "shot": "sorry",
+     "text": "I yanked my sleeve away from Theo. You tricked me, I said. Theo stared at his shoes. I had no choice, he whispered."
+    },
+    {
+     "shot": "truth",
+     "text": "The tower needs one person awake. Someone must wind its clock every night. For a year, that was me, said Theo. Now it is your turn."
+    },
+    {
+     "shot": "wren",
+     "text": "Then Wren stepped out of the crowd. Her eyes were wet with tears. Do not wind it, Jay, she whispered. It is not a clock."
+    },
+    {
+     "shot": "hum",
+     "text": "The sleepers began to hum. One low note, all together. They shuffled closer in a ring. The only way out was the little door."
+    },
+    {
+     "shot": "room",
+     "text": "I ran through the little door. Inside, a huge brass crank stood in the dark. Rows of tiny shoes lined the walls. Every pair had a name."
+    },
+    {
+     "shot": "names",
+     "text": "I read the names stitched on the shoes. Theo, Mia, Sam, and dozens more. At the end sat one orange pair. It said Jay."
+    },
+    {
+     "shot": "shut",
+     "text": "Behind me, the little door slammed shut. Through the crack, Theo whispered sorry. The crank began to turn by itself. Above me, the bell woke up."
+    },
+    {
+     "shot": "end",
+     "text": "The floor began to rise toward the bell. Then a voice spoke in the dark above me. It was my own voice, and it said, do not trust Theo. Follow for part 4."
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, eyes open when the clock strikes nine 😨 Part 3 #Shorts",
+     "description": "In this town, the sleepers need one person awake. Tonight it is me.\nWho do you trust, Theo or the voice? Comment THEO or VOICE.\nFollow for Part 4!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, eyes open when the clock strikes nine 😨 Who do you trust? Follow for Part 4! #roblox #robloxstory #storytime #scarystory #part3"
+    }
+   }
+  },
+  {
+   "part": 4,
+   "title": "PART 4: In this town, the bell speaks with my voice...",
+   "post_title": "In this town, the bell speaks with my voice (Part 4)",
+   "scene": "part4.py",
+   "impacts": [
+    "twin",
+    "hatch",
+    "end"
+   ],
+   "brief": "Original Roblox story, part 4: inside the clock tower Jay meets a pale twin with shut eyes who says the bell steals the voice of everyone who winds it, and is now learning Jay's. Outside Theo shakes with a brass key and Wren sneaks round the tower. A key falls through the window with a tag saying the real door is under the crank. Jay opens a trapdoor, climbs down and finds Theo waiting between two doors, A leads out and B is where Jay's voice sleeps. Ends with the question A or B, and a loop back to the first line.",
+   "shots": [
+    {
+     "shot": "voice",
+     "text": "In this town, the bell speaks with my voice. Last time: I was trapped in the tower and warned not to trust Theo. The floor lifted me up toward the bell. Then the voice spoke again, right behind me.",
+     "text_ar": [
+      "في هذه البلدة، الجرس يتكلم بصوتي.",
+      "في الجزء السابق: حُبست في البرج وحذّرني صوت من الوثوق بثيو.",
+      "رفعتني الأرضية نحو الجرس.",
+      "ثم تكلم الصوت من جديد، خلفي مباشرة."
+     ]
+    },
+    {
+     "shot": "twin",
+     "text": "I spun around. Another Jay stood in the shadows, wearing my hoodie. His eyes were shut tight. He whispered, I am the last one who wound this bell. Do not trust Theo.",
+     "text_ar": [
+      "استدرت بسرعة.",
+      "كان جاي آخر يقف في الظل، يلبس سترتي.",
+      "كانت عيناه مغمضتين بإحكام.",
+      "همس قائلاً: أنا آخر من أدار هذا الجرس.",
+      "لا تثق بثيو."
+     ]
+    },
+    {
+     "shot": "outside",
+     "text": "Outside, Theo pressed his ear to the little door. Behind him, the sleepers swayed and hummed. He pulled a small brass key from his pocket. His hands were shaking.",
+     "text_ar": [
+      "في الخارج، ألصق ثيو أذنه بالباب الصغير.",
+      "خلفه، كان النائمون يتمايلون ويدندنون.",
+      "أخرج مفتاحاً نحاسياً صغيراً من جيبه.",
+      "كانت يداه ترتجفان."
+     ]
+    },
+    {
+     "shot": "learning",
+     "text": "The pale boy pointed at the rows of shoes. Every kid who wound the bell lost a voice to it. The bell uses those voices to call the town to sleep. He said, it is learning yours now.",
+     "text_ar": [
+      "أشار الولد الشاحب إلى صفوف الأحذية.",
+      "كل طفل أدار الجرس فقد صوته لصالحه.",
+      "الجرس يستخدم تلك الأصوات ليدعو البلدة إلى النوم.",
+      "قال: إنه يتعلم صوتك الآن."
+     ]
+    },
+    {
+     "shot": "crank",
+     "text": "The crank started spinning faster. From above, my own voice called out, goodnight, town. Far below, every sleeper hummed along. I tried to scream, but nothing came out.",
+     "text_ar": [
+      "بدأت يد التدوير تدور أسرع.",
+      "من الأعلى، نادى صوتي أنا: تصبحون على خير يا بلدة.",
+      "في الأسفل البعيد، دندن كل النائمين معه.",
+      "حاولت أن أصرخ، لكن لم يخرج أي صوت."
+     ]
+    },
+    {
+     "shot": "wren",
+     "text": "Outside, Wren slipped away from the crowd. She crept around the back of the tower. There was a tiny window, high up. She whispered, Jay, if you can hear me, look up.",
+     "text_ar": [
+      "في الخارج، تسللت رين بعيداً عن الحشد.",
+      "زحفت إلى خلف البرج.",
+      "كانت هناك نافذة صغيرة في الأعلى.",
+      "همست: جاي، إن كنت تسمعني، انظر إلى الأعلى."
+     ]
+    },
+    {
+     "shot": "key",
+     "text": "Something small clanged at my feet. It was a brass key with a paper tag. The tag said, the real door is under the crank. I looked down, and the floor was hollow.",
+     "text_ar": [
+      "ارتطم شيء صغير عند قدميّ.",
+      "كان مفتاحاً نحاسياً بعلامة ورقية.",
+      "كُتب على العلامة: الباب الحقيقي تحت يد التدوير.",
+      "نظرت إلى الأسفل، فإذا الأرضية مجوفة."
+     ]
+    },
+    {
+     "shot": "hatch",
+     "text": "I knelt and pried up a wooden hatch. It opened with a long groan. Cold air blew up from below. From the dark, a hundred whispers said my name.",
+     "text_ar": [
+      "ركعت ورفعت غطاءً خشبياً بصعوبة.",
+      "انفتح بأنين طويل.",
+      "هبّ هواء بارد من الأسفل.",
+      "ومن العتمة، همست مئة همسة باسمي."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "At the bottom of the stairs, Theo was waiting. He said, door A leads out, and door B is where my voice sleeps. Follow for part 5. Would you open door A or B? In this town, the bell speaks with my voice.",
+     "text_ar": [
+      "في أسفل الدرج، كان ثيو ينتظر.",
+      "قال: الباب أ يؤدي إلى الخارج، والباب ب هو حيث ينام صوتي.",
+      "تابعوني للجزء الخامس.",
+      "هل ستفتح الباب أ أم الباب ب؟",
+      "في هذه البلدة، الجرس يتكلم بصوتي."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, the bell speaks with my voice 😨 Part 4 #Shorts",
+     "description": "New here? Start with Part 1 on this channel, then come back to this one.\nفي الجزء الرابع، يجد جاي توأماً شاحباً داخل برج الساعة ويكتشف أن الجرس يسرق صوته، ثم يقف أمام بابين.\nWould you open door A or B? Comment A or B.\nFollow for Part 5!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, the bell speaks with my voice 😨 Would you open door A or B? الجرس يتكلم بصوتي، أ أم ب؟ #robloxstory #scarystory #part4 #قصص_رعب #fyp"
+    }
+   }
+  },
+  {
+   "part": 5,
+   "title": "PART 5: In this town, even a voice can be locked in a jar...",
+   "post_title": "In this town, even a voice can be locked in a jar (Part 5)",
+   "scene": "part5.py",
+   "impacts": [
+    "warn",
+    "smile",
+    "end"
+   ],
+   "brief": "Original Roblox story, part 5: Jay opens door B and finds a room of glass jars holding stolen voices. Theo stops him from opening his own jar and asks him to open Theo's first. The voice in Theo's jar says the boy beside Jay is not Theo. The boy smiles with shut eyes and speaks in Wren's voice, a jar named Wren lights up and the bell starts to ring. Jay can break only one jar. Ends with the question MINE or THEO, and a loop back to the first line.",
+   "shots": [
+    {
+     "shot": "choice",
+     "text": "In this town, even a voice can be locked in a jar. Last time: the tower stole my voice, and I found two doors. I chose door B.",
+     "text_ar": [
+      "في هذه البلدة، حتى الصوت يمكن أن يُحبس في مرطبان.",
+      "في الجزء السابق: سرق البرج صوتي، ووجدت بابين.",
+      "اخترت الباب ب."
+     ]
+    },
+    {
+     "shot": "jars",
+     "text": "The room was full of glass jars. A small light trembled in each one. Every jar had a name.",
+     "text_ar": [
+      "كانت الغرفة مليئة بالمرطبانات الزجاجية.",
+      "في كل واحد منها ضوء صغير يرتجف.",
+      "ولكل مرطبان اسم."
+     ]
+    },
+    {
+     "shot": "mine",
+     "text": "Then I saw an orange light. The tag on that jar said Jay. It was humming in my voice.",
+     "text_ar": [
+      "ثم رأيت ضوءاً برتقالياً.",
+      "كان على بطاقة ذلك المرطبان اسم جاي.",
+      "وكان يدندن بصوتي أنا."
+     ]
+    },
+    {
+     "shot": "stop",
+     "text": "Theo caught my wrist. Not that one, he whispered. Open mine first.",
+     "text_ar": [
+      "أمسك ثيو بمعصمي.",
+      "همس قائلاً: ليس هذا.",
+      "افتح مرطباني أولاً."
+     ]
+    },
+    {
+     "shot": "lift",
+     "text": "I lifted his jar off the shelf. The light slammed against the glass. Then it began to talk.",
+     "text_ar": [
+      "أنزلت مرطبانه عن الرف.",
+      "ارتطم الضوء بالزجاج بقوة.",
+      "ثم بدأ يتكلم."
+     ]
+    },
+    {
+     "shot": "warn",
+     "text": "It had Theo's voice. Run, Jay, it said. The boy beside you is not me.",
+     "text_ar": [
+      "كان له صوت ثيو.",
+      "قال: اهرب يا جاي.",
+      "الولد الذي بجانبك ليس أنا."
+     ]
+    },
+    {
+     "shot": "smile",
+     "text": "I turned around very slowly. His eyes were shut, and he was smiling. Give me the jar, he said. He said it in Wren's voice.",
+     "text_ar": [
+      "استدرت ببطء شديد.",
+      "كانت عيناه مغمضتين، وكان يبتسم.",
+      "قال: أعطني المرطبان.",
+      "وقالها بصوت رين."
+     ]
+    },
+    {
+     "shot": "wren",
+     "text": "A new jar lit up on the shelf. Its tag said Wren. Above us, the bell began to ring. After nine rings, the jars lock forever.",
+     "text_ar": [
+      "أضاء مرطبان جديد على الرف.",
+      "كان على بطاقته اسم رين.",
+      "وفوقنا، بدأ الجرس يدق.",
+      "بعد تسع دقات، تُقفل المرطبانات إلى الأبد."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "I had my jar in one hand and Theo's in the other. I could only break one. Would you break MINE or THEO? Follow for part 6. In this town, even a voice can be locked in a jar.",
+     "text_ar": [
+      "كان مرطباني في يد، ومرطبان ثيو في اليد الأخرى.",
+      "ولم أستطع أن أكسر سوى واحد.",
+      "هل ستكسر مرطباني أم مرطبان ثيو؟",
+      "تابعوني للجزء السادس.",
+      "في هذه البلدة، حتى الصوت يمكن أن يُحبس في مرطبان."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, even a voice can be locked in a jar 😨 Part 5 #Shorts",
+     "description": "New here? Start with Part 1 on this channel, then come back to this one.\nفي الجزء الخامس، يجد جاي غرفة مليئة بالأصوات المحبوسة، ويكتشف أن الولد الذي بجانبه ليس ثيو.\nWould you break MINE or THEO? Comment MINE or THEO.\nFollow for Part 6!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, even a voice can be locked in a jar 😨 Would you break MINE or THEO? صوت من ستنقذ؟ #robloxstory #scarystory #part5 #قصص_رعب #fyp"
+    }
+   }
+  },
+  {
+   "part": 6,
+   "title": "PART 6: NINE RINGS",
+   "post_title": "In this town, the ninth ring can lock your voice forever (Part 6)",
+   "scene": "part6.py",
+   "impacts": [
+    "smash",
+    "mimic",
+    "end"
+   ],
+   "brief": "Original Roblox story, part 6: with the bell ringing, Jay breaks Theo's jar and the real Theo wakes in a dark corner. The fake boy is the Bell, wearing stolen voices, and now it speaks as Jay's mom. Jay frees Wren's voice, and Wren runs down with a jar tagged Mom. There is time to break only one. Ends with the question MINE or MOM, and a loop back to the first line.",
+   "shots": [
+    {
+     "shot": "ring",
+     "text": "In this town, the ninth ring can lock your voice forever. Last time: I held two jars and could break only one. The bell rang again. That was ring five.",
+     "text_ar": [
+      "في هذه البلدة، الدقة التاسعة قد تحبس صوتك إلى الأبد.",
+      "في الجزء السابق: كنت أحمل مرطبانين، ولا أستطيع كسر سوى واحد.",
+      "دق الجرس من جديد.",
+      "كانت تلك الدقة الخامسة."
+     ]
+    },
+    {
+     "shot": "smash",
+     "text": "I almost smashed mine. But Theo's voice had tried to save me. So I smashed his.",
+     "text_ar": [
+      "كدت أكسر مرطباني أنا.",
+      "لكن صوت ثيو هو الذي حاول إنقاذي.",
+      "فكسرت مرطبانه."
+     ]
+    },
+    {
+     "shot": "wake",
+     "text": "A blue light burst out. It flew into a dark corner. A boy was lying there. His eyes snapped open.",
+     "text_ar": [
+      "انطلق ضوء أزرق.",
+      "وطار إلى زاوية مظلمة.",
+      "كان هناك ولد ملقى على الأرض.",
+      "وفجأة انفتحت عيناه."
+     ]
+    },
+    {
+     "shot": "truth",
+     "text": "It was the real Theo. That thing is the Bell, he said. It wears our voices to walk around. Ring six shook the stones.",
+     "text_ar": [
+      "كان ذلك ثيو الحقيقي.",
+      "قال: ذلك الشيء هو الجرس.",
+      "إنه يلبس أصواتنا ليمشي بيننا.",
+      "وهزت الدقة السادسة الحجارة."
+     ]
+    },
+    {
+     "shot": "mimic",
+     "text": "The fake boy stopped smiling. He opened his mouth wide. My mom's voice came out. Jay, sweetheart, give me your jar.",
+     "text_ar": [
+      "توقف الولد المزيف عن الابتسام.",
+      "وفتح فمه على آخره.",
+      "فخرج منه صوت أمي.",
+      "جاي، يا حبيبي، أعطني مرطبانك."
+     ]
+    },
+    {
+     "shot": "block",
+     "text": "Theo jumped in front of it. Free Wren, he shouted. I grabbed her jar as ring seven hit.",
+     "text_ar": [
+      "قفز ثيو أمامه.",
+      "وصرخ: حرر رين!",
+      "أمسكت مرطبانها مع الدقة السابعة."
+     ]
+    },
+    {
+     "shot": "free",
+     "text": "I smashed Wren's jar. Her light shot up the stairs. Far above, I heard her gasp. She was awake.",
+     "text_ar": [
+      "كسرت مرطبان رين.",
+      "فانطلق ضوؤها صاعداً نحو الدرج.",
+      "ومن بعيد في الأعلى، سمعت شهقتها.",
+      "لقد استيقظت."
+     ]
+    },
+    {
+     "shot": "eight",
+     "text": "Ring eight cracked the ceiling. I raised my own jar high. Then feet pounded down the stairs.",
+     "text_ar": [
+      "شقت الدقة الثامنة السقف.",
+      "رفعت مرطباني عالياً.",
+      "ثم دوت خطوات مسرعة على الدرج."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "Wren ran in holding one more jar. Its tag said Mom. There was time to break only one. Would you break MINE or MOM? Follow for part 7. In this town, the ninth ring can lock your voice forever.",
+     "text_ar": [
+      "دخلت رين مسرعة وهي تحمل مرطباناً آخر.",
+      "كان على بطاقته: أمي.",
+      "لم يكن هناك وقت إلا لكسر واحد.",
+      "هل ستكسر مرطباني أم مرطبان أمي؟",
+      "تابعوني للجزء السابع.",
+      "في هذه البلدة، الدقة التاسعة قد تحبس صوتك إلى الأبد."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, the ninth ring can lock your voice forever 😨 Part 6 #Shorts",
+     "description": "New here? Start with Part 1 on this channel, then come back to this one.\nفي الجزء السادس، يحرر جاي ثيو الحقيقي ورين، ثم تظهر مفاجأة: مرطبان يحمل اسم أمه.\nWould you break MINE or MOM? Comment MINE or MOM.\nFollow for Part 7!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, the ninth ring can lock your voice forever 😨 Would you break MINE or MOM? صوتك أم صوت أمك؟ #robloxstory #scarystory #part6 #قصص_رعب #fyp"
+    }
+   }
+  },
+  {
+   "part": 7,
+   "title": "PART 7: MY VOICE",
+   "post_title": "In this town, a mom knows her own child's voice (Part 7)",
+   "scene": "part7.py",
+   "impacts": [
+    "smash",
+    "nine",
+    "end"
+   ],
+   "brief": "Original Roblox story, part 7: Jay breaks Mom's jar, and ring nine locks Jay's own voice in a jar that turns black. The fake boy, the Bell, takes the locked voice and runs upstairs. Mom wakes in the street calling for Jay, and the Bell answers in Jay's voice. She does not know the silent real Jay and opens her arms to the Bell. Ends with the question NOTE or SMASH, and a loop back to the first line.",
+   "shots": [
+    {
+     "shot": "choice",
+     "text": "In this town, a mom knows her own child's voice. Last time: I could save my voice or my mom's. Ring nine was coming.",
+     "text_ar": [
+      "في هذه البلدة، الأم تعرف صوت طفلها.",
+      "في الجزء السابق: كان عليّ أن أنقذ صوتي أو صوت أمي.",
+      "وكانت الدقة التاسعة تقترب."
+     ]
+    },
+    {
+     "shot": "smash",
+     "text": "I did not even think. I threw Mom's jar at the floor. A pink light burst out. It raced up the stairs.",
+     "text_ar": [
+      "لم أفكر حتى.",
+      "رميت مرطبان أمي على الأرض.",
+      "انطلق منه ضوء وردي.",
+      "وصعد مسرعاً على الدرج."
+     ]
+    },
+    {
+     "shot": "nine",
+     "text": "Then ring nine hit. My jar went click. The glass turned black. My voice was locked inside.",
+     "text_ar": [
+      "ثم دوت الدقة التاسعة.",
+      "وصدر من مرطباني صوت قفل.",
+      "تحول الزجاج إلى اللون الأسود.",
+      "وصار صوتي محبوساً في الداخل."
+     ]
+    },
+    {
+     "shot": "silent",
+     "text": "I tried to shout. Nothing came out. Wren started to cry. Theo could not look at me.",
+     "text_ar": [
+      "حاولت أن أصرخ.",
+      "لم يخرج أي صوت.",
+      "بدأت رين تبكي.",
+      "ولم يستطع ثيو أن ينظر إليّ."
+     ]
+    },
+    {
+     "shot": "steal",
+     "text": "The fake boy touched my black jar. Locked voices are mine, he said. He said it in my voice.",
+     "text_ar": [
+      "لمس الولد المزيف مرطباني الأسود.",
+      "قال: الأصوات المحبوسة ملكي.",
+      "وقالها بصوتي أنا."
+     ]
+    },
+    {
+     "shot": "chase",
+     "text": "Then he ran for the stairs. I chased him all the way up. Wren and Theo were right behind me.",
+     "text_ar": [
+      "ثم ركض نحو الدرج.",
+      "طاردته حتى الأعلى.",
+      "وكانت رين وثيو خلفي مباشرة."
+     ]
+    },
+    {
+     "shot": "mom",
+     "text": "Mom stood in the street, wide awake. Jay, where are you, she called. Here I am, Mom, said the Bell. It used my voice.",
+     "text_ar": [
+      "كانت أمي واقفة في الشارع، مستيقظة تماماً.",
+      "نادت: جاي، أين أنت؟",
+      "قال الجرس: أنا هنا يا أمي.",
+      "لقد استخدم صوتي."
+     ]
+    },
+    {
+     "shot": "hug",
+     "text": "I waved at her as hard as I could. She looked at me like a stranger. Then she opened her arms to him.",
+     "text_ar": [
+      "لوحت لها بكل قوتي.",
+      "نظرت إليّ كأنني غريب.",
+      "ثم فتحت ذراعيها له."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "I found chalk on the road and a hammer by the tower. Would you write Mom a NOTE or SMASH the bell? Follow for part 8. In this town, a mom knows her own child's voice.",
+     "text_ar": [
+      "وجدت طبشوراً على الطريق ومطرقة بجانب البرج.",
+      "هل ستكتب لأمك رسالة أم تحطم الجرس؟",
+      "تابعوني للجزء الثامن.",
+      "في هذه البلدة، الأم تعرف صوت طفلها."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, a mom knows her own child's voice 😨 Part 7 #Shorts",
+     "description": "New here? Start with Part 1 on this channel, then come back to this one.\nفي الجزء السابع، ينقذ جاي صوت أمه ويخسر صوته، ثم يناديها الجرس بصوته هو.\nWould you write Mom a NOTE or SMASH the bell? Comment NOTE or SMASH.\nFollow for Part 8!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, a mom knows her own child's voice 😨 Would you write a NOTE or SMASH the bell? رسالة أم تحطيم الجرس؟ #robloxstory #scarystory #part7 #قصص_رعب #fyp"
+    }
+   }
+  },
+  {
+   "part": 8,
+   "title": "PART 8: THE SECRET GOODNIGHT",
+   "post_title": "In this town, a secret can be louder than a voice (Part 8)",
+   "scene": "part8.py",
+   "impacts": [
+    "secret",
+    "rage",
+    "end"
+   ],
+   "brief": "Original Roblox story, part 8: with no voice, Jay writes to Mom in chalk on the road. The Bell calls it a lie in Jay's voice, so Mom asks for their secret goodnight, which is never said out loud. Jay taps the heart twice and points at the moon, and Mom knows the real Jay. The Bell screams, runs into the tower and rings a tenth time, putting Mom to sleep. Theo warns that breaking the bell may break Jay's voice too. Ends with the question SMASH or WAIT, and a loop back to the first line.",
+   "shots": [
+    {
+     "shot": "choice",
+     "text": "In this town, a secret can be louder than a voice. Last time: the Bell stole my voice and fooled Mom. I grabbed the chalk.",
+     "text_ar": [
+      "في هذه البلدة، قد يكون السر أعلى من أي صوت.",
+      "في الجزء السابق: سرق الجرس صوتي وخدع أمي.",
+      "أمسكت بالطبشور."
+     ]
+    },
+    {
+     "shot": "write",
+     "text": "I wrote on the road in big letters. Mom, that is not me. She stopped and stared.",
+     "text_ar": [
+      "كتبت على الطريق بحروف كبيرة.",
+      "أمي، ذلك ليس أنا.",
+      "توقفت وأخذت تحدق."
+     ]
+    },
+    {
+     "shot": "lie",
+     "text": "He wrote a lie, Mom, said the Bell. It sounded just like me. She stepped away from me.",
+     "text_ar": [
+      "قال الجرس: لقد كتب كذبة يا أمي.",
+      "كان صوته مثل صوتي تماماً.",
+      "فابتعدت أمي عني."
+     ]
+    },
+    {
+     "shot": "test",
+     "text": "Then she stopped. If you are my Jay, show me our goodnight, she said. We never say it out loud.",
+     "text_ar": [
+      "ثم توقفت.",
+      "قالت: إن كنت ابني جاي، فأرني تحية النوم الخاصة بنا.",
+      "نحن لا ننطقها بصوت عالٍ أبداً."
+     ]
+    },
+    {
+     "shot": "secret",
+     "text": "I tapped my heart twice. Then I pointed at the moon. The Bell just stood there, frozen.",
+     "text_ar": [
+      "ربتّ على قلبي مرتين.",
+      "ثم أشرت إلى القمر.",
+      "أما الجرس فوقف متجمداً في مكانه."
+     ]
+    },
+    {
+     "shot": "hug",
+     "text": "Mom pulled me into her arms. I know my boy, she whispered. Wren started to cheer.",
+     "text_ar": [
+      "ضمتني أمي إلى حضنها.",
+      "همست: أنا أعرف ولدي.",
+      "وبدأت رين تهتف فرحاً."
+     ]
+    },
+    {
+     "shot": "rage",
+     "text": "The fake boy screamed in every stolen voice. Then he ran into the clock tower. He wanted a tenth ring.",
+     "text_ar": [
+      "صرخ الولد المزيف بكل الأصوات المسروقة.",
+      "ثم ركض إلى داخل برج الساعة.",
+      "كان يريد دقة عاشرة."
+     ]
+    },
+    {
+     "shot": "sleepy",
+     "text": "The bell boomed. Goodnight, Mom, it said in my voice. Her eyes began to close. I picked up the hammer.",
+     "text_ar": [
+      "دوّى الجرس.",
+      "قال بصوتي: تصبحين على خير يا أمي.",
+      "وبدأت عيناها تنغلقان.",
+      "فالتقطت المطرقة."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "Theo blocked the tower door. Break the bell and your voice may break too, he said. Would you SMASH it or WAIT? Follow for part 9. In this town, a secret can be louder than a voice.",
+     "text_ar": [
+      "سدّ ثيو باب البرج.",
+      "قال: إن حطمت الجرس فقد يتحطم صوتك أيضاً.",
+      "هل ستحطمه أم ستنتظر؟",
+      "تابعوني للجزء التاسع.",
+      "في هذه البلدة، قد يكون السر أعلى من أي صوت."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, a secret can be louder than a voice 😨 Part 8 #Shorts",
+     "description": "New here? Start with Part 1 on this channel, then come back to this one.\nفي الجزء الثامن، يثبت جاي لأمه من هو دون أن ينطق، لكن الجرس يدق دقة عاشرة.\nWould you SMASH the bell or WAIT? Comment SMASH or WAIT.\nFollow for Part 9!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, a secret can be louder than a voice 😨 Would you SMASH the bell or WAIT? تحطم الجرس أم تنتظر؟ #robloxstory #scarystory #part8 #قصص_رعب #fyp"
+    }
+   }
+  },
+  {
+   "part": 9,
+   "title": "PART 9: THIRTEEN",
+   "post_title": "In this town, the clock can strike a number that does not exist (Part 9)",
+   "scene": "part9.py",
+   "impacts": [
+    "swing",
+    "thirteen",
+    "end"
+   ],
+   "brief": "Original Roblox story, part 9: Jay lifts the hammer and walks into the open clock tower, where the Bell holds his black jar and dares him to take it. Jay smashes the bell, his voice flies back into him and Mom wakes. The fake boy falls to pieces, laughing in every stolen voice, and says now he can be big. The clock strikes thirteen, every window opens and the sleepers stand up. Something huge moves in the tower. Ends with the question RUN or HIDE, and a loop back to the first line.",
+   "shots": [
+    {
+     "shot": "hook",
+     "text": "In this town, the clock can strike a number that does not exist. Last time: the Bell stole my voice and Mom fell asleep. I lifted the hammer. My hands would not stop shaking.",
+     "text_ar": [
+      "في هذه البلدة، قد تدق الساعة رقماً لا وجود له.",
+      "في الجزء السابق: سرق الجرس صوتي ونامت أمي.",
+      "رفعت المطرقة.",
+      "ولم تتوقف يداي عن الارتجاف."
+     ]
+    },
+    {
+     "shot": "door",
+     "text": "The tower door stood open. The Bell waited inside with my black jar. Come and take it, it said in my voice. I stepped closer.",
+     "text_ar": [
+      "كان باب البرج مفتوحاً.",
+      "انتظرني الجرس في الداخل ومعه جرتي السوداء.",
+      "قال بصوتي: تعال وخذها.",
+      "فاقتربت خطوة."
+     ]
+    },
+    {
+     "shot": "swing",
+     "text": "I swung the hammer with all my strength. The bell cracked from top to bottom. Glass flew across the road. The Bell staggered back.",
+     "text_ar": [
+      "ضربت بالمطرقة بكل قوتي.",
+      "تشقق الجرس من أعلاه إلى أسفله.",
+      "تطاير الزجاج على الطريق.",
+      "وترنح الجرس إلى الوراء."
+     ]
+    },
+    {
+     "shot": "voice",
+     "text": "A warm light flew out of the jar. It slid into my chest. Mom, I said. It was my voice.",
+     "text_ar": [
+      "طار ضوء دافئ من الجرة.",
+      "ودخل إلى صدري.",
+      "قلت: أمي.",
+      "كان ذلك صوتي."
+     ]
+    },
+    {
+     "shot": "wake",
+     "text": "Mom opened her eyes. She held me tight. Wren and Theo ran over. Everyone was crying and smiling.",
+     "text_ar": [
+      "فتحت أمي عينيها.",
+      "وضمتني بقوة.",
+      "ركضت رين وثيو نحونا.",
+      "كان الجميع يبكون ويبتسمون."
+     ]
+    },
+    {
+     "shot": "pieces",
+     "text": "The fake boy fell to pieces. He laughed in every stolen voice. Thank you for breaking me, he said. Now I can be big.",
+     "text_ar": [
+      "تفتت الولد المزيف إلى قطع.",
+      "وضحك بكل الأصوات المسروقة.",
+      "قال: شكراً لأنك حطمتني.",
+      "الآن أستطيع أن أصبح كبيراً."
+     ]
+    },
+    {
+     "shot": "thirteen",
+     "text": "The clock struck thirteen. Every window in town opened. The sleepers stood up together. They all looked at me.",
+     "text_ar": [
+      "دقت الساعة الثالثة عشرة.",
+      "انفتحت كل نوافذ البلدة.",
+      "ووقف النائمون معاً.",
+      "ونظروا جميعاً إلي."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "Something huge moved inside the tower. It whispered, now the real bell may speak. Would you RUN or HIDE? Follow for part 10. In this town, the clock can strike a number that does not exist.",
+     "text_ar": [
+      "تحرك شيء ضخم داخل البرج.",
+      "وهمس: الآن يستطيع الجرس الحقيقي أن يتكلم.",
+      "هل ستهرب أم ستختبئ؟",
+      "تابعوني للجزء العاشر.",
+      "في هذه البلدة، قد تدق الساعة رقماً لا وجود له."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, the clock can strike a number that does not exist 😨 Part 9 #Shorts",
+     "description": "New here? Start with Part 1 on this channel, then come back to this one.\nفي الجزء التاسع، يحطم جاي الجرس ويستعيد صوته، لكن الساعة تدق الثالثة عشرة.\nWould you RUN or HIDE? Comment RUN or HIDE.\nFollow for Part 10!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, the clock can strike a number that does not exist 😨 Would you RUN or HIDE? هل تهرب أم تختبئ؟ #robloxstory #scarystory #part9 #قصص_رعب #fyp"
+    }
+   }
+  },
+  {
+   "part": 10,
+   "title": "PART 10: THE REAL BELL",
+   "post_title": "In this town, the real bell has a mouth (Part 10)",
+   "scene": "part10.py",
+   "impacts": [
+    "rise",
+    "moon",
+    "end"
+   ],
+   "brief": "Original Roblox story, part 10: the clock tower cracks open and a giant shadow with a mouth full of tiny bells steps out. It speaks in every stolen voice and says Jay's voice is the last piece. The tiny bells ring Wren, Theo and Mom, and the stolen voices circle the friends. Mom holds Jay's hand and Theo says it wants the secret goodnight, not the voice. The moon turns brass and the real bell asks Jay to say goodnight. Ends with the question SAY IT or STAY SILENT, and a loop back to the first line.",
+   "shots": [
+    {
+     "shot": "hook",
+     "text": "In this town, the real bell has a mouth. Last time: the clock struck thirteen and the sleepers stood up. The tower shook under our feet. Then its wall began to crack.",
+     "text_ar": [
+      "في هذه البلدة، للجرس الحقيقي فم.",
+      "في الجزء السابق: دقت الساعة الثالثة عشرة ووقف النائمون.",
+      "اهتز البرج تحت أقدامنا.",
+      "ثم بدأ جداره يتشقق."
+     ]
+    },
+    {
+     "shot": "crack",
+     "text": "Dust poured from the clock face. The hands spun until they snapped. Theo grabbed my sleeve. Run, he whispered, but his legs would not move.",
+     "text_ar": [
+      "تساقط الغبار من وجه الساعة.",
+      "دارت العقارب حتى انكسرت.",
+      "أمسك ثيو بكمي.",
+      "همس: اركض، لكن ساقيه لم تتحركا."
+     ]
+    },
+    {
+     "shot": "rise",
+     "text": "The tower split open like a door. A shadow bigger than the church stepped out. It had no face, only a mouth. The mouth was full of tiny bells.",
+     "text_ar": [
+      "انشق البرج كما يُفتح الباب.",
+      "وخرج ظل أكبر من الكنيسة.",
+      "لم يكن له وجه، بل فم فقط.",
+      "وكان الفم مليئاً بأجراس صغيرة."
+     ]
+    },
+    {
+     "shot": "speak",
+     "text": "It spoke in every stolen voice at once. Little one, you broke my cage. Now your voice is the last piece. Give it to me.",
+     "text_ar": [
+      "تكلم بكل الأصوات المسروقة في وقت واحد.",
+      "قال: أيها الصغير، لقد حطمت قفصي.",
+      "الآن صوتك هو القطعة الأخيرة.",
+      "أعطني إياه."
+     ]
+    },
+    {
+     "shot": "names",
+     "text": "The tiny bells began to ring names. Wren. Theo. Mom. Then, very softly, mine.",
+     "text_ar": [
+      "بدأت الأجراس الصغيرة ترن بالأسماء.",
+      "رين.",
+      "ثيو.",
+      "أمي.",
+      "ثم، بهدوء شديد، اسمي."
+     ]
+    },
+    {
+     "shot": "circle",
+     "text": "The stolen voices flew round us in a ring. They hummed one low note together. Every road out of town was blocked. There was no way to run.",
+     "text_ar": [
+      "طارت الأصوات المسروقة حولنا في حلقة.",
+      "وأنشدت معاً نغمة منخفضة واحدة.",
+      "كل الطرق للخروج من البلدة كانت مغلقة.",
+      "لم يكن هناك طريق للهروب."
+     ]
+    },
+    {
+     "shot": "hand",
+     "text": "Mom held my hand tight. Wren shook, but she stood beside me. Theo whispered, it does not want your voice. It wants our secret goodnight.",
+     "text_ar": [
+      "أمسكت أمي يدي بقوة.",
+      "ارتجفت رين لكنها وقفت بجانبي.",
+      "همس ثيو: إنه لا يريد صوتك.",
+      "إنه يريد تصبحينا السري."
+     ]
+    },
+    {
+     "shot": "moon",
+     "text": "The moon turned the color of brass. The giant bell leaned down to my face. Its mouth opened wide. Say goodnight, it said, and I will let them go.",
+     "text_ar": [
+      "تحول القمر إلى لون النحاس.",
+      "انحنى الجرس العملاق نحو وجهي.",
+      "فتح فمه على اتساعه.",
+      "قال: قل تصبح على خير، وسأترك الجميع."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "Everyone looked at me. If I said it, the town might sleep forever. If I stayed silent, the bell would take them. Would you SAY IT or STAY SILENT? Follow for part 11. In this town, the real bell has a mouth.",
+     "text_ar": [
+      "نظر إلي الجميع.",
+      "إن قلتها، فقد تنام البلدة إلى الأبد.",
+      "وإن صمتُّ، سيأخذهم الجرس.",
+      "هل ستقولها أم ستصمت؟",
+      "تابعوني للجزء الحادي عشر.",
+      "في هذه البلدة، للجرس الحقيقي فم."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, the real bell has a mouth 😨 Part 10 #Shorts",
+     "description": "New here? Start with Part 1 on this channel, then come back to this one.\nفي الجزء العاشر، ينشق البرج ويخرج جرس عملاق يطلب آخر قطعة من صوت جاي.\nWould you SAY IT or STAY SILENT? Comment SAY IT or STAY SILENT.\nFollow for Part 11!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, the real bell has a mouth 😨 Would you SAY IT or STAY SILENT? هل تقولها أم تصمت؟ #robloxstory #scarystory #part10 #قصص_رعب #fyp"
+    }
+   }
+  },
+  {
+   "part": 11,
+   "title": "PART 11: THE SECRET GOODNIGHT",
+   "post_title": "In this town, the secret goodnight is never said out loud (Part 11)",
+   "scene": "part11.py",
+   "impacts": [
+    "taps",
+    "door",
+    "end"
+   ],
+   "brief": "Original Roblox story, part 11: Jay refuses to say goodnight out loud and instead taps his heart twice and points at the brass moon. Mom, Wren and Theo tap too, the tiny bells fall silent and the stolen voices drift home to the sleepers. The giant bell shrinks and whispers that it only wanted someone to say goodnight. A small door opens in its chest and a sleeping child with orange shoes wakes and offers a deal: Jay stays in the tower and the town wakes for good, or he leaves and every window closes. Ends with the question STAY or RUN (A or B), and a loop back to the first line.",
+   "shots": [
+    {
+     "shot": "hook",
+     "text": "In this town, the secret goodnight is never said out loud. Last time: a giant bell asked Jay to say it. Everyone stared at me. I did not say a word.",
+     "text_ar": [
+      "في هذه البلدة، لا يُقال التصبيحة السرية بصوت عالٍ أبداً.",
+      "في الجزء السابق: طلب جرس عملاق من جاي أن يقولها.",
+      "حدّق بي الجميع.",
+      "ولم أنطق بكلمة."
+     ]
+    },
+    {
+     "shot": "taps",
+     "text": "My hand shook as I lifted it. I tapped my heart twice. Then I pointed at the brass moon. The giant bell went completely still.",
+     "text_ar": [
+      "ارتجفت يدي وأنا أرفعها.",
+      "طرقت على قلبي مرتين.",
+      "ثم أشرت إلى القمر النحاسي.",
+      "وتجمد الجرس العملاق تماماً."
+     ]
+    },
+    {
+     "shot": "together",
+     "text": "Mom tapped her heart twice too. Wren did the same, and then Theo. Four small taps in the dark. The tiny bells stopped ringing.",
+     "text_ar": [
+      "طرقت أمي على قلبها مرتين أيضاً.",
+      "فعلت رين الشيء نفسه، ثم ثيو.",
+      "أربع طرقات صغيرة في الظلام.",
+      "وتوقفت الأجراس الصغيرة عن الرنين."
+     ]
+    },
+    {
+     "shot": "free",
+     "text": "The stolen voices drifted down like snow. They floated back to every sleeper in town. Windows lit up, one by one. Wren cried, because her voice was hers again.",
+     "text_ar": [
+      "تساقطت الأصوات المسروقة كالثلج.",
+      "وعادت طافية إلى كل نائم في البلدة.",
+      "أضاءت النوافذ واحدة تلو الأخرى.",
+      "بكت رين، لأن صوتها عاد إليها."
+     ]
+    },
+    {
+     "shot": "whisper",
+     "text": "The giant bell shrank to the size of a house. Its mouth closed, then opened again, softly. I only wanted someone to say goodnight to me, it whispered. Nobody ever stayed up long enough.",
+     "text_ar": [
+      "تقلص الجرس العملاق إلى حجم بيت.",
+      "أغلق فمه ثم فتحه بهدوء.",
+      "همس: أردت فقط أن يقول لي أحدهم تصبح على خير.",
+      "لم يسهر أحد طويلاً بما يكفي."
+     ]
+    },
+    {
+     "shot": "door",
+     "text": "A small door opened in its chest. Inside lay a tiny bed with a sleeping child. The child's shoes were orange, just like mine. Theo backed away, shaking. He said nobody had seen that child for a hundred years.",
+     "text_ar": [
+      "انفتح باب صغير في صدره.",
+      "وفي الداخل سرير صغير ينام فيه طفل.",
+      "كان حذاء الطفل برتقالياً، مثل حذائي تماماً.",
+      "تراجع ثيو وهو يرتجف.",
+      "قال إن أحداً لم يرَ ذلك الطفل منذ مئة عام."
+     ]
+    },
+    {
+     "shot": "offer",
+     "text": "The child opened eyes the color of brass. Stay, the child said, in my voice. Stay in the tower, and the town can wake for good. Or leave, and every window closes again.",
+     "text_ar": [
+      "فتح الطفل عينين بلون النحاس.",
+      "قال الطفل بصوتي: ابقَ.",
+      "ابقَ في البرج، وتستيقظ البلدة إلى الأبد.",
+      "أو ارحل، فتُغلق كل نافذة من جديد."
+     ]
+    },
+    {
+     "shot": "doom",
+     "text": "Mom squeezed my hand until it hurt. Wren shook her head no. Theo said the tower would never let me out. Behind us, the clock began to tick again.",
+     "text_ar": [
+      "ضغطت أمي على يدي حتى آلمتني.",
+      "هزّت رين رأسها رافضة.",
+      "قال ثيو إن البرج لن يتركني أخرج أبداً.",
+      "ومن خلفنا، عادت الساعة تدق من جديد."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "The bell was waiting for my answer. Would you STAY in the tower or RUN home, A or B? Follow for part 12. In this town, the secret goodnight is never said out loud.",
+     "text_ar": [
+      "كان الجرس ينتظر جوابي.",
+      "هل ستبقى في البرج أم تركض إلى البيت، أ أم ب؟",
+      "تابعوني للجزء الثاني عشر.",
+      "في هذه البلدة، لا يُقال التصبيحة السرية بصوت عالٍ أبداً."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, the secret goodnight is never said out loud 🌙 Part 11 #Shorts",
+     "description": "New here? Start with Part 1 on this channel, then come back to this one.\nفي الجزء الحادي عشر، يرفض جاي قول التصبيحة السرية، وتعود الأصوات إلى أصحابها، ثم يعرض عليه طفل غامض صفقة مخيفة.\nWould you STAY or RUN? Comment A (STAY) or B (RUN).\nFollow for Part 12!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, the secret goodnight is never said out loud 🌙 Would you STAY or RUN? A or B? هل تبقى أم تهرب؟ #robloxstory #scarystory #part11 #قصص_رعب #fyp"
+    }
+   }
+  },
+  {
+   "part": 12,
+   "title": "PART 12: TOCK",
+   "post_title": "In this town, you never say no to a child with brass eyes (Part 12)",
+   "scene": "part12.py",
+   "impacts": [
+    "crack",
+    "below",
+    "end"
+   ],
+   "brief": "Original Roblox story, part 12: Jay refuses to stay or run and kneels by the tiny bed to ask the child's name. It is Tock, who says the tower was never a cage but a bed the town kept awake, and nobody ever stayed to keep Tock company. Jay's deal is to stay up together, so Mom, Wren and Theo sit down and hum until the brass moon turns silver. Then a crack splits the floor and a second door opens under the bed. Theo says a cellar holds something locked away a hundred years ago, and a voice like Jay's begs to be let out as the real Jay. Ends with the question OPEN or LEAVE (A or B), and a loop back to the first line.",
+   "shots": [
+    {
+     "shot": "hook",
+     "text": "In this town, you never say no to a child with brass eyes. Last time: a child in the bell told me to stay or run. I did not choose. I knelt down instead.",
+     "text_ar": [
+      "في هذه البلدة، لا تقول لا أبداً لطفل ذي عينين نحاسيتين.",
+      "في الجزء السابق: قال لي طفل داخل الجرس أن أبقى أو أهرب.",
+      "لم أختر.",
+      "بل جثوت على ركبتي."
+     ]
+    },
+    {
+     "shot": "kneel",
+     "text": "I knelt beside the tiny bed. I asked the child for a name. The child blinked, because nobody had asked in a hundred years. Then a small voice said, Tock.",
+     "text_ar": [
+      "جثوت بجانب السرير الصغير.",
+      "سألت الطفل عن اسمه.",
+      "رمش الطفل، فلم يسأله أحد منذ مئة عام.",
+      "ثم قال صوت صغير: توك."
+     ]
+    },
+    {
+     "shot": "tock",
+     "text": "Tock said the tower was never a cage. It was a bed the whole town kept awake. Every night, someone had to stay up. But nobody ever stayed to keep Tock company.",
+     "text_ar": [
+      "قال توك إن البرج لم يكن قفصاً أبداً.",
+      "كان سريراً تُبقيه البلدة كلها مستيقظاً.",
+      "كل ليلة، كان على أحدهم أن يسهر.",
+      "لكن لم يبقَ أحد ليؤنس توك."
+     ]
+    },
+    {
+     "shot": "deal",
+     "text": "So I made my own deal. I would stay up tonight, but not alone. Mom, Wren and Theo sat down beside me. Four friends, one small bed.",
+     "text_ar": [
+      "فعقدت صفقتي الخاصة.",
+      "سأسهر الليلة، لكن ليس وحدي.",
+      "جلست أمي ورين وثيو بجانبي.",
+      "أربعة أصدقاء، وسرير صغير واحد."
+     ]
+    },
+    {
+     "shot": "lullaby",
+     "text": "Wren hummed softly, in her own voice. The tiny bells hummed along. The brass moon slowly turned silver. Tock's eyes began to close.",
+     "text_ar": [
+      "دندنت رين بهدوء بصوتها هي.",
+      "ودندنت الأجراس الصغيرة معها.",
+      "وتحول القمر النحاسي ببطء إلى فضي.",
+      "وبدأت عينا توك تغمضان."
+     ]
+    },
+    {
+     "shot": "crack",
+     "text": "Then the clock struck a sound nobody knew. A crack ran across the floor. Under the little bed, a second door swung open. Something was knocking from below.",
+     "text_ar": [
+      "ثم دقت الساعة صوتاً لم يعرفه أحد.",
+      "وانشقّ الأرض بصدع طويل.",
+      "وتحت السرير الصغير، انفتح باب ثانٍ.",
+      "كان شيء ما يطرق من الأسفل."
+     ]
+    },
+    {
+     "shot": "below",
+     "text": "Theo went pale. He whispered that the tower has a cellar. A hundred years ago, something was locked inside. Tock was never sleeping. Tock was guarding it.",
+     "text_ar": [
+      "شحب وجه ثيو.",
+      "همس بأن للبرج قبواً.",
+      "قبل مئة عام، حُبس شيء ما في داخله.",
+      "لم يكن توك نائماً أبداً.",
+      "كان يحرسه."
+     ]
+    },
+    {
+     "shot": "voice",
+     "text": "A voice rose from the cellar. It said my name, in my voice. Let me out, it begged. I am the real Jay.",
+     "text_ar": [
+      "ارتفع صوت من القبو.",
+      "نطق اسمي بصوتي.",
+      "توسل قائلاً: أخرجوني.",
+      "أنا جاي الحقيقي."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "Tock grabbed my sleeve and shook. Would you OPEN the cellar door or LEAVE it shut, A or B? Follow for part 13. In this town, you never say no to a child with brass eyes.",
+     "text_ar": [
+      "أمسك توك بكمي وهو يرتجف.",
+      "هل تفتح باب القبو أم تتركه مغلقاً، أ أم ب؟",
+      "تابعوني للجزء الثالث عشر.",
+      "في هذه البلدة، لا تقول لا أبداً لطفل ذي عينين نحاسيتين."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, you never say no to a child with brass eyes 🔔 Part 12 #Shorts",
+     "description": "New here? Start with Part 1 on this channel, then come back to this one.\nفي الجزء الثاني عشر، يجثو جاي ليسأل الطفل عن اسمه، ثم يظهر باب ثانٍ وصوت يشبه صوته يتوسل من القبو.\nWould you OPEN the cellar or LEAVE it shut? Comment A (OPEN) or B (LEAVE).\nFollow for Part 13!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, you never say no to a child with brass eyes 🔔 Would you OPEN or LEAVE it shut? A or B? هل تفتح القبو أم تتركه؟ #robloxstory #scarystory #part12 #قصص_رعب #fyp"
+    }
+   }
+  },
+  {
+   "part": 13,
+   "title": "PART 13: THE LAST GOODNIGHT",
+   "post_title": "In this town, one little goodnight can end a hundred years (Part 13, the ending)",
+   "scene": "part13.py",
+   "impacts": [
+    "test",
+    "open",
+    "together"
+   ],
+   "brief": "Original Roblox story, part 13, the ending: Jay knocks and asks the voice below for the secret goodnight. It shouts it out loud, so it is not Jay. Jay still opens the lonely door and a small faceless shadow climbs out, wearing a borrowed voice. Tock knows it: it is Tick, the twin whose name the town forgot a hundred years ago. With only a Tock the night could never end. Tick takes Tock's hand, the clock ticks and tocks, morning comes, and that night everyone sleeps because they want to. Mom and Jay share the secret goodnight. Ends the story with the question YES or NO and a loop back to the first line.",
+   "shots": [
+    {
+     "shot": "hook",
+     "text": "In this town, one little goodnight can end a hundred years. Last time: a voice under Tock's bed said it was the real Jay. It begged me to open the door.",
+     "text_ar": [
+      "في هذه البلدة، تحية مساء صغيرة واحدة قد تُنهي مئة عام.",
+      "في الجزء السابق: صوت تحت سرير توك قال إنه جاي الحقيقي.",
+      "توسل إليّ أن أفتح الباب."
+     ]
+    },
+    {
+     "shot": "test",
+     "text": "I knocked and asked for our secret goodnight. Mom held her breath. Then the voice shouted, goodnight! But our secret is never said out loud.",
+     "text_ar": [
+      "طرقت الباب وسألت عن تحية مسائنا السرية.",
+      "حبست أمي أنفاسها.",
+      "ثم صاح الصوت: تصبحون على خير!",
+      "لكن سرّنا لا يُقال بصوت عالٍ أبداً."
+     ]
+    },
+    {
+     "shot": "open",
+     "text": "So it was not me. But it sounded so lonely. Tock let go of my sleeve and nodded. I opened the door.",
+     "text_ar": [
+      "إذن لم يكن ذلك أنا.",
+      "لكنه بدا وحيداً جداً.",
+      "ترك توك كمي وأومأ برأسه.",
+      "ففتحت الباب."
+     ]
+    },
+    {
+     "shot": "shadow",
+     "text": "Out climbed a small shadow with no face. It had no voice of its own. So it had borrowed mine. All it wanted was to be let in.",
+     "text_ar": [
+      "خرج ظل صغير بلا وجه.",
+      "لم يكن له صوت خاص به.",
+      "لذلك استعار صوتي.",
+      "كل ما أراده هو أن ندعه يدخل."
+     ]
+    },
+    {
+     "shot": "name",
+     "text": "Tock stared and stared. Then Tock whispered, that is my twin. A hundred years ago, the town forgot its name. It was Tick.",
+     "text_ar": [
+      "حدّق توك طويلاً.",
+      "ثم همس توك: هذا توأمي.",
+      "قبل مئة عام، نسيت البلدة اسمه.",
+      "كان اسمه تيك."
+     ]
+    },
+    {
+     "shot": "clock",
+     "text": "Now I understood. Every clock needs a tick and a tock. With only a tock, the night could never end. So someone always had to stay awake.",
+     "text_ar": [
+      "الآن فهمت.",
+      "كل ساعة تحتاج إلى تيك وإلى توك.",
+      "مع توك وحده، لم يكن الليل لينتهي أبداً.",
+      "لذلك كان على أحدهم أن يسهر دائماً."
+     ]
+    },
+    {
+     "shot": "together",
+     "text": "Tick took Tock's hand. Above us, the old clock moved. Tick. Tock. For the first time in a hundred years, morning came.",
+     "text_ar": [
+      "أمسك تيك بيد توك.",
+      "وفوقنا تحركت الساعة القديمة.",
+      "تيك.",
+      "توك.",
+      "ولأول مرة منذ مئة عام، طلع الصباح."
+     ]
+    },
+    {
+     "shot": "sleep",
+     "text": "That night, everyone went to bed at nine. Not because they had to. Because they were happy and tired. Tick and Tock shared the tiny bed.",
+     "text_ar": [
+      "في تلك الليلة، نام الجميع في التاسعة.",
+      "ليس لأنهم مجبرون.",
+      "بل لأنهم سعداء ومتعبون.",
+      "وتقاسم تيك وتوك السرير الصغير."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "Mom tapped her heart twice and pointed at the moon. That is the end of our story. Would you have opened that door, YES or NO? In this town, one little goodnight can end a hundred years.",
+     "text_ar": [
+      "نقرت أمي على قلبها مرتين وأشارت إلى القمر.",
+      "هذه نهاية قصتنا.",
+      "هل كنت ستفتح ذلك الباب، نعم أم لا؟",
+      "في هذه البلدة، تحية مساء صغيرة واحدة قد تُنهي مئة عام."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, one little goodnight can end a hundred years 🔔 Part 13, the ending #Shorts",
+     "description": "New here? Start with Part 1 on this channel, then come back for the ending.\nفي الجزء الأخير، يفتح جاي باب القبو فيخرج توأم توك المنسي، ويطلع الصباح أخيراً.\nWould you have opened that door, YES or NO?\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, one little goodnight can end a hundred years 🔔 THE ENDING. Would you have opened that door, YES or NO? هل كنت ستفتح الباب؟ #robloxstory #scarystory #part13 #قصص_رعب #fyp"
+    }
+   }
+  }
+ ]
+}

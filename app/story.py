@@ -157,7 +157,7 @@ def arabic_shaper():
 
 
 @contextmanager
-def story_look(arabic=None):
+def story_look(arabic=None, words=False):
     """Captions low over the ground and the title under the channel name, for the length of one build; Montage's own look comes back after."""
     from PIL import Image, ImageDraw
     from . import montage
@@ -204,12 +204,31 @@ def story_look(arabic=None):
                       fill=(255, 214, 64, 255) if i % 2 == 0 else (255, 255, 255, 255), stroke_width=8, stroke_fill=(18, 60, 24, 255))
         return img
 
-    before = montage.text_layer, montage.title_layer
+    def yellow_word(word, impact=False, box=False):
+        """One bold yellow word with a thick black outline, in the lower middle of the picture (the look of cinematic story shorts)."""
+        img = Image.new("RGBA", (montage.W, montage.H), (0, 0, 0, 0))
+        word = montage.clean_text(word, 30)
+        if not word:
+            return img
+        draw = ImageDraw.Draw(img)
+        size = 150 if impact else 128
+        font = montage._font(size)
+        while draw.textlength(word, font=font) > montage.W - 140 and size > 64:
+            size -= 8
+            font = montage._font(size)
+        w = draw.textlength(word, font=font)
+        draw.text(((montage.W - w) / 2, 1290 - size // 2), word, font=font, fill=(255, 226, 40, 255), stroke_width=max(9, size // 10),
+                  stroke_fill=(6, 6, 10, 255))
+        return img
+
+    before = montage.text_layer, montage.title_layer, montage.word_layer
     montage.text_layer, montage.title_layer = low_captions, title_under_handle
+    if words:
+        montage.word_layer = yellow_word
     try:
         yield
     finally:
-        montage.text_layer, montage.title_layer = before
+        montage.text_layer, montage.title_layer, montage.word_layer = before
 
 
 class Storyteller:
@@ -291,9 +310,10 @@ class Storyteller:
                     raise StoryError("Could not make the clip of " + shot + ": " + enc.stderr.decode("utf-8", "replace")[-500:])
                 shutil.rmtree(folder, ignore_errors=True)
             clips.append(clip)
-        with story_look(arabic_lines(self.part)):
+        words = self.series.data.get("captions") == "words"          # one yellow word at a time instead of two lines (and no Arabic overlay)
+        with story_look(None if words else arabic_lines(self.part), words=words):
             report = montage.build([], [], self.video_path, os.path.join(self.work, "slides"), sound="cinematic",
-                                   impacts=tuple(self.shots.index(n) for n in self.part.get("impacts", [])), voice=self.voice, captions="lines",
+                                   impacts=tuple(self.shots.index(n) for n in self.part.get("impacts", [])), voice=self.voice, captions="words" if words else "lines",
                                    clips=clips, title=self.part["title"])
         return report
 

@@ -153,6 +153,15 @@ def a_post():
             "thumb": {"at": 2.5}, "edit": {"measured": {"seconds": 20}}}
 
 
+def test_a_kids_channel_tells_youtube_every_video_is_made_for_kids(tmp_path, video_file):
+    store = Store(str(tmp_path / "s.db"))
+    store.save_connection("youtube", {"refresh_token": "RT", "access_token": "", "expires_at": 0}, "Kids")
+    http = FakeHTTP(youtube_routes())
+    YouTube(store, "id", "secret", "http://x/cb", http=http, made_for_kids=True).post(a_post(), "youtube", {}, video_file)
+    init = next(k for m, u, k in http.calls if "upload/youtube/v3/videos" in u)
+    assert json.loads(init["data"])["status"]["selfDeclaredMadeForKids"] is True
+
+
 def test_youtube_uploads_privately_resumably_then_sets_the_thumbnail(tmp_path, video_file):
     store = Store(str(tmp_path / "s.db"))
     store.save_connection("youtube", {"refresh_token": "RT", "access_token": "", "expires_at": 0}, "Sample Cafe")

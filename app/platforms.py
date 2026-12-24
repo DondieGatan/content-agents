@@ -134,9 +134,11 @@ class BufferChannel:
 class YouTube:
     key = "youtube"
 
-    def __init__(self, store, client_id, client_secret, redirect_uri, privacy="private", category="26", http=requests, clock=time.time):
+    def __init__(self, store, client_id, client_secret, redirect_uri, privacy="private", category="26", http=requests, clock=time.time,
+                 made_for_kids=False):
         self.store, self.client_id, self.client_secret, self.redirect_uri = store, client_id, client_secret, redirect_uri
         self.privacy, self.category, self.http, self.clock = privacy, category, http, clock
+        self.made_for_kids = bool(made_for_kids)      # a kids channel (brand "made_for_kids"): YouTube must be told every video is for children
 
     @property
     def configured(self):
@@ -200,7 +202,7 @@ class YouTube:
         text = post["seo"]["youtube"]
         token = self._token()
         size = os.path.getsize(files["video"])
-        status = {"privacyStatus": self.privacy, "selfDeclaredMadeForKids": False}
+        status = {"privacyStatus": self.privacy, "selfDeclaredMadeForKids": self.made_for_kids}
         if publish_at:
             status.update(privacyStatus="private", publishAt=publish_at)
         meta = {"snippet": {"title": text["title"], "description": text["description"], "tags": text.get("tags", []),
@@ -243,7 +245,7 @@ class YouTube:
     def publish_now(self, video_id):
         """Makes a booked video public at once instead of at its time. It is the same video: nothing is uploaded again."""
         r = self.http.put(YT_VIDEOS, params={"part": "status"},
-                          data=json.dumps({"id": video_id, "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}}),
+                          data=json.dumps({"id": video_id, "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": self.made_for_kids}}),
                           headers={"Authorization": f"Bearer {self._token()}", "Content-Type": "application/json; charset=UTF-8"},
                           timeout=30)
         if r.status_code != 200:
@@ -254,7 +256,7 @@ class YouTube:
     def unbook(self, video_id):
         """Takes the publish time off a booked video: it stays on the channel as private. Leaving publishAt out removes it."""
         r = self.http.put(YT_VIDEOS, params={"part": "status"},
-                          data=json.dumps({"id": video_id, "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False}}),
+                          data=json.dumps({"id": video_id, "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": self.made_for_kids}}),
                           headers={"Authorization": f"Bearer {self._token()}", "Content-Type": "application/json; charset=UTF-8"},
                           timeout=30)
         if r.status_code == 404:

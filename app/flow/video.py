@@ -4,7 +4,7 @@ import json
 import os
 import secrets
 
-from .. import edit_review, engage, media, montage, music, pictures, prompts, studio3d, thumbnail, toon, transcribe, video_editor
+from .. import edit_review, engage, media, montage, music, pictures, prompts, puppet, studio3d, thumbnail, toon, transcribe, video_editor
 from ..platforms import PLATFORMS
 from ..seo import review_seo
 from ..translator import TranslateError
@@ -158,10 +158,10 @@ class VideoFlow:
                          voice: str = "", tone: str = "normal", origin: dict = None) -> int:
         """A narrated cartoon from an animation plan: 2D by Toon (app/toon.py), or 3D by Blender when plan["engine"] is "3d"
         (app/studio3d.py). Everything is made on this computer: no photos, no paid service."""
-        engine = plan.get("engine") if isinstance(plan, dict) and plan.get("engine") in ("3d", "pictures") else "toon"
+        engine = plan.get("engine") if isinstance(plan, dict) and plan.get("engine") in ("3d", "pictures", "puppets") else "toon"
         if engine == "3d" and not studio3d.available():
             raise ValueError("3D needs Blender (free): install it from blender.org or with: winget install BlenderFoundation.Blender")
-        plan = {"3d": studio3d.check_plan, "pictures": pictures.check_plan}.get(engine, toon.check_plan)(plan, self.brand)
+        plan = {"3d": studio3d.check_plan, "pictures": pictures.check_plan, "puppets": puppet.check_plan}.get(engine, toon.check_plan)(plan, self.brand)
         if plan is None:
             raise ValueError("That animation plan cannot be made: it needs a title, 1 to 3 characters and 3 to 10 scenes with lines "
                              "that follow the channel's rules.")
@@ -191,7 +191,7 @@ class VideoFlow:
                                                                         "tone": tone if tone in TONES else "normal"}})},
                                               **({"origin": origin} if origin else {})})
         cast = ", ".join(c["name"] for c in plan["characters"])
-        self.store.log("toon", post_id, f'New {"3D " if engine == "3d" else "picture " if engine == "pictures" else ""}animation "{title}": '
+        self.store.log("toon", post_id, f'New {"3D " if engine == "3d" else "picture " if engine == "pictures" else "puppet " if engine == "puppets" else ""}animation "{title}": '
                                         f'{n_scenes} scenes starring {cast}' + (" (music only)" if silent else ""))
         self._run(self._make_animation, post_id)
         return post_id
@@ -212,7 +212,10 @@ class VideoFlow:
                 self.store.log("echo", post_id, f"Recorded {sum(v['seconds'] for v in voice):.0f} s of narration in {len(voice)} parts")
                 _, timed, seconds = montage.scene_seconds(voice)
             clips = []
-            if plan.get("engine") == "pictures":
+            if plan.get("engine") == "puppets":
+                clips = self._puppet_scenes(post_id, plan, seconds, voice)
+                total, seconds = sum(seconds), []
+            elif plan.get("engine") == "pictures":
                 plan, made = self._picture_scenes(post_id, plan, post["edit"], seconds, voice)
                 if made is not None:                          # the pictures are already animated
                     clips, total, seconds = made, sum(seconds), []
@@ -234,7 +237,7 @@ class VideoFlow:
                 report = montage.build([], mont.get("texts", []) if mont.get("silent") else [], source,
                                        os.path.join(self.media_dir, f"{int(post_id)}_slides"), sound=mont["sound"],
                                        voice=voice, captions=mont.get("captions", "words"), library=self.music, clips=clips,
-                                       title="" if mont.get("silent") else plan.get("title", "") if plan.get("engine") in ("3d", "pictures") else "",
+                                       title="" if mont.get("silent") else plan.get("title", "") if plan.get("engine") in ("3d", "pictures", "puppets") else "",
                                        header=mont.get("header", ""), scene_lengths=seconds if mont.get("silent") else None)
             for c in clips:
                 try:
@@ -250,6 +253,27 @@ class VideoFlow:
             self.store.log("toon", post_id, "Something went wrong: " + str(exc)[:120], level="error")
             return
         self._produce_video(post_id, True)
+
+    def _puppet_scenes(self, post_id, plan, seconds, voice):
+        """Characters drawn once (kept for every episode), each place drawn empty, then every scene played with moving puppets,
+        moving backgrounds and a soft cross-fade from the scene before. Returns the scene clips."""
+        if self.pictures is None or not self.pictures.available:
+            raise pictures.ImageUnavailable("no picture service is set up")
+        art, places = os.path.join(os.path.dirname(self.media_dir), "characters"), os.path.join(self.media_dir, "places")
+        with self.board.working("toon", f"Drawing the characters of #{post_id}"):
+            rigs = puppet.build_rigs(self.pictures, plan, art)
+            sprite = puppet.build_sprite(self.pictures, plan, art)
+        clips, previous = [], None
+        for i, secs in enumerate(seconds):
+            with self.board.working("toon", f"Animating scene {i + 1}/{len(seconds)} of #{post_id}"):
+                scene = puppet.build_scene(self.pictures, plan, i, rigs, places, sprite)
+                loud = studio3d.envelope(voice[i].get("path"), int(round(secs * montage.FPS)), int(round(montage.LEAD * montage.FPS)))
+                clip = os.path.join(self.media_dir, f"{int(post_id)}_scene{i}.mp4")
+                puppet.render_clip(scene, secs, clip, previous[0] if previous else None, previous[1] if previous else 0.0, loud)
+                clips.append(clip)
+                previous = (scene, secs)
+        self.store.log("toon", post_id, f"Animated {len(clips)} puppet scenes ({sum(seconds):.0f} s)")
+        return clips
 
     def _picture_scenes(self, post_id, plan, edit, seconds, voice):
         """One picture per scene, with a character sheet (made first) as the reference so the characters stay the same while their poses

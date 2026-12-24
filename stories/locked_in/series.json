@@ -1,0 +1,216 @@
+{
+ "series": "locked_in",
+ "voice": "am_adam",
+ "speed": "normal",
+ "captions": "words",
+ "parts": [
+  {
+   "part": 1,
+   "title": "In this town, nobody is locked in... except me",
+   "post_title": "In this town, nobody is locked in, except me",
+   "scene": "part1.py",
+   "impacts": [
+    "hook",
+    "wave",
+    "lamps",
+    "end"
+   ],
+   "brief": "Original Roblox story, part 1: Jay wakes on his first night in Openbrook, a town where every door stands open, and finds a red lock glowing on his bedroom door. From the window the neighbors all stop, turn and wave at once, and glowing footprints only ever walk into town. Mom whispers through the door that everyone is free, they just never want to leave. A key and a note in his own handwriting say run when the lamps go out. The lamps die, the lock opens, and the whole town silently follows him, smiling, to the edge of town where a red lock hangs in the air with his name. Ends with the question WALK THROUGH or TURN BACK (A or B), and a loop back to the first line.",
+   "shots": [
+    {
+     "shot": "hook",
+     "text": "In this town, nobody is locked in, except me. My name is Jay, and tonight was my first night in Openbrook. I woke up and my bedroom door would not open. A red lock glowed on the handle, and I never put it there.",
+     "text_ar": [
+      "لا أحد في هذه البلدة محبوس، ما عداي أنا.",
+      "اسمي جاي، وهذه كانت أول ليلة لي في أوبنبروك.",
+      "استيقظت فوجدت باب غرفتي لا ينفتح.",
+      "كان قفل أحمر يتوهج على المقبض، ولم أضعه أنا."
+     ]
+    },
+    {
+     "shot": "window",
+     "text": "I ran to the window. Every door on the street was wide open. No locks, no fences, not even a gate at the end of town. Everyone here was free to go. So why did nobody ever leave?",
+     "text_ar": [
+      "ركضت إلى النافذة.",
+      "كل باب في الشارع كان مفتوحاً على مصراعيه.",
+      "لا أقفال ولا أسوار، ولا حتى بوابة عند طرف البلدة.",
+      "كان الجميع هنا أحراراً في الذهاب.",
+      "فلماذا لا يغادر أحد أبداً؟"
+     ]
+    },
+    {
+     "shot": "wave",
+     "text": "A neighbor strolled past with a lantern. Then all of them stopped at the same moment. They turned to face my window. And they smiled and waved, together.",
+     "text_ar": [
+      "مرّ جار يتمشى وبيده فانوس.",
+      "ثم توقفوا جميعاً في اللحظة نفسها.",
+      "التفتوا نحو نافذتي.",
+      "وابتسموا ولوّحوا معاً."
+     ]
+    },
+    {
+     "shot": "prints",
+     "text": "The street was covered in glowing footprints. Thousands of them, all walking into town. I searched every road for the way out. Not one footprint walked out.",
+     "text_ar": [
+      "كان الشارع مغطى بآثار أقدام متوهجة.",
+      "آلاف منها، كلها تمشي إلى داخل البلدة.",
+      "بحثت في كل طريق عن مخرج.",
+      "لم يكن هناك أثر قدم واحد يخرج."
+     ]
+    },
+    {
+     "shot": "mom",
+     "text": "Mom whispered through my door. Everyone is free here, Jay. They just never want to leave. Then she asked, in a voice I did not know. You want to leave, don't you?",
+     "text_ar": [
+      "همست أمي عبر بابي.",
+      "الجميع أحرار هنا يا جاي.",
+      "هم فقط لا يريدون المغادرة أبداً.",
+      "ثم سألت بصوت لا أعرفه.",
+      "أنت تريد أن تغادر، أليس كذلك؟"
+     ]
+    },
+    {
+     "shot": "key",
+     "text": "Something slid under the door. It was a small brass key, and a note. The note said, run when the lamps go out. It was written in my own handwriting.",
+     "text_ar": [
+      "انزلق شيء من تحت الباب.",
+      "كان مفتاحاً نحاسياً صغيراً مع ورقة.",
+      "قالت الورقة: اركض عندما تنطفئ المصابيح.",
+      "وكانت مكتوبة بخط يدي أنا."
+     ]
+    },
+    {
+     "shot": "lamps",
+     "text": "Outside, the lamps went out, one by one. The glowing footprints faded to black. Click. The red lock opened by itself.",
+     "text_ar": [
+      "في الخارج انطفأت المصابيح واحداً تلو الآخر.",
+      "وتلاشت آثار الأقدام المتوهجة حتى صارت سوداء.",
+      "طَق.",
+      "وانفتح القفل الأحمر من تلقاء نفسه."
+     ]
+    },
+    {
+     "shot": "run",
+     "text": "I ran down the stairs, out the front door, and down the empty street. Behind me, the whole town was walking. Not fast, not slow, never stopping. Every single one of them was smiling.",
+     "text_ar": [
+      "ركضت على الدرج، وخرجت من باب البيت، وعبرت الشارع الخالي.",
+      "ومن خلفي كانت البلدة كلها تمشي.",
+      "لا بسرعة ولا ببطء، ولا تتوقف أبداً.",
+      "وكل واحد منهم كان يبتسم."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "At the edge of town, a red lock floated across the road. It had my name on it. Would you walk through, A or B? Follow for part 2. In this town, nobody is locked in, except me.",
+     "text_ar": [
+      "عند طرف البلدة كان قفل أحمر معلقاً عبر الطريق.",
+      "كان اسمي مكتوباً عليه.",
+      "هل كنت ستعبر، أ أم ب؟",
+      "تابعوني للجزء الثاني.",
+      "لا أحد في هذه البلدة محبوس، ما عداي أنا."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, nobody is locked in... except me 🔒 #Shorts",
+     "description": "New here? This is Part 1, so start here and follow for Part 2.\nفي الجزء الأول، يستيقظ جاي في بلدة أبوابها كلها مفتوحة إلا بابه، ثم تنطفئ المصابيح وينفتح القفل وتتبعه البلدة كلها مبتسمة.\nWould you walk through the red lock or turn back? Comment A (WALK THROUGH) or B (TURN BACK).\nFollow for Part 2!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, nobody is locked in... except me 🔒 Would you walk through, A or B? هل كنت ستعبر؟ #robloxstory #scarystory #part1 #قصص_رعب #fyp"
+    }
+   }
+  },
+  {
+   "part": 2,
+   "title": "In this town, nobody can leave... except me",
+   "post_title": "In this town, nobody can leave, except me",
+   "scene": "part2.py",
+   "impacts": [
+    "hook",
+    "open",
+    "mae",
+    "end"
+   ],
+   "brief": "Original story, part 2 (realistic look): Jay walks to the red lock that bears his name while the whole town watches from behind. The key from under his door fits it. The lock opens with one click and the iron gate swings wide onto a dark road with no footprints. Mae steps toward the gate to say goodbye, and her glowing footprint slides back into town as if something pulled it, while she keeps smiling. Jay understands: nobody in Openbrook was ever locked in because nobody could leave. As the only one with a lock he is the only one with a way out, and his footprints glow as he steps out, then turn around and start walking back to town. Ends with the question RUN BACK or KEEP WALKING (A or B) and a loop back to the first line.",
+   "shots": [
+    {
+     "shot": "hook",
+     "text": "Part two. The red lock had my name on it. So I walked to it, and the whole town watched me go.",
+     "text_ar": [
+      "الجزء الثاني.",
+      "كان القفل الأحمر يحمل اسمي.",
+      "فمشيت نحوه، والبلدة كلها تراقبني."
+     ]
+    },
+    {
+     "shot": "key",
+     "text": "I still had the key from under my door. I had never known what it was for. Now it was glowing, and it fit that lock.",
+     "text_ar": [
+      "كان المفتاح الذي وجدته تحت بابي ما زال معي.",
+      "لم أكن أعرف يوماً لماذا هو.",
+      "والآن صار يتوهج، وكان يناسب ذلك القفل تماماً."
+     ]
+    },
+    {
+     "shot": "open",
+     "text": "I turned it. The lock opened with one click that echoed down the street. Behind the gate was a road. A dark one, with no footprints at all.",
+     "text_ar": [
+      "أدرت المفتاح.",
+      "انفتح القفل بنقرة واحدة تردد صداها في الشارع كله.",
+      "خلف البوابة كان هناك طريق.",
+      "طريق مظلم، بلا أي آثار أقدام."
+     ]
+    },
+    {
+     "shot": "mae",
+     "text": "Mae stepped toward the gate, to say goodbye. Her foot crossed the line, and her footprint slid back into town. Like something was pulling it. She was still smiling.",
+     "text_ar": [
+      "تقدمت ماي نحو البوابة لتودعني.",
+      "عبرت قدمها الخط، وانزلق أثرها عائداً إلى البلدة.",
+      "كأن شيئاً يسحبه.",
+      "وكانت ما زالت تبتسم."
+     ]
+    },
+    {
+     "shot": "realize",
+     "text": "That is when I understood. Nobody in this town was ever locked in, because nobody here could ever leave.",
+     "text_ar": [
+      "عندها فهمت كل شيء.",
+      "لم يكن أحد في هذه البلدة محبوساً يوماً،",
+      "لأنه لم يكن بوسع أحد هنا أن يغادر."
+     ]
+    },
+    {
+     "shot": "step",
+     "text": "I was the only one with a lock. So I was the only one with a way out. I took one step, and my footprints began to glow.",
+     "text_ar": [
+      "كنت الوحيد الذي لديه قفل.",
+      "لذلك كنت الوحيد الذي لديه مخرج.",
+      "خطوت خطوة واحدة، فبدأت آثار قدمي تتوهج."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "Then my footprints turned around. They started walking back to town. Would you run back for them, A, or keep walking, B? Follow for part three. In this town, nobody is locked in, except me.",
+     "text_ar": [
+      "ثم استدارت آثار قدمي.",
+      "وبدأت تمشي عائدة إلى البلدة.",
+      "هل كنت ستركض عائداً من أجلهم، أم تواصل السير؟",
+      "تابعوا للجزء الثالث.",
+      "لا أحد في هذه البلدة محبوس، ما عداي أنا."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, nobody can leave... except me 🔓 #Shorts",
+     "description": "New here? Watch Part 1 first, then follow for Part 3.\nفي الجزء الثاني، يفتح جاي القفل الأحمر فتنفتح البوابة على طريق مظلم بلا آثار أقدام، ويكتشف أن أحداً في البلدة لا يستطيع المغادرة غيره، ثم تستدير آثار قدميه وتعود.\nWould you run back for them or keep walking? Comment A (RUN BACK) or B (KEEP WALKING).\nFollow for Part 3!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, nobody can leave... except me 🔓 Run back or keep walking, A or B? هل كنت ستعود؟ #robloxstory #scarystory #part2 #قصص_رعب #fyp"
+    }
+   }
+  }
+ ]
+}

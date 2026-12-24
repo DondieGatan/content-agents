@@ -54,7 +54,7 @@ def build(cfg):
     http = cfg["HTTP"] or __import__("requests")
     youtube = YouTube(store, cfg["YOUTUBE_CLIENT_ID"], cfg["YOUTUBE_CLIENT_SECRET"], cfg["APP_URL"] + "/connect/youtube/callback",
                       privacy=cfg["YOUTUBE_PRIVACY"], category=str(brand.get("platforms", {}).get("youtube", {}).get("category_id", "26")),
-                      http=http)
+                      http=http, made_for_kids=bool(brand.get("made_for_kids")))
     tiktok = TikTok(store, cfg["TIKTOK_CLIENT_KEY"], cfg["TIKTOK_CLIENT_SECRET"],
                     cfg["TIKTOK_REDIRECT_URI"] or cfg["APP_URL"] + "/connect/tiktok/callback", privacy=cfg["TIKTOK_PRIVACY"], http=http,
                     sleep=(lambda s: None) if cfg["SYNC"] else __import__("time").sleep)
@@ -75,7 +75,8 @@ def build(cfg):
     kokoro_dir = os.path.join(cfg["DATA_DIR"], "models", "kokoro")
     engine = cfg["VOICE_ENGINE"] or ("kokoro" if kokoro_ready(kokoro_dir) else "gemini")   # free and local when it is installed
     echo = Echo(cfg["GEMINI_API_KEY"], voice=cfg["VOICE"] or ("am_adam" if engine == "kokoro" else "Puck"), generate=cfg["GENERATE_VOICE"],
-                engine=engine, kokoro_dir=kokoro_dir, speed=cfg["VOICE_SPEED"] if engine == "kokoro" else 1.0)
+                engine=engine, kokoro_dir=kokoro_dir, speed=cfg["VOICE_SPEED"] if engine == "kokoro" else 1.0,
+                cloud=(lambda: cloudflare_keys(accounts)) if accounts else None)
     pipeline = Pipeline(store, board, brand, captioner, poster, media_dir, clock=cfg["CLOCK"], synchronous=cfg["SYNC"],
                         scout=scout, video_posters=video_posters,
                         echo=echo)
