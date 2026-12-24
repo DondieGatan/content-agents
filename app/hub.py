@@ -81,6 +81,7 @@ class Hub:
         hq = self.apps[slug].extensions["hq"]
         hq["notifier"].hooks.append(lambda ready, failed, s=slug: self.whatsapp.notify(s, ready, failed))
         hq["lookout"].hooks.append(lambda warnings, s=slug: self.whatsapp.warn(s, warnings))
+        hq["watch"].hooks.append(lambda found, title, s=slug: self.whatsapp.warn(s, found, title))
         hq["chief"].hooks.append(lambda late, s=slug: self.whatsapp.warn(s, late, "⏰ An upload is late (this computer may have been off or offline):"))
         hq["pipeline"].delivery_hooks.append(lambda post, platform, outcome, detail, s=slug: self.whatsapp.delivered(s, post, platform, outcome, detail))
 

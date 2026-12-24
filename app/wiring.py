@@ -12,6 +12,7 @@ from .awake import Awake
 from .buffer import Buffer
 from .captioner import Captioner
 from .characters import Cast
+from .channelwatch import ChannelWatch
 from .chief import Chief
 from . import trace
 from .autobackup import AutoBackup
@@ -112,6 +113,8 @@ def build(cfg):
         return youtube.stats if store.get_connection("youtube") and youtube.configured else None
     notifier = Notifier(store, cfg["APP_URL"] + "/", **({"send": cfg["NOTIFY_SEND"]} if cfg["NOTIFY_SEND"] else {}))
     lookout.hooks.append(notifier.warn)
+    watch = ChannelWatch(store, cfg["CLOCK"], brand, youtube, cfg["HTTP"], learner)
+    watch.notify = lambda title, text: notifier.send(title, text, notifier.url) if notifier.on else None
     chief.hooks.append(notifier.late)
     for p in store.posts_in(("posted",)):   # TikTok drafts counted as posted before the "inbox" state existed
         for d in store.deliveries_for(p["id"]):
@@ -125,13 +128,13 @@ def build(cfg):
     hq = {"store": store, "board": board, "pipeline": pipeline, "brand": brand, "media_dir": media_dir, "poster": poster,
           "chief": chief, "clients": clients, "video_mode": mode,
           "team": team, "autopilot": autopilot, "notifier": notifier, "music": library, "learner": learner,
-          "youtube_stats": youtube_stats, "trends": trends, "lookout": lookout}
+          "youtube_stats": youtube_stats, "trends": trends, "lookout": lookout, "watch": watch}
     # the recurring jobs: posting what is due, the manager, the look ahead, Autopilot, learning. start_ticker starts it.
     awake = Awake(store, pipeline, cfg["CLOCK"], **({"call": cfg["AWAKE_CALL"]} if cfg.get("AWAKE_CALL") else {}))
     backup = AutoBackup(store, cfg["DATA_DIR"], cfg["CLOCK"], extra_dir=cfg.get("BACKUP_DIR") or os.environ.get("BACKUP_DIR"))
     heartbeat = Heartbeat([("posting", pipeline.tick), ("awake", awake.keep), ("backup", backup.maybe_run), ("manager", chief.inspect), ("lookout", lookout.maybe_check), ("trends", trends.maybe_check),
                            ("team_room", team.maybe_auto), ("autopilot", autopilot.maybe_run), ("notifier", notifier.check),
-                           ("learning", learner.maybe_reflect), ("results", lambda: learner.maybe_check_performance(youtube_stats()))],
+                           ("learning", learner.maybe_reflect), ("results", lambda: learner.maybe_check_performance(youtube_stats())), ("channels", watch.maybe_run)],
                           log=lambda message: store.log("chief", None, message, level="error"))
     hq["heartbeat"] = chief.heartbeat = heartbeat
     hq["awake"] = awake
@@ -140,5 +143,5 @@ def build(cfg):
     # ---- the character library --------------------------------------------------------------------------------------
     cast = Cast(cfg["DATA_DIR"])
 
-    parts = dict(autopilot=autopilot, board=board, brand=brand, buffer=buffer, captioner=captioner, cast=cast, chief=chief, clients=clients, echo=echo, engine=engine, heartbeat=heartbeat, http=http, kokoro_dir=kokoro_dir, learner=learner, library=library, local=local, lookout=lookout, media_dir=media_dir, mode=mode, notifier=notifier, oauth_states=oauth_states, pipeline=pipeline, poster=poster, samples_dir=samples_dir, scout=scout, store=store, team=team, tiktok=tiktok, translator=translator, trends=trends, youtube=youtube, youtube_stats=youtube_stats)
+    parts = dict(watch=watch, autopilot=autopilot, board=board, brand=brand, buffer=buffer, captioner=captioner, cast=cast, chief=chief, clients=clients, echo=echo, engine=engine, heartbeat=heartbeat, http=http, kokoro_dir=kokoro_dir, learner=learner, library=library, local=local, lookout=lookout, media_dir=media_dir, mode=mode, notifier=notifier, oauth_states=oauth_states, pipeline=pipeline, poster=poster, samples_dir=samples_dir, scout=scout, store=store, team=team, tiktok=tiktok, translator=translator, trends=trends, youtube=youtube, youtube_stats=youtube_stats)
     return types.SimpleNamespace(cfg=cfg, accounts=accounts, workspace=workspace, hq=hq, **parts)

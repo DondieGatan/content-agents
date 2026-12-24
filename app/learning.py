@@ -294,7 +294,10 @@ class Learner:
             lines.append("Approved most: " + "; ".join(i["label"] for i in t["likes"][:4]) + ".")
         if t["dislikes"]:
             lines.append("Rejected most: " + "; ".join(i["label"] for i in t["dislikes"][:3]) + ".")
-        return " ".join(lines)[:900]
+        focus = self.store.get_setting("growth_focus", "")      # from ChannelWatch: what the channel numbers say
+        if focus and self._ok(focus[:180]):
+            lines.append(focus[:300])
+        return " ".join(lines)[:1200]
 
     def refresh(self):
         self.brand["learned"] = self.guidance()

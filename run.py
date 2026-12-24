@@ -72,4 +72,9 @@ app = hub.apps["main"]
 
 if __name__ == "__main__":
     hub.start()      # each workspace's timer (posting, the manager, Autopilot, learning)
-    run_simple("127.0.0.1", PORT, hub, threaded=True, use_reloader=False)
+    try:
+        from waitress import serve     # a real server: no "development server" warning, a thread pool that queues instead of piling up
+    except ImportError:
+        run_simple("127.0.0.1", PORT, hub, threaded=True, use_reloader=False)
+    else:
+        serve(hub, host="127.0.0.1", port=PORT, threads=16, channel_timeout=300, ident="agent-hq")

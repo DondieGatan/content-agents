@@ -5,3 +5,4 @@ cryptography>=42    # seals the backup (AES-256-GCM)
 pytest>=8
 imageio-ffmpeg>=0.5
 faster-whisper>=1.2   # Proof listens to every video (speech to text, on this computer)
+waitress>=3.0   # serves Agent HQ (run.py falls back to Werkzeug's server without it)
