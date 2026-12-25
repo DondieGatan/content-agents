@@ -330,10 +330,12 @@ class Accounts:
 
 def required_role(method, path):
     """What a request needs: looking is for viewers, deciding for approvers, making for editors, settings and keys for owners."""
-    if method in ("GET", "HEAD"):
+    if method in ("GET", "HEAD") and path != "/api/audit":
         return "viewer"
     if re.match(r"^/api/posts/\d+/(approve|publish_at|reject|revise|caption|seo|posted|finish|thumbnail|recut|retry)$", path):
         return "approver"
+    if path == "/api/audit":
+        return "owner"                  # who did what is for the owner, as a file
     if path.startswith(("/api/ideas/", "/api/learning/")):
         return "approver"
     if path in ("/api/posts", "/api/videos", "/api/montages", "/api/team/meetings", "/api/music", "/api/autopilot/run", "/api/translate",

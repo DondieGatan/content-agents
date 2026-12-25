@@ -1,8 +1,11 @@
 """SQLite storage for posts and the event log. One short-lived connection per call, so the web request threads, the
 background pipeline threads and the ticker never share a connection."""
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
+
+from cryptography.fernet import Fernet, InvalidToken
 
 STATUSES = (
     "new", "editing", "checking_edit", "thumbnail", "drafting", "reviewing", "ready_for_approval", "blocked",
@@ -88,7 +91,7 @@ CREATE TABLE IF NOT EXISTS ideas (
 ADDED = {
     "posts": [("kind", "TEXT NOT NULL DEFAULT 'photo'"), ("platforms", "TEXT NOT NULL DEFAULT '[]'"), ("seo", "TEXT NOT NULL DEFAULT '{}'"),
               ("edit", "TEXT NOT NULL DEFAULT '{}'"), ("thumb", "TEXT NOT NULL DEFAULT '{}'"), ("requeues", "INTEGER NOT NULL DEFAULT 0")],
-    "events": [("level", "TEXT NOT NULL DEFAULT 'info'")],
+    "events": [("level", "TEXT NOT NULL DEFAULT 'info'"), ("actor", "TEXT NOT NULL DEFAULT ''")],
     "meetings": [("pitch", "TEXT NOT NULL DEFAULT ''")],
 }
 
@@ -111,10 +114,14 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(microsecond=0)
 
 
+SEAL = "enc1:"
+
+
 class Store:
     def __init__(self, path: str, clock=utcnow):
         self.path = path
         self.clock = clock
+        self._fernet = None
         with self._conn() as c:
             c.execute("PRAGMA journal_mode=WAL")   # readers never wait for the writer, and writers queue instead of failing "database is locked"
             c.executescript(SCHEMA)
@@ -123,6 +130,54 @@ class Store:
                 for name, decl in cols:
                     if name not in have:
                         c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+
+    def _vault(self):
+        """The key that seals platform sign-ins in the database: a file next to it (connections.key), made on first use. A copy of
+        agents.db alone (a backup, a synced folder) then holds no usable token. None when the folder cannot be written."""
+        if self._fernet is None:
+            folder = os.path.dirname(os.path.abspath(self.path))
+            key_file = os.path.join(folder, "connections.key")
+            try:
+                if not os.path.isfile(key_file):
+                    with open(key_file, "wb") as f:
+                        f.write(Fernet.generate_key())
+                    try:
+                        os.chmod(key_file, 0o600)
+                    except OSError:
+                        pass
+                with open(key_file, "rb") as f:
+                    self._fernet = Fernet(f.read().strip())
+            except (OSError, ValueError):
+                self._fernet = False
+        return self._fernet or None
+
+    def _seal(self, data: dict) -> str:
+        raw = json.dumps(data)
+        vault = self._vault()
+        return SEAL + vault.encrypt(raw.encode()).decode() if vault else raw
+
+    def _open(self, text: str) -> dict:
+        if text.startswith(SEAL):
+            vault = self._vault()
+            if vault is None:
+                raise ValueError("the sign-in key (connections.key) is missing")
+            try:
+                return json.loads(vault.decrypt(text[len(SEAL):].encode()).decode())
+            except InvalidToken:
+                raise ValueError("the saved sign-ins cannot be opened with this connections.key") from None
+        return json.loads(text)
+
+    def seal_connections(self) -> int:
+        """Seal any sign-in still stored as plain text (from before sealing existed). Returns how many were sealed."""
+        if self._vault() is None:
+            return 0
+        done = 0
+        with self._conn() as c:
+            for row in c.execute("SELECT platform, data FROM connections").fetchall():
+                if not row["data"].startswith(SEAL):
+                    c.execute("UPDATE connections SET data = ? WHERE platform = ?", (self._seal(json.loads(row["data"])), row["platform"]))
+                    done += 1
+        return done
 
     def _conn(self):
         c = sqlite3.connect(self.path, timeout=30)
@@ -194,12 +249,19 @@ class Store:
             ).fetchall()
         return [self._row(r) for r in rows]
 
-    def log(self, agent: str, post_id, message: str, level: str = "info"):
+    def log(self, agent: str, post_id, message: str, level: str = "info", actor: str = ""):
         with self._conn() as c:
             c.execute(
-                "INSERT INTO events (ts, agent, post_id, message, level) VALUES (?, ?, ?, ?, ?)",
-                (iso(self.clock()), agent, post_id, message[:300], level),
+                "INSERT INTO events (ts, agent, post_id, message, level, actor) VALUES (?, ?, ?, ?, ?, ?)",
+                (iso(self.clock()), agent, post_id, message[:300], level, actor[:120]),
             )
+
+    def audit(self, limit: int = 500):
+        """Who did what: every decision a person made (approve, reject, edit ...), newest first."""
+        with self._conn() as c:
+            rows = c.execute("SELECT ts, actor, post_id, message FROM events WHERE actor != '' ORDER BY id DESC LIMIT ?",
+                             (max(1, min(int(limit), 5000)),)).fetchall()
+        return [dict(r) for r in rows]
 
     def events(self, limit: int = 40):
         with self._conn() as c:
@@ -278,12 +340,19 @@ class Store:
         with self._conn() as c:
             c.execute("INSERT INTO connections (platform, data, account, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (platform) "
                       "DO UPDATE SET data = excluded.data, account = excluded.account, updated_at = excluded.updated_at",
-                      (platform, json.dumps(data), account[:80], iso(self.clock())))
+                      (platform, self._seal(data), account[:80], iso(self.clock())))
 
     def get_connection(self, platform: str):
         with self._conn() as c:
             row = c.execute("SELECT * FROM connections WHERE platform = ?", (platform,)).fetchone()
-        return {"data": json.loads(row["data"]), "account": row["account"], "updated_at": row["updated_at"]} if row else None
+        if row is None:
+            return None
+        try:
+            data = self._open(row["data"])
+        except ValueError as exc:          # the key is gone: treat it as not connected and say why, instead of breaking every page
+            self.set_connection_problem(platform, f"Connect {platform} again: {exc}.")
+            return None
+        return {"data": data, "account": row["account"], "updated_at": row["updated_at"]}
 
     def delete_connection(self, platform: str):
         self.set_connection_problem(platform, "")

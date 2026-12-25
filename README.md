@@ -276,6 +276,10 @@ No keys are needed: without `GEMINI_API_KEY` the text comes from templates, and 
 `data/outbox/` and sends nothing. Copy `.env.example` to `.env` for the options; `run.py` reads it at start-up (a variable set in
 the shell wins).
 
+## Companies and agencies
+
+See [docs/COMPANY_USE.md](docs/COMPANY_USE.md): what is ready for several brands and people, the limits, and what to do before each client.
+
 ## Sign-in, people and brands
 
 `python run.py` starts the hub in front of the dashboard. The first visit asks you to make the **admin** account (owner of every

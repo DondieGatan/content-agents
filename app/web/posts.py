@@ -9,6 +9,11 @@ from flask import request
 def register(app, c):
     guarded, learner, pipeline, store, translator = c.guarded, c.learner, c.pipeline, c.store, c.translator
 
+    def who():
+        """The person behind this request, for the audit trail."""
+        user = c.signed_in()
+        return (user or {}).get("email") or ("admin key" if request.headers.get("X-Admin-Key") else "this computer")
+
     # ---- actions -----------------------------------------------------------------------------------------------
     @app.post("/api/posts")
     @guarded
@@ -77,6 +82,7 @@ def register(app, c):
         @guarded
         def run(post_id):
             body = request.get_json(silent=True) or {}
+            title = (store.get_post(post_id) or {}).get("title", "")[:60]
             if name == "approve":
                 pipeline.approve(post_id)
             elif name == "revise":
@@ -101,7 +107,9 @@ def register(app, c):
                 pipeline.finish(post_id)
             elif name == "remove":
                 pipeline.remove_post(post_id)
+                store.log("owner", post_id, f"Removed #{post_id} {title}", actor=who())
                 return jsonify(ok=True, removed=post_id)
+            store.log("owner", post_id, f"{name.replace('_', ' ').capitalize()} #{post_id} {title}", actor=who())
             learned = {"approve": "approved", "reject": "rejected", "revise": "revised", "caption": "edited", "seo": "edited",
                        "posted": "posted"}.get(name)
             if learned:   # the team learns from every decision the owner makes
@@ -114,3 +122,19 @@ def register(app, c):
 
     for n in ("approve", "publish_at", "revise", "caption", "reject", "retry", "recut", "thumbnail", "seo", "posted", "finish", "remove"):
         action(n)
+
+    @app.get("/api/audit")
+    @guarded
+    def audit():
+        """Who did what, as JSON or (with ?format=csv) a file the owner can keep: every approve, reject, edit and removal by a person."""
+        rows = store.audit(request.args.get("limit", 500, type=int))
+        if request.args.get("format") != "csv":
+            return jsonify(audit=rows)
+        import csv
+        import io
+        out = io.StringIO()
+        w = csv.writer(out)
+        w.writerow(["time (UTC)", "person", "post", "what"])
+        for r in rows:
+            w.writerow([r["ts"], r["actor"], r["post_id"] or "", ("'" if str(r["message"])[:1] in "=+-@" else "") + r["message"]])   # no formula injection
+        return app.response_class(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=audit.csv"})

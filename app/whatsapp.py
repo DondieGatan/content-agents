@@ -572,7 +572,8 @@ class WhatsAppBot:
             return self.text(wa_id, f"Could not do that: {str(exc)[:200]}")
         post = store.get_post(pid)
         learner.record({"approve": "approved", "reject": "rejected", "revise": "revised"}[action], post=post, note=note)
-        store.log("judge", pid, f"{'Approved' if action == 'approve' else 'Rejected' if action == 'reject' else 'Changes asked'} on WhatsApp")
+        who = (self.accounts.user(user_id) or {}).get("email", "") or f"user {user_id}"
+        store.log("judge", pid, f"{'Approved' if action == 'approve' else 'Rejected' if action == 'reject' else 'Changes asked'} on WhatsApp", actor=who)
         self._remember(wa_id, slug=slug, last_post=pid)
         goes = ("It is uploading now, and I'll tell you here where it ends up." if action == "approve" and post["kind"] == "video"
                 and pipeline.post_on_approve() else "It goes out by itself on schedule: nothing else to tap (write *schedule* to see when).")

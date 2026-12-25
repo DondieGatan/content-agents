@@ -42,6 +42,7 @@ def build(cfg):
         brand = json.load(f)
     media_dir = os.path.join(cfg["DATA_DIR"], "media")
     store = Store(os.path.join(cfg["DATA_DIR"], "agents.db"), clock=cfg["CLOCK"])
+    store.seal_connections()      # sign-ins saved before sealing existed are sealed now
     board = AgentBoard()
     local = None
     if cfg["LOCAL_MODEL"] != "off" and (cfg["LOCAL_HTTP"] or not cfg["SYNC"]):
