@@ -44,7 +44,17 @@ def _wrap(draw, text, font, width):
             line = word
     if line:
         lines.append(line)
-    return lines[:3]
+    return lines
+
+
+def _fit(draw, title, width):
+    """The largest letters that show the whole title: 3 lines, or 4 once the letters are small. Returns (size, lines)."""
+    for size in range(78, 35, -2):
+        font = _font(size)
+        lines = _wrap(draw, title, font, width)
+        if len(lines) <= (3 if size > 60 else 4) and all(draw.textlength(line, font=font) <= width for line in lines):
+            break
+    return size, lines[:4]
 
 
 def youtube_thumbnail(still: Image.Image, title: str, handle: str) -> Image.Image:
@@ -54,12 +64,12 @@ def youtube_thumbnail(still: Image.Image, title: str, handle: str) -> Image.Imag
     shot = ImageOps.fit(still, (int(h * 9 / 16), h), method=Image.LANCZOS)
     bg.paste(shot, (w - shot.width - 40, 0))
     draw = ImageDraw.Draw(bg)
-    font = _font(78)
-    lines = _wrap(draw, title, font, w - shot.width - 140)
-    y = (h - len(lines) * 96) // 2 - 20
+    size, lines = _fit(draw, title, w - shot.width - 140)
+    font, step = _font(size), round(size * 96 / 78)
+    y = (h - len(lines) * step) // 2 - 20
     for i, line in enumerate(lines):
-        draw.text((62, y + i * 96 + 4), line, font=font, fill=(0, 0, 0))          # shadow, so it reads on any still
-        draw.text((58, y + i * 96), line, font=font, fill=(245, 238, 220))
+        draw.text((62, y + i * step + 4), line, font=font, fill=(0, 0, 0))          # shadow, so it reads on any still
+        draw.text((58, y + i * step), line, font=font, fill=(245, 238, 220))
     draw.rectangle([58, y - 28, 220, y - 18], fill=(123, 198, 126))
     small = _font(34)
     draw.text((58, h - 80), handle, font=small, fill=(200, 220, 205))
