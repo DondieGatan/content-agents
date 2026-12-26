@@ -211,6 +211,104 @@
      "caption": "In this town, nobody can leave... except me 🔓 Run back or keep walking, A or B? هل كنت ستعود؟ #robloxstory #scarystory #part2 #قصص_رعب #fyp"
     }
    }
+  },
+  {
+   "part": 3,
+   "title": "In this town, nobody remembers... except me",
+   "post_title": "In this town, nobody remembers, except me",
+   "scene": "part3.py",
+   "impacts": [
+    "hook",
+    "last",
+    "whisper",
+    "end"
+   ],
+   "brief": "Original story, part 3: Jay's footprints walk back into town without him, so he runs the other way, down the dark road beyond the gate. Old iron locks hang on both sides, all of them open, and each one has the name of a neighbor: Otto, Sunny, Mae. Everyone in Openbrook got out once, and every one of them went back. The last lock is the oldest and rustiest, and it says JAY: he has left this town before, and the note in his own handwriting was his warning to himself. Then Mae whispers behind him, outside the gate, that he always comes back. She holds out a brand new lock with his name on it. Ends with the question TAKE IT or KEEP RUNNING (A or B) and a loop back to the title.",
+   "shots": [
+    {
+     "shot": "hook",
+     "text": "Part three. My footprints walked back into town without me. So I ran the other way.",
+     "text_ar": [
+      "الجزء الثالث.",
+      "عادت آثار قدمي إلى البلدة من دوني.",
+      "فركضت في الاتجاه الآخر."
+     ]
+    },
+    {
+     "shot": "locks",
+     "text": "The road was not empty. Old iron locks hung on both sides. Every one of them was open.",
+     "text_ar": [
+      "لم يكن الطريق خالياً.",
+      "كانت أقفال حديدية قديمة معلقة على الجانبين.",
+      "وكان كل واحد منها مفتوحاً."
+     ]
+    },
+    {
+     "shot": "names",
+     "text": "Each lock had a name. Otto. Sunny. Mae. Everyone in town had a lock once, just like me.",
+     "text_ar": [
+      "كان على كل قفل اسم.",
+      "أوتو.",
+      "ساني.",
+      "ماي.",
+      "كان لكل من في البلدة قفل يوماً ما، مثلي تماماً."
+     ]
+    },
+    {
+     "shot": "back",
+     "text": "They all got out. And every single one of them went back.",
+     "text_ar": [
+      "لقد خرجوا جميعاً.",
+      "ثم عاد كل واحد منهم."
+     ]
+    },
+    {
+     "shot": "last",
+     "text": "The last lock was different. It was covered in rust, older than all the rest. And it said, Jay.",
+     "text_ar": [
+      "كان القفل الأخير مختلفاً.",
+      "كان يغطيه الصدأ، وأقدم من كل الأقفال الأخرى.",
+      "وكان مكتوباً عليه: جاي."
+     ]
+    },
+    {
+     "shot": "remember",
+     "text": "I had been here before. The key, the note, my own handwriting. I was the one who warned me.",
+     "text_ar": [
+      "لقد كنت هنا من قبل.",
+      "المفتاح والورقة وخط يدي.",
+      "أنا من حذّرت نفسي."
+     ]
+    },
+    {
+     "shot": "whisper",
+     "text": "Then someone whispered behind me. You always come back, Jay. It was Mae, and she was outside the gate.",
+     "text_ar": [
+      "ثم همس أحدهم من خلفي.",
+      "أنت تعود دائماً يا جاي.",
+      "كانت ماي، وكانت خارج البوابة."
+     ]
+    },
+    {
+     "shot": "end",
+     "text": "She held out a brand new lock, with my name on it. Would you take it, A, or keep running, B? Follow for part four. In this town, nobody remembers, except me.",
+     "text_ar": [
+      "مدّت إليّ قفلاً جديداً يحمل اسمي.",
+      "هل كنت ستأخذه، أم تواصل الركض؟",
+      "تابعوا للجزء الرابع.",
+      "لا أحد في هذه البلدة يتذكر، ما عداي أنا."
+     ]
+    }
+   ],
+   "posting": {
+    "youtube": {
+     "title": "In this town, nobody remembers... except me 🗝️ #Shorts",
+     "description": "New here? Watch Parts 1 and 2 first, then follow for Part 4.\nفي الجزء الثالث، يركض جاي بعيداً عن البلدة فيجد أقفالاً قديمة مفتوحة تحمل أسماء جيرانه، وآخرها قفل صدئ يحمل اسمه، ثم تهمس ماي من خلفه: أنت تعود دائماً.\nWould you take the lock or keep running? Comment A (TAKE IT) or B (KEEP RUNNING).\nFollow for Part 4!\n\n#roblox #robloxstory #storytime #scarystory #shorts"
+    },
+    "tiktok": {
+     "caption": "In this town, nobody remembers... except me 🗝️ Take it or keep running, A or B? هل كنت ستأخذه؟ #robloxstory #scarystory #part3 #قصص_رعب #fyp"
+    }
+   }
   }
  ]
 }
