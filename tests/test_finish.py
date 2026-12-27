@@ -49,3 +49,15 @@ def test_a_copy_that_will_publish_itself_is_not_dropped(yt, clock):  # noqa: F81
 
 def test_an_approver_may_finish():
     assert required_role("POST", "/api/posts/7/finish") == "approver"
+
+
+def test_a_video_whose_platforms_have_all_posted_stops_being_called_scheduled(yt, clock):  # noqa: F811
+    pipeline, store, client, http, video, told = yt()
+    pid = partly_out(pipeline, store, clock, tiktok="posted", youtube="posted")
+    store.update_post(pid, status="scheduled")                                   # the update that was missed
+    pipeline.tick()
+    assert store.get_post(pid)["status"] == "posted"
+    still, _ = queued(pipeline, store, clock, platforms=BOTH)                    # one that really is still waiting is left alone
+    store.update_delivery(one(store, still, "youtube")["id"], status="posted", ref="youtube:V2")
+    pipeline.tick()
+    assert store.get_post(still)["status"] == "scheduled"

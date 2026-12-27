@@ -37,6 +37,7 @@ class Delivery:
             sent += self._deliver_videos()
             sent += self._check_booked()
             sent += self._check_buffer()
+            self._settle_stale()
         finally:
             self._tick_lock.release()
         return sent
@@ -497,6 +498,16 @@ class Delivery:
             self._told(post, d["platform"], "posted", ref)
             sent += 1
         return sent
+
+    def _settle_stale(self):
+        """A video still labelled "scheduled" although every platform has posted (an update that was missed: part 8 stayed so for days)
+        is marked posted, so the Coming up list and the daily cap are right."""
+        for post in self.store.posts_in(("scheduled",)):
+            if post["kind"] != "video":
+                continue
+            ds = [d for d in self.store.deliveries_for(post["id"]) if d["status"] != "cancelled"]
+            if ds and all(d["status"] == "posted" for d in ds):
+                self._settle(post["id"])
 
     def _settle(self, post_id):
         """The post's status from its platforms: posted when all are, failed when any failed, else still scheduled."""

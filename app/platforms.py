@@ -192,6 +192,14 @@ class YouTube:
         self.store.save_connection("youtube", data, conn["account"])
         return data["access_token"]
 
+    def _finished_upload(self, session_url, size):
+        """YouTube's resumable-upload question "how much do you have?": 200/201 with the video means all of it arrived; 308 means not yet."""
+        try:
+            r = self.http.put(session_url, data=b"", headers={"Content-Length": "0", "Content-Range": f"bytes */{size}"}, timeout=30)
+        except (requests.RequestException, OSError):
+            return None
+        return r if r.status_code in (200, 201) and (r.json() or {}).get("id") else None
+
     @property
     def can_book(self):
         """YouTube's own timer only ever makes a video public, so it is used only when public is what was asked for."""
@@ -214,8 +222,15 @@ class YouTube:
         if r.status_code != 200 or not r.headers.get("Location"):
             raise PostError("YouTube did not accept the upload: " + _safe(r))
         with open(files["video"], "rb") as f:
-            up = self.http.put(r.headers["Location"], data=f, headers={"Content-Type": "video/mp4", "Content-Length": str(size)},
-                               timeout=600)
+            try:
+                up = self.http.put(r.headers["Location"], data=f, headers={"Content-Type": "video/mp4", "Content-Length": str(size)},
+                                   timeout=600)
+            except (requests.ConnectionError, requests.Timeout) as exc:
+                # the line dropped, maybe after YouTube had everything (a reset once recorded a posted video as failed, and "try again"
+                # would have uploaded it twice): ask the same upload session whether it is complete before calling it a failure
+                up = self._finished_upload(r.headers["Location"], size)
+                if up is None:
+                    raise PostError(f"The connection to YouTube dropped during the upload and it is not complete there: {str(exc)[:120]}") from exc
         if up.status_code not in (200, 201):
             raise PostError("The video upload to YouTube failed: " + _safe(up))
         video_id = up.json().get("id", "")

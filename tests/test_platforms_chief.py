@@ -178,6 +178,27 @@ def test_youtube_uploads_privately_resumably_then_sets_the_thumbnail(tmp_path, v
     assert len(put["data"]) == 12 * MB + 5
 
 
+def test_a_dropped_line_after_youtube_got_the_whole_video_is_not_recorded_as_a_failure(tmp_path, video_file):
+    import requests
+    store = Store(str(tmp_path / "s.db"))
+    store.save_connection("youtube", {"refresh_token": "RT", "access_token": "", "expires_at": 0}, "Sample Cafe")
+    state = {"puts": 0, "has_it": True}
+
+    def session(m, u, k):
+        state["puts"] += 1
+        if state["puts"] == 1:
+            raise requests.ConnectionError("Connection aborted (10054)")        # the upload itself: the line is cut
+        if "Content-Range" in k["headers"] and state["has_it"]:
+            return Resp(200, {"id": "VID999"})                                  # asked afterwards: YouTube has all of it
+        return Resp(308, {})
+    routes = [r for r in youtube_routes() if "session1" not in r[0]] + [("upload.example/session1", session)]
+    ref = YouTube(store, "id", "secret", "http://x/cb", http=FakeHTTP(routes)).post(a_post(), "youtube", {}, video_file)
+    assert ref.startswith("youtube:VID999")                                     # recorded as posted, so "try again" cannot make a second copy
+    state.update(puts=0, has_it=False)                                          # the same drop when YouTube does NOT have it: a real failure
+    with pytest.raises(PostError, match="not complete there"):
+        YouTube(store, "id", "secret", "http://x/cb", http=FakeHTTP(routes)).post(a_post(), "youtube", {}, video_file)
+
+
 def test_youtube_without_a_verified_channel_still_posts_and_says_why_the_thumbnail_is_missing(tmp_path, video_file):
     store = Store(str(tmp_path / "s.db"))
     store.save_connection("youtube", {"refresh_token": "RT"}, "x")
