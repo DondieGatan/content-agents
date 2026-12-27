@@ -17,7 +17,8 @@ HELP = (
     "• *what's waiting*: every video that needs your OK\n"
     "• *approve* / *reject* (the last video, or a number like *approve 14*)\n"
     "• *upload*, *upload 14*, *upload it to tiktok* / *youtube* / *facebook*: send it now\n"
-    "• *approve 14 at 6am* or *schedule 14 at 7:30pm*: approved now, it goes up by itself at that time\n"
+    "• *schedule 14* (or tap *📅 Pick date & time* under a video): choose the day and time from a list\n"
+    "• *approve 14 at 6am*, *schedule 14 on 28 dec at 12:15pm* or *approve 14 monday 9am*: approved now, it goes up by itself at that time\n"
     "• *14 youtube now, tiktok at 10pm*: YouTube goes up at once, TikTok waits for its time\n"
     "• *change ...*: e.g. *change the title to Rainy day hacks*\n"
     "• *make a video about ...*: Toon invents the characters and animates it, Echo voices it, then it comes here\n"
@@ -64,6 +65,80 @@ def _publish_at(m, t, verb=None):
     elif m.group("minute") and (hour == 0 or hour > 12):       # 18:30 needs no am or pm
         act.update(hour=hour, minute=minute)
     return act
+
+
+# a real date: "on 28 dec at 12:15pm", "monday 9am", "30/12 at 6 pm". Day-first, like the UAE writes it.
+_MON = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+_WD = r"(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)"
+_MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+_WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+_DMY = re.compile(r"\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?" + _MON + r"\b")
+_MDY = re.compile(r"\b" + _MON + r"\s+(\d{1,2})(?:st|nd|rd|th)?\b")
+_SLASH = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})\b(?![/.:-]?\d)")
+_WEEKDAY = re.compile(r"\b(?:(?:on|next|this|coming)\s+)*" + _WD + r"\b")
+_AMPM = re.compile(r"(?<![\d:])(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?(?![a-z])")
+_H24 = re.compile(r"(?<![\d:])(\d{1,2}):(\d{2})(?![\d])")
+
+
+def _clock(rest):
+    """(hour, minute) from "at 9am", "at 12:15 pm" or "18:30"; (None, 0) when there is no clear time (a bare "at 6" is not morning or evening)."""
+    m = _AMPM.search(rest)
+    if m:
+        hour, minute = int(m.group(1)), int(m.group(2) or 0)
+        return (hour % 12 + (12 if m.group(3) == "p" else 0), minute) if 1 <= hour <= 12 and minute <= 59 else (None, 0)
+    m = _H24.search(rest)
+    if m and int(m.group(1)) <= 23 and int(m.group(2)) <= 59:
+        return int(m.group(1)), int(m.group(2))
+    return None, 0
+
+
+def parse_when(text):
+    """"on 28 dec at 12:15pm" -> {"date": {"month": 12, "day": 28}, "hour": 12, "minute": 15}; "monday 9am" -> {"date": {"weekday": 0}, ...}.
+    None when there is no date or weekday in it. The hour is None when no clear time was given (the person is then offered times to pick)."""
+    t, date = " " + str(text).lower() + " ", None
+    for rx, month, day in ((_DMY, 2, 1), (_MDY, 1, 2)):
+        m = rx.search(t)
+        if m:
+            date = {"month": _MONTHS[m.group(month)[:3]], "day": int(m.group(day))}
+            t = t[:m.start()] + " " + t[m.end():]
+            break
+    if date is None:
+        m = _SLASH.search(t)
+        if m and 1 <= int(m.group(2)) <= 12 and 1 <= int(m.group(1)) <= 31:
+            date = {"month": int(m.group(2)), "day": int(m.group(1))}
+            t = t[:m.start()] + " " + t[m.end():]
+    if date is None:
+        m = _WEEKDAY.search(t)
+        if m:
+            date = {"weekday": _WEEKDAYS[m.group(1)[:3]]}
+            t = t[:m.start()] + " " + t[m.end():]
+    if date is None or ("day" in date and not 1 <= date["day"] <= 31):
+        return None
+    hour, minute = _clock(t)
+    return {"date": date, "hour": hour, "minute": minute}
+
+
+_DATED = re.compile(r"^(?:please\s+|pls\s+|can you\s+)?(?P<verb>approve|schedule|publish|post|upload|book)(?P<post>\s+(?:(?:post|video|number|no\.?)\s+)?#?\d{1,6}(?![\d:/.-]))?"
+                    r"(?:\s+(?:it|this|that|the video|this one))?(?P<rest>(?:\s+(?:at|on|for|to))?\s+.{1,60})$")
+# "schedule 14" / "schedule it" / "pick a time": no time named, so the person is shown a list of days and times to tap
+_PICK = re.compile(r"^(?:please\s+|pls\s+|can you\s+)?(?:(?:schedule|book)(?:\s+(?:post|video|number|no\.?)\s*)?\s*#?(?P<post>\d{1,6})(?:\s+(?:it|this|that|the video|this one|for later|later))?"
+                   r"|(?:schedule|book)\s+(?:it|this|that|this video|this one|the video)(?:\s+for\s+later|\s+later)?"
+                   r"|(?:pick|choose|select|set)\s+(?:a\s+|the\s+)?(?:date|time|day)(?:\s+(?:and|&)\s+(?:a\s+)?(?:date|time|day))?(?:\s+(?:for|of)\s+(?:post\s+|video\s+|number\s+|no\.?\s*)?#?(?P<post2>\d{1,6}))?)$")
+
+
+def _dated(t):
+    """"approve 14 on 28 dec at 12:15pm", "schedule on monday at 9am" -> a publish_at action with a date; None when the words hold no date."""
+    m = _DATED.match(t)
+    if not m:
+        return None
+    post = re.search(r"\d+", m.group("post") or "")
+    when = parse_when(m.group("rest"))
+    if when is None and post:                       # "schedule 28 dec at 9am": that 28 was the date, not a post number
+        when, post = parse_when(re.sub(r"^(?:please\s+|pls\s+|can you\s+)?" + m.group("verb"), "", t)), None
+    if when is None:
+        return None
+    verb = "approve" if m.group("verb") == "approve" else "schedule"
+    return {"do": "publish_at", "verb": verb, "post": int(post.group(0)) if post else None, "hour": when["hour"], "minute": when["minute"], "day": None, "date": when["date"]}
 
 
 # "youtube now, tiktok at 10pm": one video, two times
@@ -176,6 +251,13 @@ def rule_intent(text, workspaces=()):
         act = _publish_at(m, t)
         if act:
             return act
+    act = _dated(t)
+    if act:
+        return act
+    m = _PICK.match(t)
+    if m:
+        number = m.group("post") or m.group("post2")
+        return {"do": "pick_time", "post": int(number) if number else None}
     m = _UPLOAD.match(t)
     if m and (m.group("verb") == "upload" or m.group("platform") or m.group("every")):     # a bare "post it" stays an approval
         where = (m.group("platform") or "").replace(" ", "")

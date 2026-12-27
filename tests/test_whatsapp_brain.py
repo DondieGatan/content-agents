@@ -140,8 +140,10 @@ def test_make_a_video_from_whatsapp_then_approve_it_by_writing(tmp_path, clock):
     post = [p for p in store.list_posts() if p["kind"] == "video"][0]
     assert post["status"] == "ready_for_approval", (post["status"], post["error"])
     hub.apps["main"].extensions["hq"]["notifier"].check()
-    card = http.sent[-1]
+    card = [m for m in http.sent if m.get("type") == "interactive" and m["interactive"].get("header", {}).get("type") == "video"][-1]
     assert card["type"] == "interactive" and card["interactive"]["header"]["type"] == "video"
+    offer = http.sent[-1]                    # a card holds three buttons only, so picking a date and time comes right after it
+    assert [b["reply"]["title"] for b in offer["interactive"]["action"]["buttons"]] == ["📅 Pick date & time", "⭐ Next best slot"]
     assert f"#{post['id']}" in card["interactive"]["body"]["text"]
     # "ok" is vague: it asks first, with buttons that do it
     n = len(http.sent)
@@ -365,3 +367,105 @@ def test_approve_at_a_time_from_whatsapp_and_lookouts_warnings(tmp_path, clock):
     n = len(http.sent)
     bot.warn("main", [{"text": "#1 is due on TikTok, but TikTok is paused."}])
     assert "Before the next upload" in body(http.sent[n]) and "paused" in body(http.sent[n])
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("approve 41 on 28 dec at 12:15pm", {"do": "publish_at", "verb": "approve", "post": 41, "hour": 12, "minute": 15, "day": None, "date": {"month": 12, "day": 28}}),
+    ("schedule 41 monday 9am", {"do": "publish_at", "verb": "schedule", "post": 41, "hour": 9, "minute": 0, "day": None, "date": {"weekday": 0}}),
+    ("schedule it on friday at 6:30 pm", {"do": "publish_at", "verb": "schedule", "post": None, "hour": 18, "minute": 30, "day": None, "date": {"weekday": 4}}),
+    ("schedule 28 dec at 9am", {"do": "publish_at", "verb": "schedule", "post": None, "hour": 9, "minute": 0, "day": None, "date": {"month": 12, "day": 28}}),
+    ("post 41 on 3 jan", {"do": "publish_at", "verb": "schedule", "post": 41, "hour": None, "minute": 0, "day": None, "date": {"month": 1, "day": 3}}),
+    ("approve 41 on 30/12 at 18:00", {"do": "publish_at", "verb": "approve", "post": 41, "hour": 18, "minute": 0, "day": None, "date": {"month": 12, "day": 30}}),
+    ("schedule 41", {"do": "pick_time", "post": 41}),
+    ("schedule it", {"do": "pick_time", "post": None}),
+    ("pick a date and time for 41", {"do": "pick_time", "post": 41}),
+])
+def test_a_written_date_or_weekday_books_the_video_and_schedule_alone_opens_the_picker(text, expected):
+    assert wa_brain.rule_intent(text, WS) == expected
+
+
+def test_the_old_time_commands_still_work_and_a_bare_approve_stays_an_approve():
+    assert wa_brain.rule_intent("approve 41 at 6am", WS)["do"] == "publish_at"
+    assert wa_brain.rule_intent("approve 41", WS) == {"do": "approve", "post": 41, "sure": True}
+    assert wa_brain.rule_intent("what's scheduled?", WS) == {"do": "schedule"}
+    assert wa_brain.rule_intent("schedule", WS) == {"do": "schedule"}
+
+
+def tapped(bot, button_id, kind="button_reply"):
+    say(bot, "", kind="interactive", interactive={kind: {"id": button_id}})
+
+
+def test_pick_a_day_then_a_time_then_confirm_books_the_video(tmp_path, clock):
+    from datetime import timedelta
+    from app.store import parse_iso
+    hub, bot, http, _ = linked(tmp_path, clock)
+    say(bot, "make a video about a robot who learns to draw")
+    hq = hub.apps["main"].extensions["hq"]
+    store, pipeline = hq["store"], hq["pipeline"]
+    pid = [p for p in store.list_posts() if p["kind"] == "video"][0]["id"]
+    hq["notifier"].check()
+    # the button under the card opens a list of days
+    tapped(bot, f"sc|main|{pid}")
+    days = http.sent[-1]["interactive"]
+    assert days["type"] == "list" and 1 <= len(days["action"]["sections"][0]["rows"]) <= 10
+    assert days["action"]["button"] == "Choose a day" and len(days["action"]["button"]) <= 20
+    # choosing a day lists that day's times (a list reply, not a button reply)
+    tomorrow = (pipeline.clock().astimezone(pipeline.tz()) + timedelta(days=1)).date()
+    day_id = f"sd|main|{pid}|{tomorrow:%Y%m%d}"
+    assert day_id in [r["id"] for r in days["action"]["sections"][0]["rows"]]
+    tapped(bot, day_id, kind="list_reply")
+    times = http.sent[-1]["interactive"]["action"]["sections"][0]["rows"]
+    assert 1 <= len(times) <= 10 and all(len(r["title"]) <= 24 and len(r.get("description", "")) <= 72 for r in times)
+    assert f"st|main|{pid}|{tomorrow:%Y%m%d}|1215" in [r["id"] for r in times]
+    # choosing a time only asks to confirm; nothing is approved yet
+    tapped(bot, f"st|main|{pid}|{tomorrow:%Y%m%d}|1215", kind="list_reply")
+    ask = http.sent[-1]["interactive"]
+    assert "12:15 PM" in ask["body"]["text"] and store.get_post(pid)["status"] == "ready_for_approval"
+    yes = ask["action"]["buttons"][0]["reply"]["id"]
+    assert yes == f"sy|main|{pid}|{tomorrow:%Y%m%d}|1215"
+    tapped(bot, yes)
+    assert store.get_post(pid)["status"] == "scheduled"
+    at = {d["scheduled_at"] for d in store.deliveries_for(pid)}
+    assert len(at) == 1 and parse_iso(at.pop()).astimezone(pipeline.tz()).strftime("%Y-%m-%d %H:%M") == f"{tomorrow} 12:15"
+
+
+def test_next_best_slot_proposes_the_brands_next_free_slot_and_a_written_date_books_it(tmp_path, clock):
+    from datetime import timedelta
+    from app.store import parse_iso
+    hub, bot, http, _ = linked(tmp_path, clock)
+    say(bot, "make a video about a robot who learns to draw")
+    hq = hub.apps["main"].extensions["hq"]
+    store, pipeline = hq["store"], hq["pipeline"]
+    pid = [p for p in store.list_posts() if p["kind"] == "video"][0]["id"]
+    hq["notifier"].check()
+    tapped(bot, f"sn|main|{pid}")
+    ask = http.sent[-1]["interactive"]
+    assert "Schedule" in ask["body"]["text"] and store.get_post(pid)["status"] == "ready_for_approval"
+    # a written weekday and time books it straight away (naming a time is the OK)
+    say(bot, f"approve {pid} on friday at 9am")
+    assert store.get_post(pid)["status"] == "scheduled"
+    when = {parse_iso(d["scheduled_at"]) for d in store.deliveries_for(pid)}.pop().astimezone(pipeline.tz())
+    assert when.weekday() == 4 and when.strftime("%H:%M") == "09:00" and when > pipeline.clock()
+
+
+def test_scheduling_refuses_the_past_far_dates_and_videos_not_waiting(tmp_path, clock):
+    hub, bot, http, _ = linked(tmp_path, clock)
+    say(bot, "make a video about a robot who learns to draw")
+    hq = hub.apps["main"].extensions["hq"]
+    store, pipeline = hq["store"], hq["pipeline"]
+    pid = [p for p in store.list_posts() if p["kind"] == "video"][0]["id"]
+    hq["notifier"].check()
+    today = pipeline.clock().astimezone(pipeline.tz()).date()
+    # a time that is already past, a date beyond 30 days, and a made-up date change nothing
+    tapped(bot, f"sy|main|{pid}|{today:%Y%m%d}|0000")
+    assert "already passed" in body(http.sent[-1]) and store.get_post(pid)["status"] == "ready_for_approval"
+    tapped(bot, f"sy|main|{pid}|{today.year + 1}0101|0900")
+    assert "30 days" in body(http.sent[-1]) and store.get_post(pid)["status"] == "ready_for_approval"
+    tapped(bot, f"sy|main|{pid}|20261399|0900")
+    assert "not valid" in body(http.sent[-1]) and store.get_post(pid)["status"] == "ready_for_approval"
+    say(bot, f"approve {pid} on 31 feb at 9am")
+    assert store.get_post(pid)["status"] == "ready_for_approval"
+    # once it is approved, the picker says there is nothing to schedule
+    say(bot, f"approve {pid}")
+    tapped(bot, f"sc|main|{pid}")
+    assert "not waiting for your OK" in body(http.sent[-1])

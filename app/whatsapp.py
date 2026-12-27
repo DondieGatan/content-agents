@@ -21,7 +21,7 @@ import re
 import secrets
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import requests
 from . import trace
@@ -30,6 +30,8 @@ from . import media, wa_brain
 from .accounts import RANK
 from .notify import version
 from .platforms import BOOKED_REF
+from .scheduler import MIN_LEAD, next_slot
+from . import timezones
 from .store import WORKING, parse_iso
 
 GRAPH = "https://graph.facebook.com/v21.0"
@@ -313,7 +315,17 @@ class WhatsAppBot:
         sent = self._send({"to": wa_id, "type": "interactive", "interactive": interactive}, about={"slug": slug, "pid": pid, "wa_id": wa_id})
         if sent:
             self._remember(wa_id, slug=slug, last_post=pid, dev_wait=None)     # a bare "ok" now means this video
+            self._schedule_offer(wa_id, slug, post)
         return sent
+
+    def _schedule_offer(self, wa_id, slug, post):
+        """Under a video that waits for the OK: a card holds only three buttons, so choosing a date and time gets its own message."""
+        if post.get("kind") != "video" or post.get("status") != "ready_for_approval":
+            return None
+        pid = post["id"]
+        label = timezones.short_label(self.apps[slug].extensions["hq"]["pipeline"].zone_name())
+        return self.buttons(wa_id, f"#{pid}: want it at a certain day and time instead? ({label} time)",
+                            [(f"sc|{slug}|{pid}", "📅 Pick date & time"), (f"sn|{slug}|{pid}", "⭐ Next best slot")])
 
     @staticmethod
     def _local(pipeline, at):
@@ -503,7 +515,8 @@ class WhatsAppBot:
             self.story_desk.flush(wa_id)
         kind = msg.get("type")
         if kind == "interactive":
-            reply = (msg.get("interactive") or {}).get("button_reply") or {}
+            tapped = msg.get("interactive") or {}
+            reply = tapped.get("button_reply") or tapped.get("list_reply") or {}
             return self._button(wa_id, user_id, reply.get("id", ""))
         if kind == "button":                         # a quick-reply button on a template message
             return self._command(wa_id, user_id, (msg.get("button") or {}).get("text", ""))
@@ -527,6 +540,9 @@ class WhatsAppBot:
                 self._remember(wa_id, dev_offer=None)
                 return self.desk.ask(wa_id, offered) if offered else self.text(wa_id, "Write *claude* and then what you want changed.")
             return self.desk.decide(wa_id, int(d.group(2)), d.group(1) == "ok")
+        step = re.match(r"^(sc|sn|sd|st|sy)\|([a-z0-9-]{2,31})\|(\d+)(?:\|(\d{8}))?(?:\|(\d{4}))?$", data)
+        if step:
+            return self._schedule_step(wa_id, user_id, *step.groups())
         m = re.match(r"^(ok|no|ch|cx|mk|up)\|([a-z0-9-]{2,31})\|(\d+)(?:\|(tiktok|youtube|facebook|all))?(?:\|v([0-9a-f]{8}))?$", data)
         if not m:
             return
@@ -720,6 +736,16 @@ class WhatsAppBot:
     def _wall_time(pipeline, act):
         """The moment meant by "10pm" / "tomorrow at 6am" in the owner's time zone, or None when it is already past today."""
         now = pipeline.clock().astimezone(pipeline.tz())
+        if act.get("date"):                                   # "28 dec", "monday": a real day
+            day = WhatsAppBot._day_of(pipeline, act)
+            if day is None:
+                return None
+            when = datetime(day.year, day.month, day.day, act["hour"], act["minute"], tzinfo=pipeline.tz())
+            if when <= now:
+                if "weekday" not in act["date"]:
+                    return None
+                when += timedelta(days=7)
+            return when.astimezone(timezone.utc)
         when = now.replace(hour=act["hour"], minute=act["minute"], second=0, microsecond=0)
         if act.get("day") == "tomorrow":
             when += timedelta(days=1)
@@ -761,7 +787,7 @@ class WhatsAppBot:
         """"approve 41 at 6am" and "schedule 41 at 6pm" both approve the video and book it for that moment."""
         if not self._need(wa_id, user_id, ws, "approver"):
             return
-        if act.get("hour") is None:
+        if act.get("hour") is None and not (act.get("date") or act.get("day")):
             return self.text(wa_id, "Which time exactly? Write it with am or pm, like *approve 41 at 6am*.")
         hq = self.apps[ws["slug"]].extensions["hq"]
         pipeline, store = hq["pipeline"], hq["store"]
@@ -774,14 +800,170 @@ class WhatsAppBot:
                 return self.text(wa_id, "No video is waiting for your OK right now.")
             listed = "\n".join(f"#{p['id']} {p['title'][:60]}" for p in waiting[:8])
             return self.text(wa_id, f"Which one? Write e.g. *approve {waiting[0]['id']} at 6am*:\n{listed}")
+        if act.get("hour") is None:                                     # a day but no time: show the times of that day
+            day = self._day_of(pipeline, act)
+            if day is None:
+                return self.text(wa_id, "That day has already passed, or it is not a real date. Nothing was changed.")
+            return self._pick_time(wa_id, ws["slug"], post["id"], day)
         when = self._wall_time(pipeline, act)
         if when is None:
-            return self.text(wa_id, "That time has already passed today. Nothing was changed.")
+            return self.text(wa_id, "That time has already passed. Nothing was changed.")
+        return self._book(wa_id, user_id, ws["slug"], post["id"], when)         # naming a time is the OK: nothing left to tap
+
+    def _do_pick_time(self, wa_id, user_id, ws, act):
+        """"schedule 41" / "schedule it" / "pick a time": a list of days, then a list of times, then one tap to confirm."""
+        if not self._need(wa_id, user_id, ws, "approver"):
+            return
+        store = self.apps[ws["slug"]].extensions["hq"]["store"]
+        post = self._target(wa_id, ws, act, ("ready_for_approval",))
+        if post is None or post["status"] != "ready_for_approval" or post["kind"] != "video":
+            waiting = [p for p in store.posts_in(("ready_for_approval",)) if p["kind"] == "video"]
+            if post is not None:
+                return self.text(wa_id, f"A time can be set only for a video that waits for your OK, and #{post['id']} does not.")
+            if not waiting:
+                return self.text(wa_id, "No video is waiting for your OK right now.")
+            listed = "\n".join(f"#{p['id']} {p['title'][:60]}" for p in waiting[:8])
+            return self.text(wa_id, f"Which one? Write e.g. *schedule {waiting[0]['id']}*:\n{listed}")
+        self._pick_day(wa_id, ws["slug"], post["id"])
+
+    # ---- choosing a day and a time by tapping ----
+    SLOT_TIMES = ("07:00", "09:00", "10:30", "12:15", "13:30", "15:00", "17:30", "19:30", "21:00", "23:00")
+
+    @staticmethod
+    def _day_of(pipeline, act):
+        """The calendar day meant ("today", "tomorrow", "monday", "28 dec"), or None when it has passed or is not a real date."""
+        today = pipeline.clock().astimezone(pipeline.tz()).date()
+        d = act.get("date") or {}
+        if act.get("day") == "tomorrow":
+            return today + timedelta(days=1)
+        if act.get("day") == "today":
+            return today
+        if "weekday" in d:
+            return today + timedelta(days=(d["weekday"] - today.weekday()) % 7)
+        if "month" in d:
+            try:
+                day = date(today.year, d["month"], d["day"])
+            except ValueError:
+                return None
+            return day if day >= today else None
+        return None
+
+    def _list(self, wa_id, body, button, rows):
+        """A tap-to-choose list. WhatsApp allows ten rows, a 20-letter button, and 24 letters in a row title."""
+        rows = [{**r, "title": r["title"][:24], "description": r.get("description", "")[:72]} for r in rows[:10]]
+        return self._send({"to": wa_id, "type": "interactive", "interactive": {"type": "list", "body": {"text": body[:1024]},
+                                                                               "action": {"button": button[:20], "sections": [{"title": "Choose one", "rows": rows}]}}})
+
+    def _times_for(self, pipeline, store, day):
+        """The times offered on a day: the brand's own slots first among a fixed set, none already past, none beyond 30 days."""
+        slots = list(pipeline.brand.get("slots") or [])
+        times = sorted(set(self.SLOT_TIMES) | set(slots))
+        for drop in ("23:00", "07:00", "21:00", "10:30", "15:00", "17:30", "13:30", "19:30"):
+            if len(times) <= 10:
+                break
+            if drop in times and drop not in slots:
+                times.remove(drop)
+        now = pipeline.clock()
+        taken = {t.astimezone(timezone.utc) for p in ("youtube", "tiktok") for t in store.platform_times(p)}
+        out = []
+        for hhmm in times:
+            hour, minute = (int(x) for x in hhmm.split(":"))
+            at = datetime(day.year, day.month, day.day, hour, minute, tzinfo=pipeline.tz()).astimezone(timezone.utc)
+            if now + MIN_LEAD <= at <= now + timedelta(days=30):
+                out.append((hhmm, at, at in taken, hhmm in slots))
+        return out
+
+    def _pick_day(self, wa_id, slug, pid):
+        hq = self.apps[slug].extensions["hq"]
+        pipeline, store = hq["pipeline"], hq["store"]
+        today = pipeline.clock().astimezone(pipeline.tz()).date()
+        rows = []
+        for i in range(10):
+            day = today + timedelta(days=i)
+            if i == 0 and not self._times_for(pipeline, store, day):
+                continue                                     # nothing left today
+            name = "Today" if i == 0 else "Tomorrow" if i == 1 else day.strftime("%A")
+            rows.append({"id": f"sd|{slug}|{pid}|{day:%Y%m%d}", "title": f"{name} {day.day} {day:%b}", "description": day.strftime("%A %d %B %Y")})
+        post = store.get_post(pid)
+        label = timezones.short_label(pipeline.zone_name())
+        self._list(wa_id, f"📅 Which day should #{pid} \"{post['title'][:60]}\" go up? ({label} time)\n\nAny other day: write e.g. *approve {pid} on 3 jan at 12:15pm*.",
+                   "Choose a day", rows)
+
+    def _pick_time(self, wa_id, slug, pid, day):
+        hq = self.apps[slug].extensions["hq"]
+        pipeline, store = hq["pipeline"], hq["store"]
+        options = self._times_for(pipeline, store, day)
+        if not options:
+            self.text(wa_id, "No time is left on that day (or it is more than 30 days away). Pick another day:")
+            return self._pick_day(wa_id, slug, pid)
+        rows = []
+        for hhmm, at, taken, mine in options:
+            wall = at.astimezone(pipeline.tz())
+            note = "⚠ another video is already booked then" if taken else "⭐ one of your daily slots" if mine else ""
+            rows.append({"id": f"st|{slug}|{pid}|{day:%Y%m%d}|{hhmm.replace(':', '')}", "title": wall.strftime("%I:%M %p").lstrip("0"), "description": note})
+        label = timezones.short_label(pipeline.zone_name())
+        self._list(wa_id, f"🕐 What time on {day.strftime('%A %d %B')}? ({label} time)\n\nAnother time: write e.g. *approve {pid} on {day.day} {day:%b} at 5:45pm*.", "Choose a time", rows)
+
+    def _confirm_time(self, wa_id, slug, pid, when):
+        hq = self.apps[slug].extensions["hq"]
+        pipeline, post = hq["pipeline"], hq["store"].get_post(pid)
+        wall = when.astimezone(pipeline.tz())
+        where = " and ".join("YouTube" if p == "youtube" else p.title() for p in (post.get("platforms") or [])) or "your platforms"
+        self.buttons(wa_id, f"📅 Schedule #{pid} \"{post['title'][:70]}\" for *{self._local(pipeline, when)}* ({timezones.short_label(pipeline.zone_name())} time) on {where}?\n\n"
+                            "Yes approves it now; it goes up by itself at that time.",
+                     [(f"sy|{slug}|{pid}|{wall:%Y%m%d}|{wall:%H%M}", "Yes, schedule"), (f"sc|{slug}|{pid}", "Pick another"), (f"cx|{slug}|{pid}", "No, leave it")])
+
+    def _next_slot_for(self, hq):
+        """The next free daily slot of the brand (two a day: 09:00 and 12:15), skipping what is already booked."""
+        pipeline, store = hq["pipeline"], hq["store"]
+        taken = [t for p in ("youtube", "tiktok") for t in store.platform_times(p)]
+        return next_slot(pipeline.clock(), taken, pipeline.brand["slots"], pipeline.brand["daily_cap"], tz=pipeline.tz())
+
+    def _schedule_step(self, wa_id, user_id, step, slug, pid, ymd=None, hm=None):
+        """A tap on the scheduling buttons and lists: sc start, sn next best slot, sd a day, st a time, sy yes."""
+        pid = int(pid)
+        if not self._allowed(user_id, slug):
+            return self.text(wa_id, "You cannot approve posts in that workspace.")
+        hq = self.apps[slug].extensions["hq"]
+        pipeline, post = hq["pipeline"], hq["store"].get_post(pid)
+        if post is None or post["kind"] != "video" or post["status"] != "ready_for_approval":
+            return self.text(wa_id, f"#{pid} is not waiting for your OK any more, so there is nothing to schedule.")
+        if step == "sc":
+            return self._pick_day(wa_id, slug, pid)
+        if step == "sn":
+            try:
+                return self._confirm_time(wa_id, slug, pid, self._next_slot_for(hq))
+            except (RuntimeError, ValueError, KeyError):
+                self.text(wa_id, "I could not find a free slot. Pick a day and time instead.")
+                return self._pick_day(wa_id, slug, pid)
         try:
-            pipeline.set_publish_at(post["id"], when)
+            day = date(int(ymd[:4]), int(ymd[4:6]), int(ymd[6:8]))
+            when = datetime(day.year, day.month, day.day, int(hm[:2]), int(hm[2:]), tzinfo=pipeline.tz()).astimezone(timezone.utc) if hm else None
+        except (TypeError, ValueError):
+            return self.text(wa_id, "That day or time is not valid. Write *schedule* and the number to start again.")
+        if step == "sd":
+            return self._pick_time(wa_id, slug, pid, day)
+        if when is None:
+            return None
+        if step == "st":
+            return self._confirm_time(wa_id, slug, pid, when) if when > pipeline.clock() else self.text(wa_id, "That time has already passed. Pick another one.")
+        return self._book(wa_id, user_id, slug, pid, when)
+
+    def _book(self, wa_id, user_id, slug, pid, when):
+        """Approve a waiting video and book it for that moment (Pipeline.set_publish_at, then the usual approval)."""
+        if not self._allowed(user_id, slug):
+            return self.text(wa_id, "You cannot approve posts in that workspace.")
+        pipeline = self.apps[slug].extensions["hq"]["pipeline"]
+        now = pipeline.clock()
+        if when <= now + timedelta(minutes=5):
+            return self.text(wa_id, "That time has already passed. Nothing was changed.")
+        if when - now > timedelta(days=30):
+            return self.text(wa_id, "Pick a time within the next 30 days. Nothing was changed.")
+        try:
+            pipeline.set_publish_at(pid, when)
         except Exception as exc:
             return self.text(wa_id, f"Could not do that: {str(exc)[:200]}")
-        return self._act(wa_id, user_id, "approve", ws["slug"], post["id"])      # naming a time is the OK: nothing left to tap
+        return self._act(wa_id, user_id, "approve", slug, pid)
 
     def _do_approve(self, wa_id, user_id, ws, act):
         self._decide(wa_id, user_id, ws, act, "approve")

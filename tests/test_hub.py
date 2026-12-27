@@ -144,7 +144,7 @@ def test_whatsapp_link_then_approve_with_a_button(tmp_path, clock):
                "texts": "One\nTwo", "photos": [(io.BytesIO(p), f"p{i}.png") for i, p in enumerate(photos(2))]}, content_type="multipart/form-data")
     pid = r.get_json()["id"]
     hub.apps["main"].extensions["hq"]["notifier"].check()
-    last = http.sent[-1]
+    last = [m for m in http.sent if m.get("interactive", {}).get("header", {}).get("type") == "video"][-1]
     old_ok, no, change = [x["reply"]["id"] for x in last["interactive"]["action"]["buttons"]]
     assert last["type"] == "interactive" and old_ok.startswith(f"ok|main|{pid}|v") and [no, change] == [f"no|main|{pid}", f"ch|main|{pid}"]
     assert last["interactive"]["header"]["type"] == "video"
@@ -158,7 +158,7 @@ def test_whatsapp_link_then_approve_with_a_button(tmp_path, clock):
     n = len(http.sent)
     bot.handle(msg(type="interactive", interactive={"button_reply": {"id": old_ok}}))
     assert store.get_post(pid)["status"] == "ready_for_approval" and "nothing was approved" in http.sent[n]["text"]["body"]
-    new_ok = http.sent[-1]["interactive"]["action"]["buttons"][0]["reply"]["id"]
+    new_ok = [m for m in http.sent if m.get("interactive", {}).get("header", {}).get("type") == "video"][-1]["interactive"]["action"]["buttons"][0]["reply"]["id"]
     assert new_ok != old_ok
     # while it is being redone, Approve says so in plain words
     store.update_post(pid, status="editing")
@@ -171,8 +171,8 @@ def test_whatsapp_link_then_approve_with_a_button(tmp_path, clock):
     # a publish time is part of what is approved: it is sent again, saying when it goes up
     pipeline = hub.apps["main"].extensions["hq"]["pipeline"]
     pipeline.set_publish_at(pid, clock.now + timedelta(hours=2))
-    assert notifier.check() == 1 and "Approve and it goes up on" in http.sent[-1]["interactive"]["body"]["text"]
-    new_ok = http.sent[-1]["interactive"]["action"]["buttons"][0]["reply"]["id"]
+    assert notifier.check() == 1 and "Approve and it goes up on" in http.sent[-2]["interactive"]["body"]["text"]
+    new_ok = http.sent[-2]["interactive"]["action"]["buttons"][0]["reply"]["id"]
     bot.handle(msg(type="interactive", interactive={"button_reply": {"id": new_ok}}))
     assert store.get_post(pid)["status"] == "scheduled" and "It is scheduled for" in http.sent[-1]["text"]["body"]
     learner = hub.apps["main"].extensions["hq"]["learner"]
