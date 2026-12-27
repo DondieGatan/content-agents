@@ -53,6 +53,7 @@ class WhatsAppBot:
         self.waiting_note = {}               # wa_id -> (workspace, post id) after "Change"
         self.desk = None                     # suggestions about Agent HQ itself go to Claude (app/dev_desk.py)
         self.story_desk = None               # "make the next part of the story": Claude writes it, Agent HQ draws it (app/story_desk.py)
+        self.auto = None                     # Auto-schedule: keeps the next parts made and booked, when the owner switched it on (app/autoschedule.py)
         self._lock = threading.Lock()
         self._work_lock = threading.Lock()
         self._stop = threading.Event()
@@ -101,6 +102,8 @@ class WhatsAppBot:
             self.desk.start()
         if self.story_desk:
             self.story_desk.start()
+        if self.auto:
+            self.auto.start()
 
     def stop(self):
         self._stop.set()
@@ -108,6 +111,8 @@ class WhatsAppBot:
             self.desk.stop()
         if self.story_desk:
             self.story_desk.stop()
+        if self.auto:
+            self.auto.stop()
 
     def _worker(self):
         rounds = 0
@@ -690,6 +695,36 @@ class WhatsAppBot:
         if not (self.story_desk and self._is_admin(user_id)):
             return self.text(wa_id, "Only the admin can ask for a story to be made.")
         return self.story_desk.ask(wa_id, act.get("request", ""), new=bool(act.get("new")))
+
+    def _do_autoschedule(self, wa_id, user_id, ws, act):
+        """"autoschedule on/off/status/series X/ahead N": only the admin, only by writing it."""
+        if not (self.auto and self.story_desk and self._is_admin(user_id)):
+            return self.text(wa_id, "Only the admin can use Auto-schedule.")
+        slug, mode = ws["slug"], act.get("mode")
+        if mode == "on":
+            problem = "this is switched off" if self.story_desk.runner is None else getattr(self.story_desk.runner, "ready", lambda: "")()
+            if problem:
+                return self.text(wa_id, f"Auto-schedule needs Claude Code to write the parts, and it is not ready: {problem}")
+            cfg = self.auto.turn_on(slug)
+            if not cfg["series"]:
+                self.auto.turn_off(slug)
+                return self.text(wa_id, "There is no story series to continue yet, so Auto-schedule stays off.")
+            self.text(wa_id, f"✅ Auto-schedule is ON. It keeps {cfg['ahead']} videos ahead of *{cfg['series']}*: it asks Claude for the next part, "
+                             f"sends it here to review, and after {cfg['review_minutes']} minutes books it for the next free slot unless you reject it "
+                             f"or ask for changes. At most {cfg['make_per_day']} new parts a day. Write *autoschedule off* to stop.")
+        elif mode == "off":
+            self.auto.turn_off(slug)
+            self.text(wa_id, "⏹ Auto-schedule is OFF. What is already booked stays booked (write *reject N* to cancel one).")
+        elif mode == "series":
+            if act.get("value") not in self.story_desk.series_names():
+                return self.text(wa_id, "I do not know that series. I have: " + ", ".join(self.story_desk.series_names()) + ".")
+            self.auto.set_config(slug, series=act["value"])
+            self.text(wa_id, f"OK, Auto-schedule continues *{act['value']}*.")
+        elif mode == "ahead":
+            cfg = self.auto.set_config(slug, ahead=act.get("value"))
+            self.text(wa_id, f"OK, Auto-schedule keeps {cfg['ahead']} videos ahead.")
+        else:
+            self.text(wa_id, self.auto.status_text(slug))
 
     def _do_unknown(self, wa_id, user_id, ws, act):
         words = "I'm not sure what you mean. " + wa_brain.HELP

@@ -247,11 +247,14 @@ class StoryDesk:
                                                  "best_friend" if "best_friend" in names else names[0])
         return self._queue(wa_id, request, series)
 
-    def _queue(self, wa_id, request, series):
+    def _queue(self, wa_id, request, series, auto=False):
         with self._lock:
             number = max((j["id"] for j in self.jobs()), default=0) + 1
             self._save({"id": number, "wa_id": wa_id, "request": request, "series": series, "state": "new", "at": self.clock(),
-                        "session": "", "unsent": None, "number": 0, "error": ""})
+                        "session": "", "unsent": None, "number": 0, "error": "", "auto": bool(auto)})
+        if auto:                                      # asked for by Auto-schedule (app/autoschedule.py), not by a message: say so
+            return self.bot.text(wa_id, f"🎬 Auto-schedule is making the next part of {series or 'a new story'} (request {number}). "
+                                        "It is booked by itself after a short review window unless you reject it.")
         waiting = [j for j in self.jobs() if j["state"] in ("new", "writing", "written", "drawing") and j["id"] != number]
         where = ("The part is written first, then drawn (about 30 to 40 minutes in all), then it comes here for your OK. Nothing is posted without it.")
         self.bot.text(wa_id, f"🎬 Story request {number} noted" + (f" ({len(waiting)} before it)" if waiting else "") + f". {where}")
@@ -426,7 +429,9 @@ class StoryDesk:
         job["state"] = "done"
         job["post"] = int(found.group(1))
         self._say(job, f"✅ Part {number} of {series} is made: post #{job['post']}" + (f", about {seconds:.0f} seconds" if seconds else "")
-                  + ". It waits for your OK and arrives here to approve in a moment. The new files are not committed.")
+                  + (". It was made by Auto-schedule: it arrives here to review, and is booked by itself unless you reject it."
+                     if job.get("auto") else ". It waits for your OK and arrives here to approve in a moment.")
+                  + " The new files are not committed.")
 
     def _repair(self, job, out):
         """Claude fixes the bug that stopped the drawing, then the usual `check` must pass again before it is drawn once more."""

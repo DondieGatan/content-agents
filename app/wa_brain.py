@@ -30,6 +30,8 @@ HELP = (
     "• *health*: is everything running\n"
     "• *make the next part of the story* (or *story: ...* with what should happen, *new story: ...*): Claude writes it, Agent HQ draws it, and it "
     "comes back here for your OK. *story* shows where it is, *story retry* draws it again\n"
+    "• *autoschedule on* (or *off*, *status*): keeps the next story parts made and books each into the next free slot by itself "
+    "(you can still *reject* one before it goes up). Admin only\n"
     "• *claude ...* or *fix: ...*: suggest a change to Agent HQ itself. Claude reads the code and asks before changing anything"
 )
 
@@ -223,6 +225,29 @@ def _autopilot(t):
     return act
 
 
+# Auto-schedule: "autoschedule on", "auto schedule off", "autoschedule status", "autoschedule series locked_in", "autoschedule ahead 6".
+# Only these words switch it on: the AI path can never do it (it is not in ACTIONS).
+_AUTOSCHED = re.compile(r"^\s*(?:please\s+)?auto[\s-]?schedul(?:e|ing)\b[\s:,-]*(?P<rest>.{0,60}?)\s*[.!]?\s*$", re.I)
+
+
+def _autoschedule(text):
+    m = _AUTOSCHED.match(str(text))
+    if not m:
+        return None
+    rest = m.group("rest").lower().strip()
+    if rest in ("on", "start", "resume", "enable", "go"):
+        return {"do": "autoschedule", "mode": "on"}
+    if rest in ("off", "stop", "pause", "disable"):
+        return {"do": "autoschedule", "mode": "off"}
+    found = re.match(r"^series\s+([a-z0-9_ -]{1,40})$", rest)
+    if found:
+        return {"do": "autoschedule", "mode": "series", "value": found.group(1).strip().replace(" ", "_").replace("-", "_")}
+    found = re.match(r"^(?:ahead|keep)\s+(\d{1,2})(?:\s+(?:videos?|ahead))?$", rest)
+    if found:
+        return {"do": "autoschedule", "mode": "ahead", "value": int(found.group(1))}
+    return {"do": "autoschedule", "mode": "status"}
+
+
 def rule_intent(text, workspaces=()):
     """The commands everyone uses, read without the AI. Returns an action dict, or None when the rules are not sure."""
     t = _norm(text)
@@ -232,6 +257,9 @@ def rule_intent(text, workspaces=()):
     if m:
         request = m.group(1).strip()
         return {"do": "system", "request": "" if request.lower() in ("status", "?") else request[:1500]}
+    act = _autoschedule(text)
+    if act:
+        return act
     m = _STORY.match(str(text))
     if m:
         if m.group("status"):

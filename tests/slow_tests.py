@@ -5,6 +5,9 @@ SLOW = {
     "tests/test_autopilot.py::test_autopilot_makes_a_video_from_an_idea_and_waits_for_approval",
     "tests/test_autopilot.py::test_the_owner_can_add_preview_use_and_remove_their_own_track",
     "tests/test_autopilot.py::test_the_owner_is_told_once_when_a_video_waits_for_them",
+    "tests/test_autoschedule.py::test_a_made_part_waits_out_the_review_window_then_is_booked_for_the_next_free_slot",
+    "tests/test_autoschedule.py::test_it_never_approves_what_it_did_not_make_or_what_the_checks_did_not_pass",
+    "tests/test_autoschedule.py::test_the_owner_can_still_reject_or_ask_for_changes_and_it_will_not_approve_over_them",
     "tests/test_ear_results.py::test_a_matching_voice_passes_quietly",
     "tests/test_ear_results.py::test_proof_listens_and_flags_a_voice_that_does_not_say_the_script",
     "tests/test_hub.py::test_whatsapp_link_then_approve_with_a_button",
@@ -40,5 +43,8 @@ SLOW = {
     "tests/test_whatsapp_brain.py::test_approve_at_a_time_from_whatsapp_and_lookouts_warnings",
     "tests/test_whatsapp_brain.py::test_ideas_meetings_autopilot_health_and_unknown_messages",
     "tests/test_whatsapp_brain.py::test_make_a_video_from_whatsapp_then_approve_it_by_writing",
+    "tests/test_whatsapp_brain.py::test_next_best_slot_proposes_the_brands_next_free_slot_and_a_written_date_books_it",
+    "tests/test_whatsapp_brain.py::test_pick_a_day_then_a_time_then_confirm_books_the_video",
     "tests/test_whatsapp_brain.py::test_saying_upload_sends_only_what_was_named_and_says_where_it_ended_up",
+    "tests/test_whatsapp_brain.py::test_scheduling_refuses_the_past_far_dates_and_videos_not_waiting",
 }

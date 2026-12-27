@@ -24,6 +24,7 @@ from .accounts import ROLES, AccountError, Accounts
 from .whatsapp import WhatsAppBot
 from .dev_desk import DevDesk
 from .story_desk import StoryDesk
+from .autoschedule import AutoSchedule
 from . import backup, pictures, security
 from .store import WORKING
 from .web import hub_admin, hub_auth, hub_common
@@ -67,6 +68,7 @@ class Hub:
         self.whatsapp.story_desk = StoryDesk(self.accounts, self.whatsapp, data_dir=self.data_dir, runner=self.config.get("STORY_RUNNER"),
                                              steps=self.config.get("STORY_STEPS"), root=self.config.get("STORY_ROOT") or ROOT, idle=self._idle,
                                              synchronous=bool(self.config.get("SYNC")))
+        self.whatsapp.auto = AutoSchedule(self.accounts, self.whatsapp, self.apps, synchronous=bool(self.config.get("SYNC")))
         self.web = self._hub_app()
 
     # ---- workspaces ----
