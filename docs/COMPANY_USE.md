@@ -18,8 +18,9 @@ Short answer: **yes for a small team or an agency with a handful of brands, with
 | One Google project for every workspace | YouTube's default quota is about 10,000 units a day and an upload costs about 1,600: roughly 6 uploads a day across **all** brands. | Request a quota extension in Google Cloud (free), or one Google project per client. |
 | TikTok posts stay private until TikTok audits the app | A client cannot post publicly from their own app until it passes review. | Go through TikTok's app review; until then Buffer (free tier) publishes. |
 | SQLite, one process | Comfortable for a few brands and a few people; not for hundreds of tenants. | Move to PostgreSQL before offering it to many companies. |
-| No billing, sign-up or self-service onboarding | A company needs an admin to create its workspace and people. | The hub's admin screens do it by hand. |
-| No licence file in the repository | Without one, others have no right to use the code. | The owner must choose (MIT, a commercial licence ...). It is a legal decision: not made here. |
+| No billing or public sign-up | Strangers cannot create their own brand; the admin makes each workspace. | People join by an **invite link** the admin makes (Account, People), choose their own password, and can use a **reset link** if they forget it. A **setup checklist** (Account, or *setup* on WhatsApp) shows a new brand what is left. |
+| Remote access is opt-in | Other people can open the dashboard from their own devices only after `REMOTE_ACCESS=1` and an https `APP_URL` (the same ngrok address). The admin's screens stay on the host PC. | Keep your PC and the tunnel up; consider Tailscale or a proper host for a real team. |
+| Licence | The code is MIT-licensed (`LICENSE`); the stories, characters and artwork are not. | Chosen 2026-12-27. Changing it later applies only to new versions. |
 
 ## Privacy and legal (templates: have a lawyer check them for your country)
 - Say in your terms what you store: posts, videos, captions, platform sign-ins (sealed), people's e-mails and audit entries.

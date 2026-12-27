@@ -499,3 +499,9 @@ platforms you name (all of its own when you name none), and a message says where
 the others. With Buffer connected TikTok publishes it with the caption. Otherwise, until TikTok has reviewed your app, a TikTok
 upload lands in your TikTok inbox: open the app and press Post.
 (The "Post TikTok from TikTok Studio" switch under Schedule must be off.)
+
+## Licence
+
+The code is released under the [MIT licence](LICENSE): use, change and share it freely, keeping the copyright line. The story scripts, characters
+and artwork under `stories/` and `brand/` are the author's own creative work and are **not** covered by it: all rights reserved. Third-party
+tools it uses (Blender, ffmpeg, Kokoro voices, faster-whisper, three.js) keep their own licences.
