@@ -8,6 +8,8 @@ import base64
 import hashlib
 import os
 import re
+import threading
+import time
 from urllib.parse import urlsplit
 
 from flask import request
@@ -24,6 +26,39 @@ def host_allowed(host_header: str, app_url: str = "", extra: str = "") -> bool:
     name = (urlsplit("//" + host_header.strip().lower()).hostname or "").rstrip(".")
     own = urlsplit(app_url).hostname if app_url else None
     return name in LOCAL_NAMES or name == own or name in {x.strip().lower() for x in extra.split(",") if x.strip()}
+
+
+class Throttle:
+    """Wrong guesses per key (a client address) inside a sliding window, kept in memory. Only failures count: `blocked` before the
+    work, `fail` after a wrong answer, `clear` after a right one."""
+
+    def __init__(self, limit=20, window=600, clock=time.time):
+        self.limit, self.window, self.clock, self._hits, self._lock = limit, window, clock, {}, threading.Lock()
+
+    def _recent(self, key):
+        now = self.clock()
+        return [t for t in self._hits.get(key, []) if now - t < self.window]
+
+    def blocked(self, key):
+        with self._lock:
+            return len(self._recent(key)) >= self.limit
+
+    def fail(self, key):
+        with self._lock:
+            self._hits[key] = [*self._recent(key), self.clock()]
+            if len(self._hits) > 5000:                      # never grow without end
+                self._hits = {k: v for k, v in self._hits.items() if any(self.clock() - t < self.window for t in v)}
+
+    def clear(self, key):
+        with self._lock:
+            self._hits.pop(key, None)
+
+
+def client_ip(environ_get):
+    """The address of the visitor. Behind our own tunnel the last X-Forwarded-For entry is the one the tunnel added (earlier ones can be
+    written by the visitor), otherwise the connection's own address."""
+    forwarded = [p.strip() for p in (environ_get("X-Forwarded-For") or "").split(",") if p.strip()]
+    return forwarded[-1] if forwarded else ""
 
 
 def _hashes(path):

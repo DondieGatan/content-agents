@@ -349,6 +349,11 @@
         <h2 id="acct-h">Your account</h2>
         <div class="acctgrid">
           <div class="acctcard">
+            <h3>Setup checklist</h3>
+            <p class="hint" id="setup-count"></p>
+            <ul id="setup-list" style="list-style:none;margin:0;padding:0;display:grid;gap:10px"></ul>
+          </div>
+          <div class="acctcard">
             <h3>Signed in</h3>
             <p id="acct-who" class="hint"></p>
             <button type="button" class="small" id="acct-out">Sign out</button>
@@ -397,6 +402,20 @@
             <select id="p-role" aria-label="Role in this workspace"><option value="approver">Approver</option><option value="editor">Editor</option><option value="viewer">Viewer</option><option value="owner">Owner</option></select>
             <button class="small primary" type="submit">Add person</button>
           </form>
+          <h3>Invite link</h3>
+          <p class="hint">No password to pass on: make a link, send it to the person, and they choose their own name and password. It works once and expires.</p>
+          <form id="inviteform" class="rowform" autocomplete="off">
+            <select id="inv-ws" aria-label="Brand"></select>
+            <select id="inv-role" aria-label="Role"><option value="approver">Approver</option><option value="editor">Editor</option><option value="viewer">Viewer</option><option value="owner">Owner</option></select>
+            <input type="text" id="inv-email" placeholder="Their e-mail (optional)" aria-label="E-mail (optional)">
+            <select id="inv-days" aria-label="Valid for"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option></select>
+            <button class="small primary" type="submit">Make invite link</button>
+          </form>
+          <div id="linkbox" hidden>
+            <input type="text" id="linkurl" readonly aria-label="Link to send" style="width:100%">
+            <button type="button" class="small" id="linkcopy">Copy link</button>
+          </div>
+          <ul class="wslist" id="pendinglinks"></ul>
           <h2>Brands (workspaces)</h2>
           <p class="hint">Each brand gets its own Agent HQ: its own posts, voice, music, lessons, schedule and platform connections.</p>
           <ul class="wslist" id="wslist"></ul>

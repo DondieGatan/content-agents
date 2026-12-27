@@ -1,6 +1,7 @@
 """Signing in and out, the first admin account, the password and the second step."""
 from flask import jsonify, request, send_from_directory, session
 from ..accounts import AccountError, ROLES
+from ..security import client_ip
 
 
 def register(hub, c):
@@ -29,12 +30,60 @@ def register(hub, c):
         start_session(uid)
         return jsonify(ok=True)
 
+    def visitor():
+        return client_ip(request.headers.get) or request.remote_addr or "?"
+
+    def guard_guesses():
+        if self.throttle.blocked(visitor()):
+            raise AccountError("Too many wrong tries from this address: wait ten minutes and try again.")
+
     @hub.post("/auth/login")
     def login():
         body = request.get_json(silent=True) or {}
-        uid = acc.check_login(body.get("email"), body.get("password"), body.get("code", ""))
+        guard_guesses()
+        try:
+            uid = acc.check_login(body.get("email"), body.get("password"), body.get("code", ""))
+        except AccountError as err:
+            if str(err) != "CODE_NEEDED":
+                self.throttle.fail(visitor())
+            raise
+        self.throttle.clear(visitor())
         start_session(uid)
         return jsonify(ok=True)
+
+    # ---- invite links and password-reset links (made by the admin: app/accounts.py) ----
+    @hub.get("/invite/<token>")
+    def invite_page(token):
+        return send_from_directory(hub.static_folder, "invite.html")
+
+    @hub.get("/api/hub/invite/<token>")
+    def invite_info(token):
+        guard_guesses()
+        info = acc.link_info(token)
+        if info is None:
+            self.throttle.fail(visitor())
+            return jsonify(error="This link is not valid any more. Ask for a new one."), 404
+        return jsonify(info)
+
+    @hub.post("/auth/invite/<token>")
+    def invite_redeem(token):
+        body = request.get_json(silent=True) or {}
+        guard_guesses()
+        info = acc.link_info(token)
+        try:
+            uid = acc.redeem_link(token, body.get("password"), body.get("email"), body.get("name"))
+        except AccountError:
+            self.throttle.fail(visitor())
+            raise
+        who = (acc.user(uid) or {}).get("email", "")
+        for slug in (acc.role(uid, w["slug"]) and w["slug"] for w in acc.workspaces()):
+            if slug and slug in self.apps:
+                self.apps[slug].extensions["hq"]["store"].log(
+                    "chief", None, ("Joined with an invite link" if info and info["kind"] == "invite" else "Chose a new password with a reset link"), actor=who)
+        if info and info["kind"] == "reset":                # never signed in by a reset link: the second step (if any) still comes first
+            return jsonify(ok=True, kind="reset")
+        start_session(uid)
+        return jsonify(ok=True, kind="invite")
 
     @hub.post("/auth/logout")
     def logout():

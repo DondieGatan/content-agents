@@ -25,6 +25,7 @@ RANK = {r: i for i, r in enumerate(ROLES)}
 EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[A-Za-z]{2,24}$")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 MIN_PASSWORD = 10
+INVITE_DAYS, RESET_MINUTES = 7, 60      # how long an invite link and a password-reset link stay valid
 LINK_TRIES, LINK_TRIES_ALL = 5, 20      # wrong WhatsApp linking codes: from one number in an hour, from everyone in 15 minutes
 
 SCHEMA = """
@@ -37,6 +38,10 @@ CREATE TABLE IF NOT EXISTS workspaces (
 CREATE TABLE IF NOT EXISTS members (
   user_id INTEGER NOT NULL, slug TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (user_id, slug));
 CREATE TABLE IF NOT EXISTS hub_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS invites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, token_hash TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, user_id INTEGER NOT NULL DEFAULT 0,
+  email TEXT NOT NULL DEFAULT '', roles TEXT NOT NULL DEFAULT '{}', created_by INTEGER NOT NULL, created_at REAL NOT NULL,
+  expires_at REAL NOT NULL, used_at REAL);
 """
 
 
@@ -212,6 +217,109 @@ class Accounts:
         with self._conn() as c:
             c.execute("UPDATE users SET password = ? WHERE id = ?", (generate_password_hash(new), user_id))
         self.end_sessions(user_id)
+
+    # ---- invite links and password-reset links ----
+    # A link carries a random token that is shown once and kept only as a hash, so a copy of the database holds no usable link. It works
+    # once and then for a limited time. An invite makes a new account with the roles the admin chose (never admin); a reset sets a new
+    # password for an existing account, unlocks it and signs it out everywhere. No e-mail is sent: the admin passes the link on.
+    @staticmethod
+    def _token_hash(token):
+        return hashlib.sha256(str(token or "").encode()).hexdigest()
+
+    def _new_link(self, kind, created_by, expires_in, user_id=0, email="", roles=None):
+        token = secrets.token_urlsafe(24)
+        now = self.clock()
+        with self._conn() as c:
+            c.execute("INSERT INTO invites (token_hash, kind, user_id, email, roles, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                      (self._token_hash(token), kind, user_id, email, json.dumps(roles or {}), created_by, now, now + expires_in))
+        return token, now + expires_in
+
+    def create_invite(self, created_by, roles, email="", days=INVITE_DAYS):
+        clean = {s: r for s, r in (roles or {}).items() if self.workspace(s) and r in ROLES}
+        if not clean:
+            raise AccountError("Choose at least one brand and a role for the new person.")
+        email = str(email or "").strip().lower()
+        if email:
+            if not EMAIL.match(email):
+                raise AccountError("Use a real e-mail address.")
+            with self._conn() as c:
+                if c.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
+                    raise AccountError("Someone already uses that e-mail.")
+        try:
+            days = max(1, min(30, int(days)))
+        except (TypeError, ValueError):
+            days = INVITE_DAYS
+        return self._new_link("invite", created_by, days * 86400, email=email, roles=clean)
+
+    def create_reset(self, created_by, user_id):
+        user = self.user(user_id)
+        if user is None:
+            raise AccountError("No such person.")
+        with self._conn() as c:        # an older unused reset link for this person stops working
+            c.execute("UPDATE invites SET used_at = ? WHERE kind = 'reset' AND user_id = ? AND used_at IS NULL", (self.clock(), user_id))
+        return self._new_link("reset", created_by, RESET_MINUTES * 60, user_id=user_id)
+
+    def _live_link(self, token):
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM invites WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+                            (self._token_hash(token), self.clock())).fetchone()
+        return row
+
+    def link_info(self, token):
+        """What the page shows before anyone chooses a password, or None when the link is not valid."""
+        row = self._live_link(token)
+        if row is None:
+            return None
+        if row["kind"] == "reset":
+            user = self.user(row["user_id"])
+            return {"kind": "reset", "email": user["email"] if user else "", "name": user["name"] if user else ""} if user else None
+        names = {w["slug"]: w["name"] for w in self.workspaces()}
+        return {"kind": "invite", "email": row["email"],
+                "roles": [{"slug": s, "name": names.get(s, s), "role": r} for s, r in json.loads(row["roles"]).items() if s in names]}
+
+    def redeem_link(self, token, password, email="", name=""):
+        """Uses the link once. Returns the user id. Everything is checked before the link is used up, so a typo does not burn it."""
+        row = self._live_link(token)
+        if row is None:
+            raise AccountError("This link is not valid any more. Ask for a new one.")
+        if len(str(password or "")) < MIN_PASSWORD:
+            raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
+        email = row["email"] or str(email or "").strip().lower()
+        if row["kind"] == "invite" and not EMAIL.match(email):
+            raise AccountError("Use a real e-mail address.")
+        with self._conn() as c:
+            claimed = c.execute("UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?",
+                                (self.clock(), row["id"], self.clock())).rowcount
+        if claimed != 1:                                   # someone else used it a moment ago
+            raise AccountError("This link is not valid any more. Ask for a new one.")
+        try:
+            if row["kind"] == "reset":
+                with self._conn() as c:
+                    c.execute("UPDATE users SET password = ?, failed = 0, locked_until = 0 WHERE id = ?",
+                              (generate_password_hash(password), row["user_id"]))
+                self.end_sessions(row["user_id"])
+                return row["user_id"]
+            uid = self.create_user(email, password, name)
+            for slug, role in json.loads(row["roles"]).items():
+                if self.workspace(slug):
+                    self.set_role(uid, slug, role)
+            return uid
+        except Exception:
+            with self._conn() as c:                        # it did not work (for example the e-mail was taken): the link is not burnt
+                c.execute("UPDATE invites SET used_at = NULL WHERE id = ?", (row["id"],))
+            raise
+
+    def pending_links(self):
+        with self._conn() as c:
+            rows = c.execute("SELECT i.id, i.kind, i.email, i.roles, i.expires_at, i.user_id, u.email AS user_email FROM invites i "
+                             "LEFT JOIN users u ON u.id = i.user_id WHERE i.used_at IS NULL AND i.expires_at > ? ORDER BY i.id DESC",
+                             (self.clock(),)).fetchall()
+        return [{"id": r["id"], "kind": r["kind"], "email": r["email"] or r["user_email"] or "", "roles": json.loads(r["roles"]),
+                 "expires_at": r["expires_at"]} for r in rows]
+
+    def revoke_link(self, link_id):
+        with self._conn() as c:
+            return c.execute("UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL", (self.clock(), link_id)).rowcount == 1
 
     # ---- the second step ----
     def start_totp(self, user_id):

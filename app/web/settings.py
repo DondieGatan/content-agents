@@ -1,5 +1,5 @@
 """The owner's settings: time zone, spacing, notifications, how approved videos go out, and the platform keys."""
-from .. import timezones
+from .. import onboarding, timezones
 from ..platforms import PLATFORMS
 from ..platforms import check_keys
 from ..platforms import set_keys
@@ -10,6 +10,11 @@ from flask import request
 
 def register(app, c):
     buffer, clients, guarded, store = c.buffer, c.clients, c.guarded, c.store
+
+    @app.get("/api/onboarding")
+    @guarded
+    def setup_steps():
+        return jsonify(onboarding.summary(c.hq, c.accounts, c.workspace))
 
     @app.post("/api/settings/time_zone")
     @guarded

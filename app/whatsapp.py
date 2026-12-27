@@ -38,6 +38,8 @@ GRAPH = "https://graph.facebook.com/v21.0"
 WINDOW = 24 * 3600 - 300
 MAX_VIDEO = 15 * 1024 * 1024        # WhatsApp's limit for a video is 16 MB
 OUTSIDE_WINDOW = (131047, 131026)    # "re-engagement needed": more than 24 hours since the person last wrote
+WEB = "web:"                         # a chat id that is not a phone: the dashboard's prompt box (app/webprompt.py). Its replies go to an inbox, never to Meta
+INBOX_KEEP = 60                      # messages kept per person in that inbox
 SENT_KEEP = 300                      # how many sent messages we remember (to know what a failed delivery was)
 WORKER_EVERY = 15                    # seconds between looks at the video requests and meetings people asked for
 
@@ -55,6 +57,7 @@ class WhatsAppBot:
         self.story_desk = None               # "make the next part of the story": Claude writes it, Agent HQ draws it (app/story_desk.py)
         self.auto = None                     # Auto-schedule: keeps the next parts made and booked, when the owner switched it on (app/autoschedule.py)
         self._lock = threading.Lock()
+        self._web_lock = threading.Lock()
         self._work_lock = threading.Lock()
         self._stop = threading.Event()
 
@@ -206,7 +209,33 @@ class WhatsAppBot:
             return r.status_code, data
         return 0, {}
 
+    def _web_put(self, payload):
+        """A reply for the dashboard's prompt box: kept in the person's inbox in a plain shape the page can draw."""
+        to, kind = str(payload["to"]), payload.get("type")
+        msg = {"who": "bot", "at": _now_iso(self.clock)}
+        if kind == "text":
+            msg.update(text=payload["text"]["body"])
+        else:
+            ia = payload.get("interactive") or {}
+            msg.update(text=(ia.get("body") or {}).get("text", ""))
+            if ia.get("type") == "button":
+                msg["buttons"] = [{"id": b["reply"]["id"], "title": b["reply"]["title"]} for b in (ia.get("action") or {}).get("buttons", [])]
+            elif ia.get("type") == "list":
+                act = ia.get("action") or {}
+                msg["label"] = act.get("button", "Choose")
+                msg["rows"] = [{"id": r["id"], "title": r["title"], "description": r.get("description", "")}
+                               for s in act.get("sections", []) for r in s.get("rows", [])]
+        with self._web_lock:
+            inbox = dict(self.accounts.get("web_inbox", {}) or {})
+            mine = list(inbox.get(to, []))
+            msg["id"] = (mine[-1]["id"] + 1) if mine else 1
+            inbox[to] = [*mine, msg][-INBOX_KEEP:]
+            self.accounts.set("web_inbox", inbox)
+        return {"messages": [{"id": f"web{msg['id']}"}]}
+
     def _send(self, payload, about=None):
+        if str(payload.get("to", "")).startswith(WEB):
+            return self._web_put(payload)
         k = self._keys()
         if not (k["token"] and k["phone_id"]):
             return None
@@ -264,6 +293,8 @@ class WhatsAppBot:
                        headers={"Authorization": f"Bearer {k['token']}"}, timeout=10)
 
     def _open(self, wa_id):
+        if str(wa_id).startswith(WEB):
+            return True                              # the dashboard has no 24-hour window
         return self.clock() - (self.accounts.get("wa_last_in", {}) or {}).get(wa_id, 0) < WINDOW
 
     def phone_copy(self, video):
@@ -295,7 +326,8 @@ class WhatsAppBot:
         name = self.accounts.workspace(slug)["name"] if self.accounts.workspace(slug) else slug
         header = None
         video, thumb = os.path.join(media_dir, f"{pid}_video.mp4"), os.path.join(media_dir, f"{pid}_thumb.jpg")
-        if os.path.exists(video):
+        web = str(wa_id).startswith(WEB)             # the dashboard shows the video in Review: nothing is uploaded to Meta for it
+        if os.path.exists(video) and not web:
             try:
                 small = self.phone_copy(video)
             except Exception as exc:
@@ -303,7 +335,7 @@ class WhatsAppBot:
                 self._note_error("phone copy", exc)
             mid = self._upload(small, "video/mp4") if small else None
             header = {"type": "video", "video": {"id": mid}} if mid else None
-        if header is None and os.path.exists(thumb):
+        if header is None and os.path.exists(thumb) and not web:
             mid = self._upload(thumb, "image/jpeg")
             header = {"type": "image", "image": {"id": mid}} if mid else None
         where = ", ".join(p.title() if p != "youtube" else "YouTube" for p in (post.get("platforms") or []))
@@ -642,7 +674,8 @@ class WhatsAppBot:
                 "videos_being_made": len(store.posts_in(("new", "editing", "checking_edit", "thumbnail", "drafting", "reviewing"))),
                 "video_requests_in_line": len([r for r in (self.accounts.get("wa_requests", []) or []) if r.get("slug") == ws["slug"]])}
 
-    def _command(self, wa_id, user_id, text):
+    def _command(self, wa_id, user_id, text, guard=None):
+        """guard(act) -> True when it dealt with the request itself (the dashboard's prompt box checks every action here first)."""
         ws, spaces = self._workspace(wa_id, user_id)
         if ws is None:
             return self.text(wa_id, "Your account is not part of any workspace yet. Ask the admin to add you.")
@@ -658,6 +691,8 @@ class WhatsAppBot:
         act["said"] = text[:400]
         act["full"] = text[:1500]
         self._heard(wa_id, "owner", text)
+        if guard is not None and guard(act, ws):
+            return None
         handler = getattr(self, "_do_" + act["do"], None)
         if handler is None:
             return self.text(wa_id, "I'm not sure what you mean. " + wa_brain.HELP)
@@ -733,6 +768,10 @@ class WhatsAppBot:
             self.text(wa_id, words)
             return self.buttons(wa_id, "Or should Claude look at what you wrote?", [("dv|send|0", "Send to Claude")])
         self.text(wa_id, words)
+
+    def _do_setup(self, wa_id, user_id, ws, act):
+        from . import onboarding
+        self.text(wa_id, onboarding.text(self.apps[ws["slug"]].extensions["hq"], self.accounts, ws["slug"], ws["name"]))
 
     def _do_help(self, wa_id, user_id, ws, act):
         self.text(wa_id, wa_brain.HELP)

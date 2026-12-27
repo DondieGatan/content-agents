@@ -1563,6 +1563,11 @@ async function loadAccount() {
   if (!me.user) { location.href = "/login"; return; }
   const u = me.user;
   $("acct-who").textContent = `${u.name || u.email} (${u.email})${u.admin ? " · admin" : ""}`;
+  try {                       // what this brand still needs, in order
+    const s = await api("/api/onboarding");
+    $("setup-count").textContent = `${s.done} of ${s.total} done`;
+    $("setup-list").replaceChildren(...s.steps.map((x) => el("li", {}, el("b", { textContent: `${x.done ? "✅" : "⬜"} ${x.title}` }), x.done ? "" : el("div", { className: "hint", textContent: x.hint }))));
+  } catch (e) { $("setup-count").textContent = ""; }
   // two-step
   const tfa = $("tfa");
   if (u.totp_on) {
@@ -1668,13 +1673,34 @@ async function loadPeople() {
     $("people").replaceChildren(...r.users.map((u) => {
       const rm = el("button", { type: "button", className: "small linkbtn", textContent: "Remove" });
       rm.onclick = async () => { try { await hub(`/api/hub/people/${u.id}/remove`, "POST"); loadPeople(); } catch (e) { acctMsg(e.message, true); } };
+      const reset = el("button", { type: "button", className: "small linkbtn", textContent: "Reset link", title: "A link for choosing a new password (valid one hour)" });
+      reset.onclick = async () => { try { const d = await hub(`/api/hub/people/${u.id}/reset-link`, "POST"); showLink(d.url); renderLinks(d.invites); } catch (e) { acctMsg(e.message, true); } };
       return el("tr", {}, el("td", {}, el("b", { textContent: u.name || u.email }), el("small", { textContent: ` ${u.email}${u.admin ? " · admin" : ""}${u.totp_on ? " · 2-step" : ""}${u.whatsapp ? " · WhatsApp" : ""}` })),
-        el("td", {}, ...(u.admin ? [el("span", { className: "hint", textContent: "Owner everywhere" })] : r.workspaces.map((w) => roleSel(u, w.slug)))), el("td", {}, u.admin ? "" : rm));
+        el("td", {}, ...(u.admin ? [el("span", { className: "hint", textContent: "Owner everywhere" })] : r.workspaces.map((w) => roleSel(u, w.slug)))), el("td", {}, reset, " ", u.admin ? "" : rm));
     }));
+    $("inv-ws").replaceChildren(...r.workspaces.map((w) => el("option", { value: w.slug, textContent: w.name })));
+    renderLinks((await hub("/api/hub/invites")).invites);
     $("wslist").replaceChildren(...r.workspaces.map((w) => el("li", {}, el("b", { textContent: w.name }), " ",
       el("a", { href: w.slug === "main" ? "/" : `/w/${w.slug}/`, textContent: "open" }))));
   } catch (e) { acctMsg(e.message, true); }
 }
+function showLink(url) { $("linkurl").value = url; $("linkbox").hidden = false; $("linkurl").select(); acctMsg("Link made. Copy it now: it is shown only once."); }
+function renderLinks(list) {
+  $("pendinglinks").replaceChildren(...list.map((l) => {
+    const cancel = el("button", { type: "button", className: "small linkbtn", textContent: "Cancel" });
+    cancel.onclick = async () => { try { renderLinks((await hub(`/api/hub/invites/${l.id}/revoke`, "POST")).invites); } catch (e) { acctMsg(e.message, true); } };
+    const what = l.kind === "reset" ? `Password reset for ${l.email}` : `Invite${l.email ? " for " + l.email : ""}: ${Object.entries(l.roles).map(([s, r]) => `${s} ${r}`).join(", ")}`;
+    return el("li", {}, el("span", { textContent: `${what} · valid until ${new Date(l.expires_at * 1000).toLocaleString()} ` }), cancel);
+  }));
+}
+$("inviteform").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    const d = await hub("/api/hub/invites", "POST", { roles: { [$("inv-ws").value]: $("inv-role").value }, email: $("inv-email").value, days: Number($("inv-days").value) });
+    $("inv-email").value = ""; showLink(d.url); renderLinks(d.invites);
+  } catch (e) { acctMsg(e.message, true); }
+});
+$("linkcopy").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("linkurl").value); acctMsg("Copied."); } catch { $("linkurl").select(); } });
 $("acct-out").addEventListener("click", async () => { await hub("/auth/logout", "POST").catch(() => {}); location.href = "/login"; });
 $("pwform").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -1698,3 +1724,58 @@ $("wsform").addEventListener("submit", async (ev) => {
   } catch (e) { acctMsg(e.message, true); }
 });
 if (document.body.dataset.view === "account") loadAccount();
+
+// ---- the prompt box: write what you want and Agent HQ does it, the same way as on WhatsApp (app/webprompt.py) ----
+// Nothing is approved or posted on a sentence alone: it asks "Do this?" with Yes / No first. Only textContent is used for replies.
+(async function promptBox() {
+  let me;
+  try { me = await hub("/api/hub/me"); } catch { return; }
+  if (!me || !me.user) return;
+  let last = 0, timer = null;
+  const box = el("section", { id: "ask-panel", hidden: true, role: "dialog", "aria-label": "Ask Agent HQ" });
+  box.style.cssText = "position:fixed;right:16px;bottom:72px;width:min(420px,calc(100vw - 32px));height:min(560px,calc(100vh - 120px));display:grid;grid-template-rows:auto 1fr auto;gap:8px;padding:12px;z-index:50;border-radius:18px;background:rgba(14,14,16,.96);border:1px solid rgba(255,255,255,.18);box-shadow:0 12px 40px rgba(0,0,0,.6)";
+  const log = el("div", { id: "ask-log", "aria-live": "polite" });
+  log.style.cssText = "overflow:auto;display:grid;gap:8px;align-content:start;padding-right:4px";
+  const input = el("input", { type: "text", id: "ask-input", placeholder: "Ask anything: make a video about..., approve 14, what's scheduled?", maxLength: 1000, autocomplete: "off" });
+  input.style.cssText = "flex:1;min-width:0";
+  const send = el("button", { type: "submit", className: "small primary", textContent: "Send" });
+  const form = el("form", {}, input, send);
+  form.style.cssText = "display:flex;gap:8px";
+  const head = el("div", {}, el("b", { textContent: "Ask Agent HQ" }), el("span", { className: "hint", textContent: " · it asks before anything goes public" }));
+  box.append(head, log, form);
+  const open = el("button", { type: "button", id: "ask-open", textContent: "✦ Ask", className: "primary", title: "Write what you want in plain words" });
+  open.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:50;padding:10px 18px;border-radius:999px";
+  document.body.append(box, open);
+
+  const bubble = (m) => {
+    const b = el("div", {}, el("div", { textContent: m.text || "" }));
+    b.style.cssText = `padding:8px 12px;border-radius:14px;white-space:pre-wrap;max-width:92%;${m.who === "you" ? "justify-self:end;background:rgba(255,255,255,.14)" : "justify-self:start;background:rgba(255,255,255,.06)"}`;
+    const tapIt = (id) => call("/api/hub/ask/tap", { id });
+    if (m.buttons) {
+      const row = el("div", {}); row.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-top:8px";
+      for (const x of m.buttons) row.append(el("button", { type: "button", className: "small", textContent: x.title, onclick: () => tapIt(x.id) }));
+      b.append(row);
+    }
+    if (m.rows) {
+      const row = el("div", {}); row.style.cssText = "display:grid;gap:4px;margin-top:8px";
+      for (const x of m.rows) row.append(el("button", { type: "button", className: "small", textContent: x.description ? `${x.title} · ${x.description}` : x.title, onclick: () => tapIt(x.id) }));
+      b.append(row);
+    }
+    return b;
+  };
+  const show = (messages) => {
+    for (const m of messages || []) { if (m.id > last) { log.append(bubble(m)); last = m.id; } }
+    if (messages && messages.length) log.scrollTop = log.scrollHeight;
+  };
+  async function call(path, body) {
+    try { show((await hub(path, "POST", { ...body, after: last })).messages); }
+    catch (e) { show([{ id: last + 0.5, who: "bot", text: e.message }]); }
+  }
+  const poll = async () => { try { show((await hub(`/api/hub/ask?after=${last}`)).messages); } catch { /* signed out: the next action says so */ } };
+  open.onclick = () => {
+    box.hidden = !box.hidden;
+    clearInterval(timer);
+    if (!box.hidden) { input.focus(); poll(); timer = setInterval(poll, 3000); }
+  };
+  form.addEventListener("submit", (ev) => { ev.preventDefault(); const text = input.value.trim(); if (!text) return; input.value = ""; call("/api/hub/ask", { text }); });
+})();

@@ -107,6 +107,43 @@ def register(hub, c):
                 acc.set_role(uid, slug, role)
         return jsonify(users=acc.users()), 201
 
+    def link_url(token):
+        base = (self.config.get("APP_URL") or os.environ.get("APP_URL", "")).rstrip("/") or request.host_url.rstrip("/")
+        return f"{base}/invite/{token}"
+
+    def note(slugs, message, actor):
+        for slug in slugs:
+            if slug in self.apps:
+                self.apps[slug].extensions["hq"]["store"].log("chief", None, message, actor=actor)
+
+    @hub.get("/api/hub/invites")
+    def invites():
+        need_admin()
+        return jsonify(invites=acc.pending_links())
+
+    @hub.post("/api/hub/invites")
+    def new_invite():
+        admin = need_admin()
+        body = request.get_json(silent=True) or {}
+        token, expires = acc.create_invite(admin["id"], body.get("roles"), body.get("email"), body.get("days"))
+        roles = {s: r for s, r in (body.get("roles") or {}).items() if acc.workspace(s) and r in ROLES}
+        note(roles, f"Made an invite link ({', '.join(f'{s}: {r}' for s, r in roles.items())})", admin["email"])
+        return jsonify(url=link_url(token), expires_at=expires, invites=acc.pending_links()), 201
+
+    @hub.post("/api/hub/invites/<int:link_id>/revoke")
+    def revoke_invite(link_id):
+        admin = need_admin()
+        acc.revoke_link(link_id)
+        note(["main"], f"Cancelled invite or reset link #{link_id}", admin["email"])
+        return jsonify(invites=acc.pending_links())
+
+    @hub.post("/api/hub/people/<int:user_id>/reset-link")
+    def reset_link(user_id):
+        admin = need_admin()
+        token, expires = acc.create_reset(admin["id"], user_id)
+        note(["main"], f"Made a password-reset link for {(acc.user(user_id) or {}).get('email', user_id)}", admin["email"])
+        return jsonify(url=link_url(token), expires_at=expires, invites=acc.pending_links()), 201
+
     @hub.post("/api/hub/people/<int:user_id>/<action>")
     def person(user_id, action):
         admin = need_admin()

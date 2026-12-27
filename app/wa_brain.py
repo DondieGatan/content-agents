@@ -10,7 +10,7 @@ import json
 import re
 
 ACTIONS = ("help", "waiting", "upload", "approve", "reject", "change", "make_video", "ideas", "make_idea", "meeting", "schedule", "results",
-           "autopilot", "retry", "health", "workspace", "system", "story", "chat", "unknown")
+           "autopilot", "retry", "health", "workspace", "system", "story", "chat", "unknown", "setup")
 
 HELP = (
     "Here is what I can do. Just write it in your own words:\n"
@@ -30,6 +30,7 @@ HELP = (
     "• *health*: is everything running\n"
     "• *make the next part of the story* (or *story: ...* with what should happen, *new story: ...*): Claude writes it, Agent HQ draws it, and it "
     "comes back here for your OK. *story* shows where it is, *story retry* draws it again\n"
+    "• *setup*: a checklist of what this brand still needs (platforms, WhatsApp, first video...)\n"
     "• *autoschedule on* (or *off*, *status*): keeps the next story parts made and books each into the next free slot by itself "
     "(you can still *reject* one before it goes up). Admin only\n"
     "• *claude ...* or *fix: ...*: suggest a change to Agent HQ itself. Claude reads the code and asks before changing anything"
@@ -225,6 +226,8 @@ def _autopilot(t):
     return act
 
 
+_SETUP = re.compile(r"^(?:what(?:'s| is)\s+)?(?:the\s+)?(?:set\s?up|getting started|onboarding|checklist|what(?:'s| is) (?:left|missing) to set up)\s*[?.!]*$", re.I)
+
 # Auto-schedule: "autoschedule on", "auto schedule off", "autoschedule status", "autoschedule series locked_in", "autoschedule ahead 6".
 # Only these words switch it on: the AI path can never do it (it is not in ACTIONS).
 _AUTOSCHED = re.compile(r"^\s*(?:please\s+)?auto[\s-]?schedul(?:e|ing)\b[\s:,-]*(?P<rest>.{0,60}?)\s*[.!]?\s*$", re.I)
@@ -260,6 +263,8 @@ def rule_intent(text, workspaces=()):
     act = _autoschedule(text)
     if act:
         return act
+    if _SETUP.match(str(text).strip()):
+        return {"do": "setup"}
     m = _STORY.match(str(text))
     if m:
         if m.group("status"):

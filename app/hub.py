@@ -25,9 +25,10 @@ from .whatsapp import WhatsAppBot
 from .dev_desk import DevDesk
 from .story_desk import StoryDesk
 from .autoschedule import AutoSchedule
+from .webprompt import WebPrompt
 from . import backup, pictures, security
 from .store import WORKING
-from .web import hub_admin, hub_auth, hub_common
+from .web import hub_admin, hub_ask, hub_auth, hub_common
 
 from .web.hub_common import LOCAL, TEMPLATE_BRAND  # noqa: F401  (the hub and its tests import these from here)
 
@@ -49,6 +50,7 @@ class Hub:
         self.accounts = self.config.get("ACCOUNTS_OBJ") or Accounts(os.path.join(self.data_dir, "accounts.db"))
         self.secret = self.config.get("SECRET_KEY") or secret_key(self.data_dir)
         self.routes = {}                       # OAuth state -> the workspace that started it
+        self.throttle = security.Throttle(20, 600)   # wrong sign-in, invite and reset guesses per visitor address
         self.apps, self._lock, self._tickers = {}, threading.Lock(), set()
         main_brand = self.config.get("BRAND_FILE") or os.environ.get("BRAND_FILE") or os.path.join(ROOT, "brand", "pixel.json")
         if not self.accounts.workspace("main"):
@@ -69,6 +71,7 @@ class Hub:
                                              steps=self.config.get("STORY_STEPS"), root=self.config.get("STORY_ROOT") or ROOT, idle=self._idle,
                                              synchronous=bool(self.config.get("SYNC")))
         self.whatsapp.auto = AutoSchedule(self.accounts, self.whatsapp, self.apps, synchronous=bool(self.config.get("SYNC")))
+        self.webprompt = WebPrompt(self.whatsapp, self.accounts, self.apps)
         self.web = self._hub_app()
 
     # ---- workspaces ----
@@ -149,7 +152,26 @@ class Hub:
         c = types.SimpleNamespace(self=self, acc=acc, admin_key=admin_key, **vars(helpers))
         hub_auth.register(hub, c)
         hub_admin.register(hub, c)
+        hub_ask.register(hub, c)
         return hub
+
+    def remote_on(self):
+        return bool(self.config.get("REMOTE_ACCESS") or os.environ.get("REMOTE_ACCESS", "") == "1")
+
+    def remote_allowed(self, environ, path):
+        """Remote access is opt-in, https only (the tunnel says so in X-Forwarded-Proto), and never for the admin's own screens."""
+        app_url = self.config.get("APP_URL") or os.environ.get("APP_URL", "")
+        proto = (environ.get("HTTP_X_FORWARDED_PROTO", "") or "").split(",")[-1].strip().lower()
+        return self.remote_on() and app_url.startswith("https://") and proto == "https" and not path.startswith(LOCAL_ONLY)
+
+    @staticmethod
+    def _secure(start_response):
+        """Through the tunnel every cookie is Secure (https only) and the browser is told to keep using https."""
+        def wrapped(status, headers, exc_info=None):
+            out = [(k, v if k.lower() != "set-cookie" or "secure" in v.lower() else v + "; Secure") for k, v in headers]
+            out.append(("Strict-Transport-Security", "max-age=31536000"))
+            return start_response(status, out, exc_info)
+        return wrapped
 
     def _known_host(self, environ):
         """With an admin key Agent HQ is meant to be reached from elsewhere; otherwise only by its own names."""
@@ -165,9 +187,12 @@ class Hub:
             return Response("Not found", status=404)(environ, start_response)
         if tunneled(environ) and path != "/webhooks/whatsapp":
             # a tunnel (ngrok) hands outside visitors over as if they came from this computer: through it, only WhatsApp's
-            # webhook is answered; the dashboard, sign-in and API stay private to this computer
-            return Response("Not found", status=404)(environ, start_response)
-        if path == "/login" or path.startswith(("/auth/", "/api/hub/", "/webhooks/")):
+            # webhook is answered; the dashboard, sign-in and API stay private to this computer, unless the owner switched on
+            # REMOTE_ACCESS (and the address is https): then signed-in people reach their brands, never the admin screens
+            if not self.remote_allowed(environ, path):
+                return Response("Not found", status=404)(environ, start_response)
+            start_response = self._secure(start_response)
+        if path == "/login" or path.startswith(("/auth/", "/api/hub/", "/webhooks/", "/invite/")):
             return self.web(environ, start_response)
         m = re.match(r"^/w/([a-z0-9][a-z0-9-]{1,30})(/.*)?$", path)
         if m:
@@ -181,6 +206,7 @@ class Hub:
         return self.apps["main"](environ, start_response)
 
 
+LOCAL_ONLY = ("/api/hub/backup", "/api/hub/whatsapp", "/api/hub/pictures", "/api/hub/people", "/api/hub/invites", "/api/hub/workspaces")
 TUNNEL_HOSTS = (".ngrok-free.dev", ".ngrok-free.app", ".ngrok.app", ".ngrok.dev", ".ngrok.io", ".trycloudflare.com")
 
 

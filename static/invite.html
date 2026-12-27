@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Join · Agent HQ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  .loginwrap { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+  .logincard { width: min(420px, 100%); padding: 28px; display: grid; gap: 12px; }
+  .logincard h1 { margin: 0; font-size: 1.6rem; font-weight: 600; }
+  .logincard h1::after { content: " ✦"; font-size: 0.7em; vertical-align: super; text-shadow: 0 0 10px rgba(255, 255, 255, 0.8); }
+  .logincard label { margin: 0; }
+  .logincard button.primary { width: 100%; padding: 12px; }
+  .logincard .msg:empty { display: none; }
+  .logincard ul { margin: 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<main class="loginwrap">
+  <form class="panel logincard" id="form" autocomplete="on" hidden>
+    <h1>Agent HQ</h1>
+    <p class="hint" id="intro"></p>
+    <ul class="hint" id="roles" hidden></ul>
+    <label id="name-row">Your name <input type="text" id="name" autocomplete="name"></label>
+    <label id="email-row">E-mail <input type="text" id="email" autocomplete="username" inputmode="email"></label>
+    <label>Choose a password (at least 10 characters) <input type="password" id="password" autocomplete="new-password" required minlength="10"></label>
+    <label>Type it again <input type="password" id="again" autocomplete="new-password" required minlength="10"></label>
+    <button class="primary" type="submit" id="go">Continue</button>
+    <p class="msg err" id="msg" role="alert"></p>
+  </form>
+  <section class="panel logincard" id="bad" hidden>
+    <h1>Agent HQ</h1>
+    <p class="msg err" id="bad-msg" role="alert"></p>
+    <p class="hint">Ask the person who invited you for a new link.</p>
+  </section>
+  <section class="panel logincard" id="done" hidden>
+    <h1>Agent HQ</h1>
+    <p class="hint">Your new password is saved.</p>
+    <a class="primary" href="/login" style="text-align:center;padding:12px;display:block">Sign in</a>
+  </section>
+</main>
+<script src="/static/invite.js"></script>
+</body>
+</html>

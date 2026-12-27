@@ -4,10 +4,11 @@ import types
 from flask import jsonify, request, session
 from .. import pictures
 from ..accounts import AccountError
+from ..onboarding import DEFAULT_VOICE
 
 
 LOCAL = ("127.0.0.1", "::1")
-TEMPLATE_BRAND = {"name": "", "handle": "", "location": "", "voice": "Friendly, clear and short.", "call_to_action": "Follow for more!",
+TEMPLATE_BRAND = {"name": "", "handle": "", "location": "", "voice": DEFAULT_VOICE, "call_to_action": "Follow for more!",
                   "tagline": "", "caption_emoji": [], "currency": "", "drinks": [], "other_prices": [], "hashtags": [], "max_hashtags": 5,
                   "max_emojis": 2, "max_chars": 300, "banned_phrases": ["guaranteed", "click the link", "100% real"], "time_zone": "Asia/Dubai",
                   "slots": ["12:00", "18:30"], "daily_cap": 2,
