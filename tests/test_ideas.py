@@ -199,7 +199,7 @@ def test_comments_are_only_read(make_app):
     youtube = app.extensions["hq"]["clients"]["youtube"]
     youtube._token = lambda: "t"
     youtube.http = YouTubeComments()
-    assert youtube.comments(["a", "a", "b"]) == [{"video": v, "author": "Ann", "text": "So good"} for v in ("a", "b")]
+    assert youtube.comments(["a", "a", "b"]) == [{"video": v, "author": "Ann", "text": "So good", "id": "", "replies": 0, "own": False} for v in ("a", "b")]
     youtube.http = YouTubeComments(403)
     with pytest.raises(PostError):
         youtube.comments(["a"])

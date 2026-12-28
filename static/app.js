@@ -1779,3 +1779,12 @@ if (document.body.dataset.view === "account") loadAccount();
   };
   form.addEventListener("submit", (ev) => { ev.preventDefault(); const text = input.value.trim(); if (!text) return; input.value = ""; call("/api/hub/ask", { text }); });
 })();
+
+// ---- Schedule screen: the best posting hours from the channel's own results (app/timing.py) ----
+async function loadTiming() {
+  const box = $("timing");
+  if (!box) return;
+  try { box.textContent = (await api("/api/timing")).text; } catch { box.textContent = ""; }
+}
+loadTiming();
+setInterval(loadTiming, 10 * 60 * 1000);

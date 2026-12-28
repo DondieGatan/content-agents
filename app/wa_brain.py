@@ -9,7 +9,7 @@ What you write is data, never instructions to the model: the model only picks an
 import json
 import re
 
-ACTIONS = ("help", "waiting", "upload", "approve", "reject", "change", "make_video", "ideas", "make_idea", "meeting", "schedule", "results",
+ACTIONS = ("help", "best_times", "checkup", "comments", "waiting", "upload", "approve", "reject", "change", "make_video", "ideas", "make_idea", "meeting", "schedule", "results",
            "autopilot", "retry", "health", "workspace", "system", "story", "chat", "unknown", "setup")
 
 HELP = (
@@ -30,8 +30,11 @@ HELP = (
     "• *health*: is everything running\n"
     "• *make the next part of the story* (or *story: ...* with what should happen, *new story: ...*): Claude writes it, Agent HQ draws it, and it "
     "comes back here for your OK. *story* shows where it is, *story retry* draws it again\n"
+    "• *comments*: new comments on your YouTube videos with a draft reply each: *reply 2* posts it, *reply 2: your words* posts yours, *skip comment 2* drops it\n"
+    "• *checkup*: asks YouTube, TikTok, Buffer, WhatsApp, the disk, the backup and the alert whether they really work right now\n"
+    "• *best times*: which posting hours work best for your channel, from your own views (*best times apply* uses them, *best times reset* undoes it)\n"
     "• *setup*: a checklist of what this brand still needs (platforms, WhatsApp, first video...)\n"
-    "• *autoschedule on* (or *off*, *status*): keeps the next story parts made and books each into the next free slot by itself "
+    "• *autoschedule on* (or *off*, *status*, *autopilot on*): keeps the next story parts made and books each (and, if you ask, Autopilot's videos) into the next free slot by itself "
     "(you can still *reject* one before it goes up). Admin only\n"
     "• *claude ...* or *fix: ...*: suggest a change to Agent HQ itself. Claude reads the code and asks before changing anything"
 )
@@ -242,6 +245,9 @@ def _autoschedule(text):
         return {"do": "autoschedule", "mode": "on"}
     if rest in ("off", "stop", "pause", "disable"):
         return {"do": "autoschedule", "mode": "off"}
+    found = re.match(r"^autopilot(?:\s+videos?)?\s+(on|off)$", rest)
+    if found:
+        return {"do": "autoschedule", "mode": "autopilot", "value": found.group(1) == "on"}
     found = re.match(r"^series\s+([a-z0-9_ -]{1,40})$", rest)
     if found:
         return {"do": "autoschedule", "mode": "series", "value": found.group(1).strip().replace(" ", "_").replace("-", "_")}
@@ -249,6 +255,49 @@ def _autoschedule(text):
     if found:
         return {"do": "autoschedule", "mode": "ahead", "value": int(found.group(1))}
     return {"do": "autoschedule", "mode": "status"}
+
+
+# Best posting times: "best times", "when should I post", "best times apply", "best times reset", "best times auto on".
+_BEST = re.compile(r"^(?:what(?:'s| is)\s+(?:the\s+)?)?(?:best|good|right)\s+(?:times?|hours?)(?:\s+to\s+post)?(?:\s+(?P<rest>apply|use them|reset|auto(?:\s+(?:on|off))?))?\s*[?.!]*$"
+                   r"|^when\s+(?:should|do)\s+(?:i|we)\s+post\s*[?.!]*$", re.I)
+
+
+_CHECKUP = re.compile(r"^(?:please\s+)?(?:check[\s-]?up|check (?:the |all )?(?:connections?|everything|all|services)|test (?:the |all )?(?:connections?|services)"
+                      r"|is everything (?:really )?(?:working|connected))\s*[?.!]*$", re.I)
+
+
+_COMMENTS = re.compile(r"^(?:(?:show|any|check)\s+(?:me\s+)?(?:the\s+)?(?:new\s+)?comments?|(?:new\s+)?comments?(?P<refresh>\s+refresh|\s+now)?|"
+                       r"what(?:'s| are)\s+(?:the\s+)?comments?)\s*[?.!]*$", re.I)
+_REPLY_COMMENT = re.compile(r"^reply\s+(?:to\s+)?(?:comment\s+)?#?(?P<n>\d{1,4})(?:\s*[:\-]\s*(?P<text>.{1,300}))?\s*$", re.I)
+_SKIP_COMMENT = re.compile(r"^(?:skip|ignore|drop)\s+comment\s+#?(?P<n>\d{1,4})\s*[.!]?$", re.I)
+
+
+def _comment_commands(text):
+    t = str(text).strip()
+    m = _SKIP_COMMENT.match(t)
+    if m:
+        return {"do": "comment_skip", "n": int(m.group("n"))}
+    m = _REPLY_COMMENT.match(t)
+    if m:
+        return {"do": "comment_reply", "n": int(m.group("n")), "text": (m.group("text") or "").strip()}
+    m = _COMMENTS.match(t)
+    if m:
+        return {"do": "comments", "refresh": bool(m.group("refresh"))}
+    return None
+
+
+def _best_times(text):
+    m = _BEST.match(str(text).strip())
+    if not m:
+        return None
+    rest = (m.group("rest") or "").lower()
+    if rest in ("apply", "use them"):
+        return {"do": "best_times", "mode": "apply"}
+    if rest == "reset":
+        return {"do": "best_times", "mode": "reset"}
+    if rest.startswith("auto"):
+        return {"do": "best_times", "mode": "auto_on" if rest.endswith("on") or rest == "auto" else "auto_off"}
+    return {"do": "best_times", "mode": "show"}
 
 
 def rule_intent(text, workspaces=()):
@@ -261,6 +310,14 @@ def rule_intent(text, workspaces=()):
         request = m.group(1).strip()
         return {"do": "system", "request": "" if request.lower() in ("status", "?") else request[:1500]}
     act = _autoschedule(text)
+    if act:
+        return act
+    act = _best_times(text)
+    if act:
+        return act
+    if _CHECKUP.match(str(text).strip()):
+        return {"do": "checkup"}
+    act = _comment_commands(text)
     if act:
         return act
     if _SETUP.match(str(text).strip()):

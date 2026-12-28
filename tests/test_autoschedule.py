@@ -139,3 +139,77 @@ def test_only_the_admin_can_use_it_and_the_series_and_target_can_be_set(tmp_path
     say(bot, "autoschedule on")
     assert "not ready" in body(http.sent[-1]) and bot.auto.config("main")["on"] is False
 
+
+
+# ---- Autopilot's videos, when the owner asks for them to be booked too ----
+def autopilot_video(bot, timer=True):
+    """A finished video that Autopilot made (the post remembers it) waiting for the OK."""
+    hq = bot.apps["main"].extensions["hq"]
+    before = {p["id"] for p in hq["store"].list_posts()}
+    say(bot, "make a video about a robot who learns to draw")
+    pid = [p for p in hq["store"].list_posts() if p["kind"] == "video" and p["id"] not in before][-1]["id"]
+    hq["store"].update_post(pid, edit={"origin": {"autopilot": True, "by_timer": timer, "idea": 1, "mood": "calm"}})
+    return pid, hq
+
+
+def test_autopilot_videos_are_booked_only_when_asked_and_only_the_ones_autopilot_made(tmp_path, clock, project):  # noqa: F811
+    desk, bot, http = setup(tmp_path, clock, project)
+    mine, hq = autopilot_video(bot, timer=False)                        # a video the owner asked for: never booked by it
+    auto_pid, _ = autopilot_video(bot)
+    store = hq["store"]
+    say(bot, "autoschedule on")
+    bot.auto.set_config("main", ahead=1)
+    clock.now += timedelta(hours=3)
+    bot.auto.run()
+    assert store.get_post(auto_pid)["status"] == "ready_for_approval"   # not asked for yet: Autopilot's videos wait for the owner
+    say(bot, "autoschedule autopilot on")
+    assert bot.auto.config("main")["autopilot"] is True and "Autopilot" in body(http.sent[-1])
+    bot.auto.run()                                                       # it sees the video now: the review window starts
+    assert store.get_post(auto_pid)["status"] == "ready_for_approval"
+    clock.now += timedelta(minutes=91)
+    bot.auto.run()
+    assert store.get_post(auto_pid)["status"] == "scheduled"
+    assert store.get_post(mine)["status"] == "ready_for_approval"       # never an owner-made video
+    assert [e["actor"] for e in store.audit() if e["post_id"] == auto_pid][0] == "Auto-schedule"
+    say(bot, "autoschedule autopilot off")
+    assert bot.auto.config("main")["autopilot"] is False
+
+
+def test_changes_asked_for_or_two_rejects_in_a_row_stop_autopilot_booking(tmp_path, clock, project):  # noqa: F811
+    desk, bot, http = setup(tmp_path, clock, project)
+    first, hq = autopilot_video(bot)
+    store = hq["store"]
+    say(bot, "autoschedule on")
+    say(bot, "autoschedule autopilot on")
+    bot.auto.set_config("main", ahead=1)
+    store.update_post(first, notes=["make the ending funnier"])         # the owner asked for changes: theirs from here on
+    bot.auto.run()
+    clock.now += timedelta(minutes=120)
+    bot.auto.run()
+    assert store.get_post(first)["status"] == "ready_for_approval"
+    second, _ = autopilot_video(bot)
+    third, _ = autopilot_video(bot)
+    bot.auto.run()                                                       # both are seen waiting
+    store.update_post(second, status="rejected")
+    store.update_post(third, status="rejected")
+    bot.auto.run()
+    assert bot.auto._state("main")["paused"].startswith("you rejected two")
+    assert any("paused" in body(m) for m in replies(http))
+    fourth, _ = autopilot_video(bot)
+    clock.now += timedelta(minutes=300)
+    bot.auto.run()
+    assert store.get_post(fourth)["status"] == "ready_for_approval"     # paused: nothing is booked
+
+
+def test_a_video_rejected_before_it_was_switched_on_is_not_counted(tmp_path, clock, project):  # noqa: F811
+    desk, bot, http = setup(tmp_path, clock, project)
+    old, hq = autopilot_video(bot)
+    hq["store"].update_post(old, status="rejected")
+    say(bot, "autoschedule on")
+    say(bot, "autoschedule autopilot on")
+    bot.auto.run()
+    assert bot.auto._state("main")["bad"] == 0 and not bot.auto._state("main")["paused"]
+
+
+def test_autopilot_booking_cannot_be_changed_by_the_model_or_by_a_non_admin_and_not_through_the_tunnel(tmp_path, clock, project):  # noqa: F811
+    assert wa_brain.check_ai({"do": "autoschedule", "mode": "autopilot", "value": True}, {}) is None

@@ -8,6 +8,8 @@ Every couple of minutes, for each brand where the owner switched it on (WhatsApp
      at once, with Approve / Reject / Change). If nobody rejected it or asked for changes by then, it is approved in the owner's
      name for the next free slot of the brand (Clock's slots and daily cap) and the owner is told when it goes up. Rejecting it
      afterwards still works until it is posted.
+Optionally (WhatsApp: *autoschedule autopilot on*) it also books the videos that Autopilot makes, the same way (the same review
+window, the same checks, the same Reject): Autopilot makes them, Auto-schedule gives each its time.
 What it never does: approve a post it did not make, a post Judge or Proof did not pass, a post the owner asked changes for, or
 anything while it is off. After two parts in a row that failed or were rejected it stops by itself and tells the owner.
 Every approval is logged with the actor "Auto-schedule" and is not counted by the team as the owner's own taste (no lesson learned)."""
@@ -19,7 +21,7 @@ from .scheduler import next_slot
 from .store import WORKING, iso, parse_iso
 
 EVERY = 120                         # seconds between looks
-DEFAULTS = {"on": False, "series": "", "ahead": 4, "review_minutes": 90, "make_per_day": 2}
+DEFAULTS = {"on": False, "series": "", "ahead": 4, "review_minutes": 90, "make_per_day": 2, "autopilot": False}
 LIMITS = {"ahead": (1, 14), "review_minutes": (10, 1440), "make_per_day": (1, 6)}
 STOP_AFTER = 2                      # failed or rejected parts in a row
 MIN_LEAD = timedelta(minutes=30)    # a booking is never closer than this to now
@@ -39,6 +41,7 @@ class AutoSchedule:
         raw = (self.accounts.get("autoschedule", {}) or {}).get(slug, {}) or {}
         out = {**DEFAULTS, **{k: raw[k] for k in DEFAULTS if k in raw}}
         out["on"] = out["on"] is True
+        out["autopilot"] = out["autopilot"] is True
         for key, (low, high) in LIMITS.items():
             try:
                 out[key] = max(low, min(high, int(out[key])))
@@ -128,6 +131,7 @@ class AutoSchedule:
         waiting = sum(1 for j in mine if j["state"] == "done" and j.get("post") and j["post"] not in st["handled"]
                       and (hq["store"].get_post(j["post"]) or {}).get("status") in ("ready_for_approval", *WORKING))
         making = sum(1 for j in mine if j["state"] in OPEN)
+        waiting += len([p for p in self._autopilot_posts(slug, ("ready_for_approval",)) if str(p["id"]) not in map(str, st["handled"])])
         return count + waiting + making
 
     def status_text(self, slug):
@@ -137,6 +141,7 @@ class AutoSchedule:
         if cfg["on"] or cfg["series"]:
             lines.append(f"Series: {cfg['series'] or '(none yet)'}. Keeps {cfg['ahead']} videos ahead (now {self._ahead(slug, st)}). "
                          f"A new part waits {cfg['review_minutes']} min for your Reject before it is booked. Made today: {st['made'].get(today, 0)} of {cfg['make_per_day']}.")
+        lines.append("Autopilot videos: " + ("also booked here, after the same review window." if cfg["autopilot"] else "not booked here (write *autoschedule autopilot on* to include them)."))
         if st["paused"]:
             lines.append(f"⏸ Paused: {st['paused']}. Write *autoschedule on* to carry on.")
         lines.append("Write *autoschedule on* or *autoschedule off*; *autoschedule series NAME*; *autoschedule ahead 6*.")
@@ -223,7 +228,38 @@ class AutoSchedule:
             if now - seen < timedelta(minutes=cfg["review_minutes"]):
                 continue
             self._approve(slug, st, post, now)
+        self._book_autopilot(slug, st, cfg, now)
         self._save(slug, st)
+
+    def _autopilot_posts(self, slug, statuses):
+        """Videos that Autopilot chose to make on its own (the post remembers it), in the given states. A video the owner asked for
+        ("make a video about...", "make idea 2") is never in this list, and neither is one made before this was recorded."""
+        if not self.config(slug)["autopilot"]:
+            return []
+        return [p for p in self._hq(slug)["store"].posts_in(statuses)
+                if p["kind"] == "video" and ((p.get("edit") or {}).get("origin") or {}).get("by_timer") is True]
+
+    def _book_autopilot(self, slug, st, cfg, now):
+        """The same rules as for a story part: only what Autopilot made, only what passed the checks, after the review window, never
+        what the owner asked changes for, and stop after two Rejects in a row. A video already rejected before this was switched on
+        is ignored (it was never seen waiting)."""
+        for post in self._autopilot_posts(slug, ("rejected",)):
+            pid = post["id"]
+            if str(pid) in st["seen"] and pid not in st["handled"]:
+                st["handled"].append(pid)
+                st["bad"] += 1
+                self._stop_if_bad(slug, st, "you rejected two videos in a row")
+        for post in self._autopilot_posts(slug, ("ready_for_approval",)):
+            pid = post["id"]
+            if pid in st["handled"] or st["paused"]:
+                continue
+            if post["notes"]:
+                st["handled"].append(pid)
+                continue
+            seen = parse_iso(st["seen"].setdefault(str(pid), iso(now)))
+            if now - seen < timedelta(minutes=cfg["review_minutes"]):
+                continue
+            self._approve(slug, st, post, now)
 
     def _approve(self, slug, st, post, now):
         hq = self._hq(slug)
@@ -231,7 +267,7 @@ class AutoSchedule:
         pid = post["id"]
         taken = [t for p in post["platforms"] for t in store.platform_times(p)]
         try:
-            slot = next_slot(now + MIN_LEAD, taken, pipeline.brand["slots"], pipeline.brand["daily_cap"], tz=pipeline.tz())
+            slot = next_slot(now + MIN_LEAD, taken, pipeline.slots(), pipeline.brand["daily_cap"], tz=pipeline.tz())
             with self.bot._lock:
                 pipeline.set_publish_at(pid, slot)
                 pipeline.approve(pid)

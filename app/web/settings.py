@@ -16,6 +16,46 @@ def register(app, c):
     def setup_steps():
         return jsonify(onboarding.summary(c.hq, c.accounts, c.workspace))
 
+    @app.get("/api/comment-drafts")
+    @guarded
+    def comment_drafts():
+        """Comments on your YouTube videos with a draft reply each (app/comments.py). Reading only; a reply is sent by /send."""
+        cm = c.hq["comments"]
+        return jsonify(drafts=cm.pending(), last=store.get_setting("comments_last", ""))
+
+    @app.post("/api/comment-drafts/refresh")
+    @guarded
+    def comment_refresh():
+        return jsonify(new=len(c.hq["comments"].fetch()), drafts=c.hq["comments"].pending())
+
+    @app.post("/api/comment-drafts/<int:number>/send")
+    @guarded
+    def comment_send(number):
+        who = (c.accounts.user(request.environ.get("hq.user_id")) or {}).get("email", "") if c.accounts and request.environ.get("hq.user_id") else "owner"
+        d = c.hq["comments"].send(number, (request.get_json(silent=True) or {}).get("text") or None, who=who or "owner")
+        return jsonify(ok=True, draft=d)
+
+    @app.post("/api/comment-drafts/<int:number>/skip")
+    @guarded
+    def comment_skip(number):
+        return jsonify(ok=True, draft=c.hq["comments"].skip(number))
+
+    @app.get("/api/checkup")
+    @guarded
+    def checkup_view():
+        """Asks every real service whether it still works (read-only, about 20 seconds). See app/checkup.py."""
+        from .. import checkup
+        rows = c.hq["checkup"].run()
+        return jsonify(rows=rows, text=checkup.text(rows))
+
+    @app.get("/api/timing")
+    @guarded
+    def timing_view():
+        """The best posting hours from the channel's own results (app/timing.py), for the Schedule screen."""
+        t = c.hq["timing"]
+        return jsonify(analysis=t.analyse(), text=t.text(), auto=store.get_setting("auto_times", False) is True,
+                       changed=bool(store.get_setting("slots_override")))
+
     @app.post("/api/settings/time_zone")
     @guarded
     def set_time_zone():

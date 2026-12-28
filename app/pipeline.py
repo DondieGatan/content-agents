@@ -10,6 +10,7 @@ Rules the code enforces, not just the docs:
   * only a person can approve; Judge re-checks the caption at approval time, so a bad caption can never be approved;
   * Postie only ever posts a post that is scheduled AND has an approval time stamped on it;
   * a failed review sends the draft back to Quill at most MAX_AUTO_FIXES times, then it stops and waits for a person."""
+import re
 import threading
 
 from . import timezones
@@ -47,6 +48,12 @@ class Pipeline(PhotoFlow, VideoFlow, Delivery, Housekeeping):
 
     def tz(self):
         return timezones.zone(self.zone_name())
+
+    def slots(self):
+        """The posting times in use: the ones chosen from the channel's own results (app/timing.py) when there are any, else the brand file's."""
+        chosen = self.store.get_setting("slots_override")
+        good = [s for s in chosen if isinstance(s, str) and re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", s)] if isinstance(chosen, list) else []
+        return sorted(good) or list(self.brand["slots"])
 
     def _run(self, fn, post_id, *args):
         def job():
@@ -86,7 +93,7 @@ class Pipeline(PhotoFlow, VideoFlow, Delivery, Housekeeping):
             raise WorkflowError("The reviewer no longer passes this caption: " + issues[0]["message"])
         now = self.clock()
         with self.board.working("clock", f"Slotting #{post_id}"):
-            slot = next_slot(now, self.store.scheduled_times(), self.brand["slots"], self.brand["daily_cap"], tz=self.tz())
+            slot = next_slot(now, self.store.scheduled_times(), self.slots(), self.brand["daily_cap"], tz=self.tz())
         self.store.update_post(post_id, status="scheduled", approved_at=iso(now), scheduled_at=iso(slot), error="")
         self.store.log("clock", post_id, f"Scheduled for {slot.strftime('%Y-%m-%d %H:%M')} UTC")
 

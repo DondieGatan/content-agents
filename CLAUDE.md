@@ -42,6 +42,10 @@ Fourteen small agents turn a photo, a set of photos or a raw video clip into sch
 - Do not add real posting to another platform without an approval step, a daily cap and a test that proves unapproved posts are refused.
 - Never commit `.env`, `data/` or any key.
 
+14. Auto-schedule's second switch, *autoschedule autopilot on* (admin, never the AI path), lets it also book videos Autopilot's own timer made (`edit.origin.by_timer is True`; videos the owner asked for are never touched), under the same review window, no-notes and stop-after-two rules (`tests/test_autoschedule.py`).
+15. Comment replies (`app/comments.py`) are public, so a reply is posted only by the exact command `reply N` / `reply N: words` from an approver (the AI path cannot name `comment_reply`; the prompt box asks "Do this?"), cleaned of links and handles, max 15 a day, logged with who approved it. Reading and drafting never post (`tests/test_comments.py`).
+16. Best posting times (`app/timing.py`) change only `slots_override`, which the pipeline uses for *future* bookings; it never moves a scheduled post. Changing them needs an owner (*best times apply/reset/auto on|off*); the weekly auto re-pick needs "enough data" (20+ videos at least 2 days old) and a clear gain. Checkup (`app/checkup.py`) is read-only and never prints a secret. Backups: set `BACKUP_DIR` + `BACKUP_PASSWORD` for an encrypted off-computer copy; `HEARTBEAT_URL` for the "Agent HQ stopped" alert (`/healthz` carries no details).
+
 ## Working economically (the owner is on Claude Pro: limits are per 5 hours and per week)
 - Keep tool output small: `| tail`, `| head`, `grep -c`; never print a whole table, log or JSON. Never print the `connections` table (it holds tokens).
 - Wait for long renders with one background command and its completion notice, not repeated polling; look at a contact sheet, not every frame.

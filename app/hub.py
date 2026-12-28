@@ -25,6 +25,7 @@ from .whatsapp import WhatsAppBot
 from .dev_desk import DevDesk
 from .story_desk import StoryDesk
 from .autoschedule import AutoSchedule
+from .uptime import Uptime
 from .webprompt import WebPrompt
 from . import backup, pictures, security
 from .store import WORKING
@@ -72,6 +73,13 @@ class Hub:
                                              synchronous=bool(self.config.get("SYNC")))
         self.whatsapp.auto = AutoSchedule(self.accounts, self.whatsapp, self.apps, synchronous=bool(self.config.get("SYNC")))
         self.webprompt = WebPrompt(self.whatsapp, self.accounts, self.apps)
+        self.uptime = Uptime(self.config.get("HEARTBEAT_URL") or os.environ.get("HEARTBEAT_URL"), self.problems,
+                             http=self.config.get("UPTIME_HTTP"))
+        for slug in self.apps:
+            hq = self.apps[slug].extensions["hq"]
+            hq["uptime"] = self.uptime
+            hq["checkup"].uptime = self.uptime
+            hq["checkup"].extra += [self.whatsapp.live_check, self._tunnel_check]
         self.web = self._hub_app()
 
     # ---- workspaces ----
@@ -84,6 +92,11 @@ class Hub:
 
     def _hook(self, slug):
         hq = self.apps[slug].extensions["hq"]
+        if getattr(self, "uptime", None):
+            hq["uptime"] = self.uptime
+        hq["comments"].hooks.append(lambda made, s=slug: self.whatsapp.warn(
+            s, [{"text": f"{len(made)} new comment{'s have' if len(made) != 1 else ' has'} a draft reply: write *comments* to see "
+                         f"{'them' if len(made) != 1 else 'it'}."}], "💬 New comments"))
         hq["notifier"].hooks.append(lambda ready, failed, s=slug: self.whatsapp.notify(s, ready, failed))
         hq["lookout"].hooks.append(lambda warnings, s=slug: self.whatsapp.warn(s, warnings))
         hq["watch"].hooks.append(lambda found, title, s=slug: self.whatsapp.warn(s, found, title))
@@ -109,6 +122,21 @@ class Hub:
         return slug, app
 
     # ---- the background work ----
+    def problems(self):
+        """What is wrong with the timers of every brand right now (empty when healthy), for the uptime ping and /healthz."""
+        found = []
+        for slug, app in self.apps.items():
+            beat = app.extensions["hq"].get("heartbeat")
+            found += [f"{slug}: {p}" for p in (beat.problems() if beat else [])]
+        return found
+
+    def _tunnel_check(self):
+        from . import tunnel
+        from .checkup import row
+        t = tunnel.status()
+        return row("Public tunnel (WhatsApp link)", bool(t["up"]), "up" if t["up"] else "down: " + str(t.get("why", ""))[:120],
+                   "" if t["up"] else "WhatsApp cannot reach Agent HQ while it is down: it restarts by itself within a minute; if not, restart Agent HQ.")
+
     def _tick(self, slug):
         if slug not in self._tickers or not self._tickers:
             start_ticker(self.apps[slug])
@@ -120,6 +148,7 @@ class Hub:
                 start_ticker(self.apps[slug])
                 self._tickers.add(slug)
         self.whatsapp.start()
+        self.uptime.start()
 
     # ---- restarting after a change made from WhatsApp ----
     def _idle(self):
@@ -185,13 +214,17 @@ class Hub:
         path = environ.get("PATH_INFO", "") or "/"
         if path != "/webhooks/whatsapp" and not self._known_host(environ):
             return Response("Not found", status=404)(environ, start_response)
-        if tunneled(environ) and path != "/webhooks/whatsapp":
+        if tunneled(environ) and path not in ("/webhooks/whatsapp", "/healthz"):
             # a tunnel (ngrok) hands outside visitors over as if they came from this computer: through it, only WhatsApp's
             # webhook is answered; the dashboard, sign-in and API stay private to this computer, unless the owner switched on
             # REMOTE_ACCESS (and the address is https): then signed-in people reach their brands, never the admin screens
             if not self.remote_allowed(environ, path):
                 return Response("Not found", status=404)(environ, start_response)
             start_response = self._secure(start_response)
+        if path == "/healthz":                      # "ok" or "problem" and nothing more: for an outside service that polls an address
+            wrong = self.problems()
+            return Response("problem" if wrong else "ok", status=503 if wrong else 200, mimetype="text/plain",
+                            headers={"Cache-Control": "no-store"})(environ, start_response)
         if path == "/login" or path.startswith(("/auth/", "/api/hub/", "/webhooks/", "/invite/")):
             return self.web(environ, start_response)
         m = re.match(r"^/w/([a-z0-9][a-z0-9-]{1,30})(/.*)?$", path)

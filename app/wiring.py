@@ -16,6 +16,10 @@ from .channelwatch import ChannelWatch
 from .chief import Chief
 from . import trace
 from .autobackup import AutoBackup
+from .timing import Timing
+from .checkup import Checkup
+from .comments import Comments
+from .flow.common import WorkflowError
 from .heartbeat import Heartbeat
 from .learning import Learner
 from .local_ai import LocalWriter
@@ -132,14 +136,33 @@ def build(cfg):
           "youtube_stats": youtube_stats, "trends": trends, "lookout": lookout, "watch": watch}
     # the recurring jobs: posting what is due, the manager, the look ahead, Autopilot, learning. start_ticker starts it.
     awake = Awake(store, pipeline, cfg["CLOCK"], **({"call": cfg["AWAKE_CALL"]} if cfg.get("AWAKE_CALL") else {}))
-    backup = AutoBackup(store, cfg["DATA_DIR"], cfg["CLOCK"], extra_dir=cfg.get("BACKUP_DIR") or os.environ.get("BACKUP_DIR"))
-    heartbeat = Heartbeat([("posting", pipeline.tick), ("awake", awake.keep), ("backup", backup.maybe_run), ("manager", chief.inspect), ("lookout", lookout.maybe_check), ("trends", trends.maybe_check),
+    backup = AutoBackup(store, cfg["DATA_DIR"], cfg["CLOCK"], extra_dir=cfg.get("BACKUP_DIR") or os.environ.get("BACKUP_DIR"),
+                        password=cfg.get("BACKUP_PASSWORD") or os.environ.get("BACKUP_PASSWORD"))
+    timing = Timing(store, pipeline, learner, cfg["CLOCK"])
+
+    def ask_ai(system, prompt, schema, read):
+        """Gemini first, then the model on this computer; the first answer that can be read."""
+        if team.engine == "gemini":
+            out = read(team._ask(system, prompt, True))
+            if out:
+                return out
+        if local and local.available() and not local.busy():
+            out = read(local.ask(system, prompt, schema))
+            if out:
+                return out
+        raise WorkflowError("No AI could answer just now: Gemini is busy or has no key, and the one on this computer is not free.")
+    comments = Comments(store, youtube, ask_ai, cfg["CLOCK"])
+    heartbeat = Heartbeat([("posting", pipeline.tick), ("timing", timing.maybe_auto), ("comments", comments.maybe_fetch), ("awake", awake.keep), ("backup", backup.maybe_run), ("manager", chief.inspect), ("lookout", lookout.maybe_check), ("trends", trends.maybe_check),
                            ("team_room", team.maybe_auto), ("autopilot", autopilot.maybe_run), ("notifier", notifier.check),
                            ("learning", learner.maybe_reflect), ("results", lambda: learner.maybe_check_performance(youtube_stats())), ("channels", watch.maybe_run)],
                           log=lambda message: store.log("chief", None, message, level="error"))
     hq["heartbeat"] = chief.heartbeat = heartbeat
     hq["awake"] = awake
     hq["backup"] = backup
+    hq["timing"] = timing
+    hq["comments"] = comments
+    hq["checkup"] = Checkup(store, youtube, tiktok, buffer, cfg["DATA_DIR"], cfg["CLOCK"], backup=backup, heartbeat=heartbeat,
+                            http=http)
 
     # ---- the character library --------------------------------------------------------------------------------------
     cast = Cast(cfg["DATA_DIR"])

@@ -444,7 +444,7 @@ def required_role(method, path):
         return "approver"
     if path == "/api/audit":
         return "owner"                  # who did what is for the owner, as a file
-    if path.startswith(("/api/ideas/", "/api/learning/")):
+    if path.startswith(("/api/ideas/", "/api/learning/")) or re.match(r"^/api/comment-drafts/(refresh|\d+/(send|skip))$", path):
         return "approver"
     if path in ("/api/posts", "/api/videos", "/api/montages", "/api/team/meetings", "/api/music", "/api/autopilot/run", "/api/translate",
                 "/api/prompts", "/api/picture", "/api/characters", "/api/hooks", "/api/replies",

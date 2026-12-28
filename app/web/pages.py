@@ -78,7 +78,7 @@ def register(app, c):
         platforms["tiktok"]["buffer"] = buffer.status("tiktok")
         platforms["facebook"]["buffer"] = buffer.status("facebook")        # Facebook has no sign-in of its own: only Buffer carries it
         return jsonify(
-            brand={"name": brand["name"], "handle": brand["handle"], "slots": brand["slots"], "daily_cap": brand["daily_cap"],
+            brand={"name": brand["name"], "handle": brand["handle"], "slots": pipeline.slots(), "daily_cap": brand["daily_cap"],
                    "max_seconds": brand.get("video", {}).get("max_seconds", 60),
                    "platform_slots": {k: v.get("slots", []) for k, v in brand.get("platforms", {}).items()},
                    "platform_caps": {k: v.get("daily_cap", brand["daily_cap"]) for k, v in brand.get("platforms", {}).items()},

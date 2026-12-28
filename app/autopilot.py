@@ -227,6 +227,7 @@ class Autopilot:
         self.learner = None   # app/learning.Learner, set by create_app: what the owner approves
         self._lock = threading.Lock()
         self._busy = False
+        self._by_timer = False      # True while the video being made is one Autopilot chose to make on its own (not one the owner asked for)
 
     # settings
     def config(self) -> dict:
@@ -313,7 +314,7 @@ class Autopilot:
                 return None
             self._note_once(today, "noidea", "Autopilot found no idea it can make today: suggest one in the Team room")
             return None
-        return self.start(idea)
+        return self.start(idea, timer=True)
 
     def _note_once(self, today, kind, text):
         key = f"{today}:{kind}"
@@ -357,13 +358,14 @@ class Autopilot:
             self.store.set_setting("make_line", [x for x in self._line() if x != first])
             return True
 
-    def start(self, idea=None, on_done=None, style=None) -> bool:
+    def start(self, idea=None, on_done=None, style=None, timer=False) -> bool:
         """Make one video now (from `idea`, or the next idea). Returns False when a video is already being made.
         on_done(post_id, problem) is called when it finishes: the new post's id, or None and what went wrong."""
         with self._lock:
             if self._busy:
                 return False
             self._busy = True
+            self._by_timer = bool(timer)
         idea = idea or self._next_idea()
         if idea is None:
             self._busy = False
@@ -403,7 +405,7 @@ class Autopilot:
             platforms = [p for p in PLATFORMS if self.pipeline.can_post(p)] or list(PLATFORMS)
             post_id = self.pipeline.submit_montage(story["title"], story["brief"], cards, [], platforms, sound,
                                                    [s["say"] for s in story["scenes"]], cfg["captions"], cfg["voice"], cfg["tone"],
-                                                   origin={"autopilot": True, "idea": idea["id"], "mood": story["mood"]})
+                                                   origin={"autopilot": True, "by_timer": self._by_timer, "idea": idea["id"], "mood": story["mood"]})
             self.store.set_idea_status(idea["id"], "used")
             today = self.clock().astimezone(self._zone()).date().isoformat()
             made = self.store.get_setting("autopilot_made", {}) or {}
@@ -448,7 +450,7 @@ class Autopilot:
             cfg["captions"] = self.learner.lean("captions", ("words", "boxed", "lines"), cfg["captions"])
         platforms = [p for p in PLATFORMS if self.pipeline.can_post(p)] or list(PLATFORMS)
         post_id = self.pipeline.submit_animation(plan["title"], plan["brief"], plan, platforms, "auto", cfg["captions"], cfg["voice"],
-                                                 cfg["tone"], origin={"autopilot": True, "idea": idea["id"], "mood": plan["mood"],
+                                                 cfg["tone"], origin={"autopilot": True, "by_timer": self._by_timer, "idea": idea["id"], "mood": plan["mood"],
                                                                       "style": "meme" if meme else "3d" if three_d else "pictures" if pictures_ else "animated"})
         self.store.set_idea_status(idea["id"], "used")
         sound = (self.store.get_post(post_id) or {}).get("edit", {}).get("montage", {}).get("sound", "")

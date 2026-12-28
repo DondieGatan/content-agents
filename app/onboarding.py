@@ -35,6 +35,14 @@ def steps(hq, accounts, slug):
          "hint": "Make a video from photos or a clip, or press Make one now in Autopilot."},
         {"id": "approve", "title": "Approve your first video", "done": any(p["status"] in ("scheduled", "posted") for p in posts),
          "hint": "A video waits for your OK. Nothing is posted until a person approves it."},
+        {"id": "backup", "title": "Keep a backup somewhere other than this computer",
+         "done": bool(hq.get("backup")) and hq["backup"].protection()["encrypted"],
+         "hint": "Set BACKUP_DIR (another drive or a synced folder) and BACKUP_PASSWORD (10+ characters, kept somewhere else too) in .env on the "
+                 "host PC, then restart. Each day an encrypted full backup goes there, so a dead disk loses nothing."},
+        {"id": "alert", "title": "Get alerted if Agent HQ stops",
+         "done": bool(hq.get("uptime") and hq["uptime"].status()["recent"]),
+         "hint": "Make a free check at healthchecks.io (a 5-minute period), put its https ping address in .env as HEARTBEAT_URL on the host PC, "
+                 "and restart. If this PC sleeps or Agent HQ stops, it e-mails you. Agent HQ cannot tell you itself."},
         {"id": "time", "title": "Check your posting times", "done": bool(store.get_setting("time_zone")) or bool(brand.get("time_zone")),
          "hint": f"Posting times follow {pipeline.zone_name()}. Change the time zone under Schedule if that is wrong."},
     ]

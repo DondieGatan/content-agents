@@ -30,6 +30,12 @@ Link your number under Account (send `LINK 123456` to the Agent HQ number). Vide
 **📅 Pick date & time** button. WhatsApp only delivers while you have written to the bot in the last 24 hours: write `waiting` once a day.
 Commands are the same as in the prompt box; write `help` for the list.
 
+## More you can ask (WhatsApp or the prompt box)
+- `checkup`: asks YouTube, TikTok, Buffer, WhatsApp, the disk, the backup and the alert whether they really work right now (nothing is changed).
+- `best times`: shows which hours get your videos the most views; `best times apply` / `reset` / `auto on` / `auto off` (owners) change when future posts are booked.
+- `comments`: new YouTube comments with a draft reply each. `reply 2` posts the draft, `reply 2: your own words` posts yours, `skip comment 2` drops it. A reply is public, so nothing is sent until you write it (max 15 a day).
+- `autoschedule autopilot on` (admin): also books the videos Autopilot made by itself.
+
 ## Good to know
 - Times follow the brand's time zone (Schedule screen).
 - A video that needs your OK stays waiting; it is never approved by silence unless the admin switched on Auto-schedule (then a new part waits a review window for your Reject).

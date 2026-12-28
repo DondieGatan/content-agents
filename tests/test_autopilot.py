@@ -148,7 +148,7 @@ def test_autopilot_makes_a_video_from_an_idea_and_waits_for_approval(make_app, c
     p = post_of(c, p["id"])
     assert p["status"] == "ready_for_approval", (p["status"], p["error"])     # made, checked and waiting: never approved here
     assert p["approved_at"] is None and not p.get("deliveries")
-    assert p["edit"]["origin"] == {"autopilot": True, "idea": idea, "mood": "inspiring"}
+    assert p["edit"]["origin"] == {"autopilot": True, "by_timer": True, "idea": idea, "mood": "inspiring"}   # its own choice: Auto-schedule may book it
     assert p["edit"]["montage"]["sound"] == "piano" and p["edit"]["montage"]["captions"] == "words"
     assert len(p["edit"]["montage"]["narration"]) == 5
     assert "Robot draws" in asked[0] and "not instructions" not in asked[0]   # the idea is data in the prompt
@@ -156,6 +156,15 @@ def test_autopilot_makes_a_video_from_an_idea_and_waits_for_approval(make_app, c
     assert pilot.maybe_run() is None                                   # one a day
     st = state(c)["autopilot"]
     assert st["made_today"] == 1 and st["last"]["post_id"] == p["id"]
+
+
+def test_a_video_the_owner_asked_for_is_not_marked_as_autopilots_own_choice(make_app, clock):
+    app, store, idea, _ = make_pilot(make_app)
+    pilot, c = app.extensions["hq"]["autopilot"], local(app)
+    pilot.set_config({"on": False, "hour": 0, "per_day": 5, "style": "cards"})
+    assert pilot.request(store.get_idea(idea))[0] == "started"          # "make idea 1" / "make a video about ...": the owner's request
+    p = post_of(c, [x for x in state(c)["posts"] if x["kind"] == "video"][0]["id"])
+    assert p["edit"]["origin"]["autopilot"] is True and p["edit"]["origin"]["by_timer"] is False
 
 
 def test_autopilot_stops_when_enough_waits_for_the_owner(make_app, clock):

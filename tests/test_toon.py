@@ -173,5 +173,5 @@ def test_the_daily_limits_are_the_owners_choice(make_app, clock):
     store.update_meeting(mid, status="done")
     pilot.set_config({"on": True, "hour": 0})
     started = []
-    pilot.start = lambda idea=None, on_done=None, style=None: started.append(idea) or True
+    pilot.start = lambda idea=None, on_done=None, style=None, timer=False: started.append(idea) or True
     assert pilot.maybe_run() is True and started             # 5 waiting, and it still makes the next one

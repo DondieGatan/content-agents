@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 MAGIC = b"AGENTHQ1"
 MIN_PASSWORD = 10
-SKIP_DIRS = {"media", "models", "previews", "voice_samples", "dev_backups", "outbox", "tmp", "__pycache__"}
+SKIP_DIRS = {"media", "models", "previews", "voice_samples", "dev_backups", "auto_backups", "outbox", "tmp", "__pycache__"}
 SKIP_ENDS = (".log", ".lock", "-wal", "-shm", "-journal", ".tmp", ".part")
 TOO_BIG = 100 * 1024 * 1024
 

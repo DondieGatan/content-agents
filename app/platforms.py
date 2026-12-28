@@ -33,6 +33,7 @@ YT_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
 YT_THUMB = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 YT_CHANNELS = "https://www.googleapis.com/youtube/v3/channels"
 YT_COMMENTS = "https://www.googleapis.com/youtube/v3/commentThreads"
+YT_COMMENT_INSERT = "https://www.googleapis.com/youtube/v3/comments"
 YT_SEARCH = "https://www.googleapis.com/youtube/v3/search"
 
 TT_AUTH = "https://www.tiktok.com/v2/auth/authorize/"
@@ -309,13 +310,27 @@ class YouTube:
                 refused = _safe(r)
                 continue
             for item in r.json().get("items", []):
-                top = (((item.get("snippet") or {}).get("topLevelComment") or {}).get("snippet")) or {}
+                thread = item.get("snippet") or {}
+                top = ((thread.get("topLevelComment") or {}).get("snippet")) or {}
                 text = " ".join(str(top.get("textDisplay") or "").split())[:500]
                 if text:
-                    out.append({"video": video, "author": str(top.get("authorDisplayName") or "")[:60], "text": text})
+                    out.append({"video": video, "author": str(top.get("authorDisplayName") or "")[:60], "text": text,
+                                "id": str((thread.get("topLevelComment") or {}).get("id") or ""), "replies": int(thread.get("totalReplyCount") or 0),
+                                "own": bool(top.get("authorChannelId")) and (top.get("authorChannelId") or {}).get("value") == thread.get("channelId")})
         if refused and not out and ids:
             raise PostError("YouTube would not share the comments: " + refused)
         return out
+
+    def reply_to_comment(self, parent_id, text) -> str:
+        """Posts a public reply to a comment on our own video (the force-ssl permission). Only ever called for a reply a person approved."""
+        text = " ".join(str(text or "").split())[:300]
+        if not parent_id or not text:
+            raise PostError("There is nothing to post.")
+        r = self.http.post(YT_COMMENT_INSERT, params={"part": "snippet"}, json={"snippet": {"parentId": parent_id, "textOriginal": text}},
+                           headers={"Authorization": f"Bearer {self._token()}", "Content-Type": "application/json"}, timeout=20)
+        if r.status_code != 200:
+            raise PostError("YouTube would not post the reply: " + _safe(r))
+        return str((r.json() or {}).get("id") or "")
 
     def search(self, query, since, limit: int = 10):
         """The most viewed short videos for a search since a date (UTC, ISO): [{"id", "title", "channel", "views"}]. Reading only."""

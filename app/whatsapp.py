@@ -96,6 +96,25 @@ class WhatsAppBot:
                 "last_error": self.accounts.get("wa_last_error", {}) or {}, "receipts": (self.accounts.get("wa_receipts", []) or [])[-5:],
                 "bad_signatures": self.accounts.get("wa_bad_signature", {}) or {}, "queue": len(self.accounts.get("wa_requests", []) or [])}
 
+    def live_check(self):
+        """Asks Meta, for real, whether the token and number are still accepted (read-only). Returns a Checkup row."""
+        from .checkup import row
+        k = self._keys()
+        if not (k["token"] and k["phone_id"]):
+            return row("WhatsApp", None, "not set up", "Account: WhatsApp setup (the admin enters the token and phone ID).")
+        try:
+            r = self.http.get(f"{GRAPH}/{k['phone_id']}", params={"fields": "display_phone_number,verified_name"},
+                              headers={"Authorization": f"Bearer {k['token']}"}, timeout=15)
+        except Exception as exc:
+            return row("WhatsApp", False, "could not reach Meta: " + type(exc).__name__, "Check the internet connection.")
+        if r.status_code in (400, 401, 403):
+            return row("WhatsApp", False, "Meta refused the token (it may have expired)",
+                       "Make a new permanent token in Meta's WhatsApp settings and give it to the admin to save.")
+        if r.status_code != 200:
+            return row("WhatsApp", False, f"Meta answered HTTP {r.status_code}")
+        name = (r.json() or {}).get("display_phone_number") or ""
+        return row("WhatsApp", True, "the token is accepted" + (f", number {name}" if name else ""))
+
     # ---- the background helper: video requests and meetings people asked for ----
     def start(self):
         if self.synchronous:
@@ -249,8 +268,10 @@ class WhatsAppBot:
                 self.accounts.set("wa_sent", dict(list(sent.items())[-SENT_KEEP:]))
             return data
         err = (data or {}).get("error") or {}
-        if err.get("code") in OUTSIDE_WINDOW and about and about.get("pid"):
-            self._keep_for_later(payload.get("to"), about["slug"], about["pid"])
+        if err.get("code") in OUTSIDE_WINDOW:
+            self._window_closed(payload.get("to"))
+            if about and about.get("pid"):
+                self._keep_for_later(payload.get("to"), about["slug"], about["pid"])
         self._note_error("send", f"{code} {err.get('code', '')} {err.get('message', '')}".strip())
         return None
 
@@ -291,6 +312,16 @@ class WhatsAppBot:
         if message_id and k["token"] and k["phone_id"]:
             self._post(f"{GRAPH}/{k['phone_id']}/messages", json={"messaging_product": "whatsapp", "status": "read", "message_id": message_id},
                        headers={"Authorization": f"Bearer {k['token']}"}, timeout=10)
+
+    def _window_closed(self, wa_id):
+        """Meta says the 24 hours are over, so our own idea of it was wrong (a button tap may or may not have counted): believe Meta,
+        so the next message is held for the person's next real reply instead of being sent into a refusal."""
+        if not wa_id or str(wa_id).startswith(WEB):
+            return
+        with self._lock:
+            last = dict(self.accounts.get("wa_last_in", {}) or {})
+            last[str(wa_id)] = self.clock() - WINDOW
+            self.accounts.set("wa_last_in", last)
 
     def _open(self, wa_id):
         if str(wa_id).startswith(WEB):
@@ -522,6 +553,8 @@ class WhatsAppBot:
             return
         about = (self.accounts.get("wa_sent", {}) or {}).get(st.get("id") or "")
         codes = [e.get("code") for e in st.get("errors", []) or []]
+        if any(c in OUTSIDE_WINDOW for c in codes):
+            self._window_closed((about or {}).get("wa_id") or st.get("recipient_id"))
         self._note_error("delivery", f"failed {codes}")
         if about and about.get("pid"):
             self._keep_for_later(about.get("wa_id") or st.get("recipient_id"), about["slug"], about["pid"])
@@ -737,11 +770,12 @@ class WhatsAppBot:
             return self.text(wa_id, "Only the admin can use Auto-schedule.")
         slug, mode = ws["slug"], act.get("mode")
         if mode == "on":
+            only_autopilot = self.auto.config(slug)["autopilot"]
             problem = "this is switched off" if self.story_desk.runner is None else getattr(self.story_desk.runner, "ready", lambda: "")()
-            if problem:
+            if problem and not only_autopilot:
                 return self.text(wa_id, f"Auto-schedule needs Claude Code to write the parts, and it is not ready: {problem}")
             cfg = self.auto.turn_on(slug)
-            if not cfg["series"]:
+            if not cfg["series"] and not only_autopilot:
                 self.auto.turn_off(slug)
                 return self.text(wa_id, "There is no story series to continue yet, so Auto-schedule stays off.")
             self.text(wa_id, f"✅ Auto-schedule is ON. It keeps {cfg['ahead']} videos ahead of *{cfg['series']}*: it asks Claude for the next part, "
@@ -755,11 +789,94 @@ class WhatsAppBot:
                 return self.text(wa_id, "I do not know that series. I have: " + ", ".join(self.story_desk.series_names()) + ".")
             self.auto.set_config(slug, series=act["value"])
             self.text(wa_id, f"OK, Auto-schedule continues *{act['value']}*.")
+        elif mode == "autopilot":
+            cfg = self.auto.set_config(slug, autopilot=bool(act.get("value")))
+            self.text(wa_id, ("OK, Auto-schedule will also book the videos Autopilot makes, after the same review window. "
+                              "Switch it on with *autoschedule on* if it is not on yet." if cfg["autopilot"]
+                              else "OK, Auto-schedule books only story parts again."))
         elif mode == "ahead":
             cfg = self.auto.set_config(slug, ahead=act.get("value"))
             self.text(wa_id, f"OK, Auto-schedule keeps {cfg['ahead']} videos ahead.")
         else:
             self.text(wa_id, self.auto.status_text(slug))
+
+    def _do_best_times(self, wa_id, user_id, ws, act):
+        """"best times" shows; "apply", "reset" and "auto on/off" change the posting slots and need the owner role (and, in the dashboard
+        prompt box, a Yes). The AI path can only ever show."""
+        timing = self.apps[ws["slug"]].extensions["hq"]["timing"]
+        mode = act.get("mode") or "show"
+        if mode == "show":
+            return self.text(wa_id, timing.text())
+        if not self._need(wa_id, user_id, ws, "owner"):
+            return
+        who = (self.accounts.user(user_id) or {}).get("email", "owner")
+        if mode == "apply":
+            a = timing.analyse()
+            if not a["changes"]:
+                return self.text(wa_id, "There is nothing better to apply yet.\n" + timing.text())
+            chosen = timing.apply(a["suggested"], who=who)
+            return self.text(wa_id, f"✅ Posting slots are now {', '.join(chosen)}. Videos already booked keep their time. Write *best times reset* to go back.")
+        if mode == "reset":
+            timing.reset(who=who)
+            return self.text(wa_id, "↩️ Back to the brand file's slots: " + ", ".join(self.apps[ws["slug"]].extensions["hq"]["pipeline"].slots()) + ".")
+        timing.set_auto(mode == "auto_on")
+        self.text(wa_id, "OK, Agent HQ will re-pick the posting slots by itself (once a week at most, only with enough data and a clear gain)."
+                  if mode == "auto_on" else "OK, the posting slots only change when you write *best times apply*.")
+
+    def _comments_for(self, ws):
+        return self.apps[ws["slug"]].extensions["hq"]["comments"]
+
+    def _do_comments(self, wa_id, user_id, ws, act):
+        """Lists the comments with a draft reply each; "comments refresh" reads YouTube now. Replying is a separate, explicit command."""
+        if not self._need(wa_id, user_id, ws, "approver"):
+            return
+        comments = self._comments_for(ws)
+        if act.get("refresh"):
+            try:
+                made = comments.fetch()
+            except Exception as exc:
+                return self.text(wa_id, "I could not read the comments: " + str(exc)[:160])
+            if not made:
+                return self.text(wa_id, "No new comments to answer.")
+        self.text(wa_id, comments.text())
+
+    def _do_comment_reply(self, wa_id, user_id, ws, act):
+        """"reply 2" / "reply 2: words": posts a public reply. Only this exact command does it (the model cannot), and the box asks first."""
+        if not self._need(wa_id, user_id, ws, "approver"):
+            return
+        who = (self.accounts.user(user_id) or {}).get("email", "owner")
+        try:
+            d = self._comments_for(ws).send(act["n"], act.get("text") or None, who=who)
+        except Exception as exc:
+            return self.text(wa_id, "⚠️ " + str(exc)[:200])
+        self.text(wa_id, f"✅ Replied to {d['author']}: {d['sent']}")
+
+    def _do_comment_skip(self, wa_id, user_id, ws, act):
+        if not self._need(wa_id, user_id, ws, "approver"):
+            return
+        try:
+            self._comments_for(ws).skip(act["n"], who=(self.accounts.user(user_id) or {}).get("email", "owner"))
+        except Exception as exc:
+            return self.text(wa_id, "⚠️ " + str(exc)[:200])
+        self.text(wa_id, f"OK, comment {act['n']} is dropped.")
+
+    def _do_checkup(self, wa_id, user_id, ws, act):
+        """Asks every real service whether it still works (read-only; about 20 seconds), then reports in this chat."""
+        if not self._need(wa_id, user_id, ws, "approver"):
+            return
+        from . import checkup
+        ck = self.apps[ws["slug"]].extensions["hq"]["checkup"]
+
+        def work():
+            try:
+                self.text(wa_id, checkup.text(ck.run()))
+            except Exception:
+                trace.note("checkup")
+                self.text(wa_id, "The checkup itself failed. Look at the Activity screen.")
+        if self.synchronous:
+            return work()
+        self.text(wa_id, "🔎 Asking each service for real (about 20 seconds)…")
+        threading.Thread(target=work, daemon=True, name="checkup").start()
 
     def _do_unknown(self, wa_id, user_id, ws, act):
         words = "I'm not sure what you mean. " + wa_brain.HELP
@@ -930,7 +1047,7 @@ class WhatsAppBot:
 
     def _times_for(self, pipeline, store, day):
         """The times offered on a day: the brand's own slots first among a fixed set, none already past, none beyond 30 days."""
-        slots = list(pipeline.brand.get("slots") or [])
+        slots = pipeline.slots()
         times = sorted(set(self.SLOT_TIMES) | set(slots))
         for drop in ("23:00", "07:00", "21:00", "10:30", "15:00", "17:30", "13:30", "19:30"):
             if len(times) <= 10:

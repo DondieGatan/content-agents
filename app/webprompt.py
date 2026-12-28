@@ -30,7 +30,7 @@ from .whatsapp import WEB
 MAX_CHARS = 1000
 PROMPTS_PER_WINDOW, WINDOW_SECONDS = 30, 600
 DAILY = {"make_video": 6, "make_idea": 6, "meeting": 6}        # per person per day: each one keeps the computer busy
-CONFIRM = ("approve", "upload", "publish_at", "split", "retry")  # anything that can put a video on a public channel (or tries again to)
+CONFIRM = ("approve", "upload", "publish_at", "split", "retry", "comment_reply")  # anything that can put a video on a public channel (or tries again to)
 HOME_ONLY = ("system", "story")                                   # Claude changing Agent HQ, and writing story parts
 ADMIN_ONLY = ("system", "story", "autoschedule")
 PENDING_SECONDS = 300
@@ -110,13 +110,16 @@ class WebPrompt:
                              "(or by writing it on WhatsApp). Nothing was changed.")
             self._audit(user, ws, act, "refused (not on the host computer)")
             return True
-        if do == "autoschedule" and act.get("mode") in ("on", "series", "ahead") and not local:
+        if do == "autoschedule" and act.get("mode") in ("on", "series", "ahead", "autopilot") and not local:
             self._say(wa_id, "Auto-schedule can be switched on or changed only on the computer that runs Agent HQ (or on WhatsApp). Nothing was changed.")
             self._audit(user, ws, act, "refused (not on the host computer)")
             return True
         cap = DAILY.get(do)
         if cap and not self._within_daily(wa_id, do, cap):             # guardrail 4
             self._say(wa_id, f"That is the limit for today ({cap} requests of this kind). Try again tomorrow.")
+            return True
+        if do == "best_times" and act.get("mode") in ("apply", "reset", "auto_on", "auto_off"):
+            self._ask_to_confirm(user, wa_id, act, ws)                 # changes when videos go up: asks first, like approving
             return True
         if do in CONFIRM:                                              # guardrail 2
             self._ask_to_confirm(user, wa_id, act, ws)
@@ -152,7 +155,12 @@ class WebPrompt:
                 "upload": f"UPLOAD {post} now to " + (act.get("platform") or "all its platforms"),
                 "publish_at": f"APPROVE {post} and book it{when}",
                 "split": f"UPLOAD {post} to YouTube now and book TikTok{when}",
-                "retry": f"TRY {post} AGAIN"}[act["do"]]
+                "retry": f"TRY {post} AGAIN",
+                "comment_reply": f"POST A PUBLIC REPLY to comment {act.get('n')} on YouTube" + (f' saying: "{act["text"][:120]}"' if act.get("text") else " (its draft)"),
+                "best_times": {"apply": "CHANGE THE POSTING SLOTS to the ones the channel's own results suggest",
+                               "reset": "PUT THE POSTING SLOTS BACK to the brand file's",
+                               "auto_on": "LET AGENT HQ RE-PICK THE POSTING SLOTS BY ITSELF (weekly, with enough data)",
+                               "auto_off": "STOP re-picking the posting slots by itself"}.get(act.get("mode"), "")}[act["do"]]
         return f"{what} in {ws['name']}?"
 
     def _ask_to_confirm(self, user, wa_id, act, ws):
