@@ -213,3 +213,13 @@ def test_a_video_rejected_before_it_was_switched_on_is_not_counted(tmp_path, clo
 
 def test_autopilot_booking_cannot_be_changed_by_the_model_or_by_a_non_admin_and_not_through_the_tunnel(tmp_path, clock, project):  # noqa: F811
     assert wa_brain.check_ai({"do": "autoschedule", "mode": "autopilot", "value": True}, {}) is None
+
+
+def test_the_review_window_can_be_set_down_to_a_minute_by_the_owner_only(tmp_path, clock, project):  # noqa: F811
+    hub, bot, http, auto, desk = setup(tmp_path, clock, project)
+    assert wa_brain.rule_intent("autoschedule review 3") == {"do": "autoschedule", "mode": "review", "value": 3}
+    assert wa_brain.check_ai({"do": "autoschedule", "mode": "review", "value": 3}, {}) is None          # the model can never change it
+    say(bot, "autoschedule review 3")
+    assert auto.config("main")["review_minutes"] == 3 and "3 minutes" in body(http.sent[-1])
+    say(bot, "autoschedule review 0")
+    assert auto.config("main")["review_minutes"] == 1                                                    # never below a minute

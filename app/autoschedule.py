@@ -22,7 +22,7 @@ from .store import WORKING, iso, parse_iso
 
 EVERY = 120                         # seconds between looks
 DEFAULTS = {"on": False, "series": "", "ahead": 4, "review_minutes": 90, "make_per_day": 2, "autopilot": False}
-LIMITS = {"ahead": (1, 14), "review_minutes": (10, 1440), "make_per_day": (1, 6)}
+LIMITS = {"ahead": (1, 14), "review_minutes": (1, 1440), "make_per_day": (1, 6)}
 STOP_AFTER = 2                      # failed or rejected parts in a row
 MIN_LEAD = timedelta(minutes=30)    # a booking is never closer than this to now
 OPEN = ("new", "writing", "written", "drawing")

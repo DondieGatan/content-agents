@@ -110,7 +110,7 @@ class WebPrompt:
                              "(or by writing it on WhatsApp). Nothing was changed.")
             self._audit(user, ws, act, "refused (not on the host computer)")
             return True
-        if do == "autoschedule" and act.get("mode") in ("on", "series", "ahead", "autopilot") and not local:
+        if do == "autoschedule" and act.get("mode") in ("on", "series", "ahead", "autopilot", "review") and not local:
             self._say(wa_id, "Auto-schedule can be switched on or changed only on the computer that runs Agent HQ (or on WhatsApp). Nothing was changed.")
             self._audit(user, ws, act, "refused (not on the host computer)")
             return True

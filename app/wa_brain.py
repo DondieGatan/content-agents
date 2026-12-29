@@ -254,6 +254,9 @@ def _autoschedule(text):
     found = re.match(r"^(?:ahead|keep)\s+(\d{1,2})(?:\s+(?:videos?|ahead))?$", rest)
     if found:
         return {"do": "autoschedule", "mode": "ahead", "value": int(found.group(1))}
+    found = re.match(r"^review(?:\s+(?:window|time))?\s+(\d{1,4})(?:\s*(?:min|mins|minutes?))?$", rest)
+    if found:
+        return {"do": "autoschedule", "mode": "review", "value": int(found.group(1))}
     return {"do": "autoschedule", "mode": "status"}
 
 

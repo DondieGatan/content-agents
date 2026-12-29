@@ -794,6 +794,10 @@ class WhatsAppBot:
             self.text(wa_id, ("OK, Auto-schedule will also book the videos Autopilot makes, after the same review window. "
                               "Switch it on with *autoschedule on* if it is not on yet." if cfg["autopilot"]
                               else "OK, Auto-schedule books only story parts again."))
+        elif mode == "review":
+            cfg = self.auto.set_config(slug, review_minutes=act.get("value"))
+            self.text(wa_id, f"OK, a new part now waits {cfg['review_minutes']} minute{'s' if cfg['review_minutes'] != 1 else ''} for your Reject "
+                             "before it is booked (write *reject N* in that time to stop one).")
         elif mode == "ahead":
             cfg = self.auto.set_config(slug, ahead=act.get("value"))
             self.text(wa_id, f"OK, Auto-schedule keeps {cfg['ahead']} videos ahead.")
