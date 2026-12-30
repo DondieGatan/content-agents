@@ -216,7 +216,8 @@ def test_autopilot_booking_cannot_be_changed_by_the_model_or_by_a_non_admin_and_
 
 
 def test_the_review_window_can_be_set_down_to_a_minute_by_the_owner_only(tmp_path, clock, project):  # noqa: F811
-    hub, bot, http, auto, desk = setup(tmp_path, clock, project)
+    desk, bot, http = setup(tmp_path, clock, project)
+    auto = bot.auto
     assert wa_brain.rule_intent("autoschedule review 3") == {"do": "autoschedule", "mode": "review", "value": 3}
     assert wa_brain.check_ai({"do": "autoschedule", "mode": "review", "value": 3}, {}) is None          # the model can never change it
     say(bot, "autoschedule review 3")
