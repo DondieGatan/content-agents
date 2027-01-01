@@ -258,3 +258,21 @@ def test_scaffold_refuses_bad_names_repeats_and_overwrites(tmp_path):
     with pytest.raises(story.StoryError, match="already exists"):
         story.scaffold(s, 3, ["x"])
     assert (tmp_path / "tale" / "part3.py").read_text(encoding="utf-8") == "keep me"
+
+
+def test_a_new_part_over_about_a_minute_is_sent_back_to_be_cut(tmp_path):
+    long_words = " ".join(["word"] * (story.MAX_WORDS + 1))
+    s = make_series(tmp_path, [part(shots=("a", "b"))], {"part1.py": SCENE})
+    s.part(1)["shots"] = [{"shot": "a", "text": long_words}, {"shot": "b", "text": "Follow for part 2."}]
+    assert s.problems(1) == []                                           # the file itself is fine
+    said = " ".join(s.too_long(1))
+    assert "too long" in said and str(story.MAX_WORDS) in said
+    s.part(1)["shots"][0]["text"] = "a short one"
+    assert s.too_long(1) == []
+
+
+def test_the_prompts_ask_for_about_a_minute_and_fresh_titles():
+    from app import story_desk
+    for ask in (story_desk.CONTINUE_ASK, story_desk.NEW_ASK):
+        assert "185 words" in ask and "52 to 62 seconds" in ask
+    assert "must NOT repeat" in story_desk.CONTINUE_ASK

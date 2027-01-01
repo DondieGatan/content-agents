@@ -48,20 +48,21 @@ CONTINUE_ASK = (
     "part, title (like \"PART {number}: ...\"), post_title, scene \"part{number}.py\", "
     "impacts (shots with a bang), brief, shots (each with shot and text) and posting (youtube title and description, tiktok caption).\n"
     "2. Write stories/{series}/part{number}.py. Begin it the way part {previous}.py begins, and end with SHOTS = {{...}} listing every shot.\n"
-    "Rules: 8 to 10 shots; each shot's text is 3 to 6 short sentences (about 7 seconds); the whole part runs 60 to 80 seconds. A shot's "
+    "Rules: 6 to 8 shots; each shot's text is 2 to 4 short sentences (about 6 seconds); the whole part runs 52 to 62 seconds and its text has "
+    "at most 185 words in all (on this channel videos of 50 to 66 seconds get about 740 views and longer ones about 25, so NEVER run over a minute). A shot's "
     "cue list must have exactly one start time per sentence of its text. Continue straight from the end of part {previous}. End on a "
     "cliffhanger and say \"Follow for part {next_number}\" in the last shot. Keep the characters apart so nobody overlaps or stands "
     "inside a wall; put the first shot's title cards at z about 2.6; keep emission strength at 0.9 or lower. Do not change earlier parts "
     "or world.py; if you need a new helper, add it at the end of night.py. If the owner's request says what should happen, follow it; "
     "otherwise decide yourself.\n"
-    "Growth rules (the channel has few followers, so every part must work for someone who has not seen the earlier ones):\n- Shot 1 starts with a hook in its first sentence, then ONE short sentence that tells a newcomer what has happened so far (\"Last time: ...\"), so nobody is lost. For part 1 just hook them.\n- The last shot ends with a question with exactly two answers the viewer can type in the comments (\"Would you open it, A or B?\"), and the very last sentence echoes the first sentence of the part, so the video loops when it replays.\n- In series.json, for every shot add \"text_ar\": the same sentences in natural Gulf-friendly Modern Standard Arabic, one Arabic sentence for each sentence of \"text\", same order, same count.\n- Posting text: the youtube description starts with a line that says new viewers should start with Part 1 (no link, no URL), then an Arabic line summarising the part, then the question. The tiktok caption holds the hook, the question, one Arabic line and at most 5 hashtags in all, one of them Arabic (for example #\u0642\u0635\u0635_\u0631\u0639\u0628). Never write a link.\n"
+    "Growth rules (the channel has few followers, so every part must work for someone who has not seen the earlier ones):\n- Shot 1 starts with a hook in its first sentence, then ONE short sentence that tells a newcomer what has happened so far (\"Last time: ...\"), so nobody is lost. For part 1 just hook them.\n- The last shot ends with a question with exactly two answers the viewer can type in the comments (\"Would you open it, A or B?\"), and the very last sentence echoes the first sentence of the part, so the video loops when it replays.\n- In series.json, for every shot add \"text_ar\": the same sentences in natural Gulf-friendly Modern Standard Arabic, one Arabic sentence for each sentence of \"text\", same order, same count.\n- Posting text: the youtube description starts with a line that says new viewers should start with Part 1 (no link, no URL), then an Arabic line summarising the part, then the question. The tiktok caption holds the hook, the question, one Arabic line and at most 5 hashtags in all, one of them Arabic (for example #\u0642\u0635\u0635_\u0631\u0639\u0628). Never write a link.\n- Titles: post_title and the youtube title are a fresh hook, a question or a shock (for example \"Which mom is real?\"), at most 8 words, and they must NOT repeat the wording pattern of the titles of earlier parts (no more \"nobody can ___, except me\").\n"
     "Finish with a short answer: the part's title and one sentence on what happens.")
 NEW_ASK = (
     "The owner wrote on WhatsApp:\n<<<{request}>>>\n\n"
     "Start a new story series. Read .claude/agents/storyteller.md and look at stories/best_friend/ (series.json, world.py, night.py, part1.py) "
     "and app/blender/story/. Create stories/<name>/ (letters, digits and underscores only, a name that is not used yet) with series.json "
     "(series, voice \"am_adam\", parts) holding part 1, a world.py and night.py copied from best_friend and changed for your own original "
-    "characters and place, and part1.py. Same rules as the best_friend parts: 8 to 10 shots; 3 to 6 short sentences each; 60 to 80 seconds; "
+    "characters and place, and part1.py. Same rules as the best_friend parts, but shorter: 6 to 8 shots; 2 to 4 short sentences each; 52 to 62 seconds and at most 185 words of text in all; "
     "one cue per sentence; end on a cliffhanger saying \"Follow for part 2\"; the first shot's cards at z about 2.6; emission 0.9 or lower; "
     "nobody overlapping. "
     "Growth rules (the channel has few followers, so every part must work for someone who has not seen the earlier ones):\n- Shot 1 starts with a hook in its first sentence, then ONE short sentence that tells a newcomer what has happened so far (\"Last time: ...\"), so nobody is lost. For part 1 just hook them.\n- The last shot ends with a question with exactly two answers the viewer can type in the comments (\"Would you open it, A or B?\"), and the very last sentence echoes the first sentence of the part, so the video loops when it replays.\n- In series.json, for every shot add \"text_ar\": the same sentences in natural Gulf-friendly Modern Standard Arabic, one Arabic sentence for each sentence of \"text\", same order, same count.\n- Posting text: the youtube description starts with a line that says new viewers should start with Part 1 (no link, no URL), then an Arabic line summarising the part, then the question. The tiktok caption holds the hook, the question, one Arabic line and at most 5 hashtags in all, one of them Arabic (for example #\u0642\u0635\u0635_\u0631\u0639\u0628). Never write a link.\n"
@@ -394,7 +395,7 @@ class StoryDesk:
         """`check` until it says ready (Claude is asked to fix what it lists, twice at most)."""
         series, number = job["series"], job["number"]
         for attempt in range(FIX_ROUNDS + 1):
-            code, out = self.steps([series, number, "check"], LIMITS["check"])
+            code, out = self.steps([series, number, "check", "short"], LIMITS["check"])
             if code == 0 and out.strip().endswith("ready"):
                 return
             if attempt == FIX_ROUNDS:

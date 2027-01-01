@@ -21,6 +21,7 @@ from contextlib import contextmanager
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STORIES = os.path.join(ROOT, "stories")
 STILLS_AT = (0.15, 0.45, 0.72, 0.95)     # where in a shot the preview pictures are taken
+MAX_WORDS = 185                          # the words of a new part: about a minute (videos of 50 to 66 seconds get far more views than longer ones)
 UNIT = "Follow for part"                 # the invitation every part but the last ends with
 
 
@@ -98,6 +99,15 @@ class Series:
             if not (post.get("youtube", {}).get("title") and post.get("tiktok", {}).get("caption")):
                 found.append(f"{tag} has no YouTube and TikTok text")
         return found
+
+    def too_long(self, number: int) -> list:
+        """A new part must stay about a minute: what to cut when its words run past MAX_WORDS (the older parts are not judged)."""
+        words = sum(len((s.get("text") or "").split()) for s in self.part(number).get("shots", []))
+        if words <= MAX_WORDS:
+            return []
+        return [f"part {number} has {words} words, which is about {round(12 + 0.256 * words)} seconds: too long. Cut it to at most {MAX_WORDS} words "
+                "(about a minute): fewer shots or shorter sentences. Keep the scene file's shots, SHOTS and the cues in step, and keep one text_ar sentence "
+                "for each sentence of text"]
 
     def ends_on_cliffhanger(self, number: int) -> bool:
         """A part that is not the last one invites viewers to follow for the next part."""
@@ -405,7 +415,7 @@ def main(argv):
         print("Now write the words of each shot in series.json (and the posting text), then edit the scene; 'check' lists what is still missing.")
         return 0
     if mode == "check":
-        bad = series.problems(number)
+        bad = series.problems(number) + (series.too_long(number) if "short" in named else [])
         print("\n".join(bad) or "ready")
         return 1 if bad else 0
     tell = Storyteller(series, number)
