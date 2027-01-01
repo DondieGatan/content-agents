@@ -114,6 +114,34 @@ def test_views_per_day_falling_is_noticed(tmp_path):
     assert any(f["kind"] == "views" for f in w.findings())
 
 
+class FakeLearner:
+    def __init__(self, views_by_age):
+        self.rows = views_by_age
+
+    def refresh(self):
+        pass
+
+    def performance(self, limit=50):
+        return [{"post_id": i, "views": v, "posted_at": iso(T0 - timedelta(hours=age)), "title": "t"} for i, (v, age) in enumerate(self.rows)]
+
+
+def test_a_sudden_fall_in_the_views_of_the_latest_videos_is_noticed_a_day_after_they_went_out(tmp_path):
+    older = [(200, 24 * d + 30) for d in range(8, 0, -1)]            # eight videos with about 200 views each
+    newest = [(5, 24 * d + 30) for d in range(8, 0, -1)]             # then eight with a handful, a day old or more
+    rows = [(v, a + 24 * 9) for v, a in older] + [(v, a) for v, a in newest]
+    w, store, clock, net = make(tmp_path, FakeLearner(rows))
+    w.maybe_run()
+    found = [f for f in w.findings() if f["kind"] == "videos"]
+    assert found and "last 8 videos got 5 views" in found[0]["text"] and "before got 200" in found[0]["text"]
+
+
+def test_a_video_under_a_day_old_is_not_judged_yet(tmp_path):
+    rows = [(200, 24 * d + 30) for d in range(16, 8, -1)] + [(5, 24 * d + 30) for d in range(8, 0, -1)] + [(0, 2), (0, 3)]
+    w, store, clock, net = make(tmp_path, FakeLearner(rows))
+    w.maybe_run()
+    assert w.video_trend() == (5, 200)                                   # the two videos posted hours ago left out
+
+
 def test_the_report_reads_as_a_short_message(tmp_path):
     w, store, clock, net = make(tmp_path)
     w.maybe_run()

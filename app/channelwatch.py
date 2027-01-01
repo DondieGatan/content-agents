@@ -18,6 +18,7 @@ from .store import iso, parse_iso
 
 KEEP = 200                                     # snapshots kept (about six months of days)
 WEEK = timedelta(days=7)
+TREND = 8                                      # videos compared: the latest ones against the same number before them
 DROP_VIEWS = 0.5                               # recent videos get under half the views of the ones before
 PART = re.compile(r"\bpart\s+(\d+)\b", re.I)
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -108,12 +109,12 @@ class ChannelWatch:
         """Median views of the latest judged videos against the ones before them: (recent, earlier) or None."""
         rows = [r for r in (self.learner.performance(500) if self.learner else []) if r["posted_at"]]
         rows.sort(key=lambda r: r["posted_at"])
-        cutoff = self.clock() - timedelta(days=2)
-        rows = [r for r in rows if parse_iso(r["posted_at"]) <= cutoff]     # a video under two days old has not had its views yet
+        cutoff = self.clock() - timedelta(days=1)
+        rows = [r for r in rows if parse_iso(r["posted_at"]) <= cutoff]     # a video under a day old has not had its views yet
         if len(rows) < 8:
             return None
-        recent, earlier = rows[-6:], rows[-12:-6]
-        if len(earlier) < 3:
+        recent, earlier = rows[-TREND:], rows[-2 * TREND:-TREND]
+        if len(earlier) < 4:
             return None
         return statistics.median(r["views"] for r in recent), statistics.median(r["views"] for r in earlier)
 
@@ -156,8 +157,8 @@ class ChannelWatch:
                         out.append({"platform": key, "kind": "views", "key": f"{key}:views", "text": f"{label} gets {gain:.0f} views a day now, down from {ogain:.0f}."})
         trend = self.video_trend()
         if trend and trend[1] >= 30 and trend[0] <= trend[1] * DROP_VIEWS:
-            out.append({"platform": "youtube", "kind": "videos", "key": "youtube:videos", "text": f"The last 6 videos got {trend[0]:.0f} views each (middle value); "
-                        f"the 6 before got {trend[1]:.0f}."})
+            out.append({"platform": "youtube", "kind": "videos", "key": "youtube:videos", "text": f"The last {TREND} videos got {trend[0]:.0f} views each (middle value); "
+                        f"the {TREND} before got {trend[1]:.0f}."})
         misses = self.store.get_setting("channel_watch_misses", {}) or {}
         for key, n in misses.items():
             if n >= 3:
